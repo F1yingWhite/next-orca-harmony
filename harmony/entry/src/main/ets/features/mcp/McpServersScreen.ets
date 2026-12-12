@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { loadMcpServers, McpServerItem } from '../../application/workspace-tools-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
@@ -13,7 +14,9 @@ import {
 } from '../../ui/OrcaPrimitives';
 import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
 import {
+  chunkGridRows,
   contentMaxWidth,
+  emptyGridSlotIndices,
   gridLanes,
   horizontalInset,
   OrcaIconSize,
@@ -41,9 +44,14 @@ export struct McpServersScreen {
   @Local private errorText: string = '';
   @Local private selectedServer: McpServerItem | null = null;
   @Local private detailOpen: boolean = false;
+  @Local private localWidthVp: number = 0;
 
   private effectiveBreakpoint(): BreakpointType {
     return getWindowMetrics().windowBreakpoint;
+  }
+
+  private effectiveLanes(): number {
+    return gridLanes(this.effectiveBreakpoint(), false, this.localWidthVp);
   }
 
   aboutToAppear(): void {
@@ -103,6 +111,44 @@ export struct McpServersScreen {
     const p: I18nParams = {};
     p['count'] = count;
     return t('mcp.harmony.toolsCount', p);
+  }
+
+  @Builder
+  private mcpServerRowContent(server: McpServerItem) {
+    StatusDot({ state: server.status, dotSize: 10 })
+    Column({ space: OrcaSpacing.XS }) {
+      Text(server.name)
+        .fontSize($r('app.float.orca_rowtitle_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_foreground'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Row({ space: OrcaSpacing.XSM }) {
+        OrcaStatusPill({
+          label: this.statusLabel(server.status),
+          tone: this.statusTone(server.status)
+        })
+        Text(
+          server.toolCount > 0
+            ? `${server.transport} · ${this.toolsCountLabel(server.toolCount)}`
+            : server.transport
+        )
+          .layoutWeight(1)
+          .fontSize($r('app.float.orca_meta_size'))
+          .fontColor($r('app.color.orca_text_tertiary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+
+    SymbolGlyph($r('sys.symbol.chevron_right'))
+      .fontSize(OrcaIconSize.SM)
+      .fontColor([$r('app.color.orca_text_tertiary')])
   }
 
   @Builder
@@ -224,62 +270,87 @@ export struct McpServersScreen {
             .height('100%')
           } else {
             List({ space: OrcaSpacing.SM, scroller: this.listScroller }) {
-              ForEach(this.servers, (server: McpServerItem) => {
-                ListItem() {
-                  OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE }) {
-                    Row({ space: OrcaSpacing.MD }) {
-                      StatusDot({ state: server.status, dotSize: 10 })
-                      Column({ space: OrcaSpacing.XS }) {
-                        Text(server.name)
-                          .fontSize($r('app.float.orca_rowtitle_size'))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor($r('app.color.orca_foreground'))
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Row({ space: OrcaSpacing.XSM }) {
-                          OrcaStatusPill({
-                            label: this.statusLabel(server.status),
-                            tone: this.statusTone(server.status)
-                          })
-                          Text(
-                            server.toolCount > 0
-                              ? `${server.transport} · ${this.toolsCountLabel(server.toolCount)}`
-                              : server.transport
-                          )
-                            .fontSize($r('app.float.orca_meta_size'))
-                            .fontColor($r('app.color.orca_text_tertiary'))
-                            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                        }
-                        .alignItems(VerticalAlign.Center)
+              if (this.effectiveLanes() <= 1) {
+                ForEach(this.servers, (server: McpServerItem) => {
+                  ListItem() {
+                    OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE }) {
+                      Row({ space: OrcaSpacing.MD }) {
+                        this.mcpServerRowContent(server)
                       }
-                      .layoutWeight(1)
-                      .alignItems(HorizontalAlign.Start)
+                      .width('100%')
+                      .constraintSize({ minHeight: 60 })
+                      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+                      .backgroundColor($r('app.color.orca_card'))
+                      .stateStyles({
+                        normal: { .backgroundColor($r('app.color.orca_card')) },
+                        pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                      })
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+                      .hoverEffect(HoverEffect.Highlight)
+                      .accessibilityGroup(true)
+                      .onClick(() => {
+                        systemKits.haptics.impact('selection');
+                        this.selectedServer = server;
+                        this.detailOpen = true;
+                      })
+                    }
+                  }
+                }, (server: McpServerItem) => server.id)
+              } else {
+                ForEach(
+                  chunkGridRows(this.servers, this.effectiveLanes()),
+                  (row: McpServerItem[]) => {
+                    ListItem() {
+                      Flex({
+                        direction: FlexDirection.Row,
+                        alignItems: ItemAlign.Stretch,
+                        space: { main: LengthMetrics.vp(OrcaSpacing.MD) }
+                      }) {
+                        ForEach(row, (server: McpServerItem) => {
+                          Row({ space: OrcaSpacing.MD }) {
+                            this.mcpServerRowContent(server)
+                          }
+                          .layoutWeight(1)
+                          .alignItems(VerticalAlign.Center)
+                          .constraintSize({ minHeight: 60 })
+                          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+                          .backgroundColor($r('app.color.orca_card'))
+                          .borderRadius(OrcaRadius.SURFACE)
+                          .border({ width: 0.5, color: $r('app.color.orca_border') })
+                          .clip(true)
+                          .stateStyles({
+                            normal: { .backgroundColor($r('app.color.orca_card')) },
+                            pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                          })
+                          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+                          .hoverEffect(HoverEffect.Highlight)
+                          .accessibilityGroup(true)
+                          .onClick(() => {
+                            systemKits.haptics.impact('selection');
+                            this.selectedServer = server;
+                            this.detailOpen = true;
+                          })
+                        }, (server: McpServerItem) => server.id)
 
-                      SymbolGlyph($r('sys.symbol.chevron_right'))
-                        .fontSize(OrcaIconSize.SM)
-                        .fontColor([$r('app.color.orca_text_tertiary')])
+                        if (row.length < this.effectiveLanes()) {
+                          ForEach(
+                            emptyGridSlotIndices(this.effectiveLanes() - row.length),
+                            (slotIdx: number) => {
+                              Column()
+                                .layoutWeight(1)
+                            },
+                            (slotIdx: number) => `empty:${slotIdx}`
+                          )
+                        }
+                      }
+                      .width('100%')
                     }
                     .width('100%')
-                    .constraintSize({ minHeight: 60 })
-                    .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
-                    .backgroundColor($r('app.color.orca_card'))
-                    .stateStyles({
-                      normal: { .backgroundColor($r('app.color.orca_card')) },
-                      pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-                    })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
-                    .hoverEffect(HoverEffect.Highlight)
-                    .accessibilityGroup(true)
-                    .onClick(() => {
-                      systemKits.haptics.impact('selection');
-                      this.selectedServer = server;
-                      this.detailOpen = true;
-                    })
-                  }
-                }
-              }, (server: McpServerItem) => server.id)
+                  },
+                  (row: McpServerItem[]) => `${row.map((server: McpServerItem) => server.id).join('|')}:${this.effectiveLanes()}`
+                )
+              }
             }
-            .lanes(gridLanes(this.effectiveBreakpoint()), OrcaSpacing.MD)
             .cachedCount(6)
             .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), getWindowMetrics().is2in1))
             .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), getWindowMetrics().is2in1))
@@ -306,6 +377,12 @@ export struct McpServersScreen {
       .layoutWeight(1)
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
+      .onAreaChange((_old: Area, area: Area) => {
+        const nextWidth = Number(area.width);
+        if (nextWidth > 0 && nextWidth !== this.localWidthVp) {
+          this.localWidthVp = nextWidth;
+        }
+      })
     }
     .width('100%')
     .height('100%')

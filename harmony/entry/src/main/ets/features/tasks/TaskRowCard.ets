@@ -72,6 +72,7 @@ function itemStatusDotState(item: TaskItemEntry): string {
 export struct TaskRowCard {
   @Param item: TaskItemEntry = EMPTY_TASK_ITEM;
   @Param embedded: boolean = false;
+  @Param bare: boolean = false;
   @Event onTap: () => void = () => {};
 
   private visibleLabels(): string[] {
@@ -177,17 +178,19 @@ export struct TaskRowCard {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding(
-      this.embedded
-        ? { left: 14, right: 14, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD }
-        : { left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 13, bottom: 13 }
+      this.bare
+        ? 0
+        : (this.embedded
+          ? { left: 14, right: 14, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD }
+          : { left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 13, bottom: 13 })
     )
-    .backgroundColor(this.embedded ? Color.Transparent : $r('app.color.orca_card'))
-    .borderRadius(this.embedded ? 0 : OrcaRadius.CARD)
-    .border(this.embedded ? { width: 0 } : { width: 0.5, color: $r('app.color.orca_border') })
-    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
-    .hoverEffect(HoverEffect.Highlight)
-    .accessibilityGroup(true)
-    .accessibilityText(this.item.title)
-    .onClick(() => this.onTap())
+    .backgroundColor((this.embedded || this.bare) ? Color.Transparent : $r('app.color.orca_card'))
+    .borderRadius((this.embedded || this.bare) ? 0 : OrcaRadius.CARD)
+    .border((this.embedded || this.bare) ? { width: 0 } : { width: 0.5, color: $r('app.color.orca_border') })
+    .clickEffect(this.bare ? undefined : { level: ClickEffectLevel.LIGHT, scale: 0.985 })
+    .hoverEffect(this.bare ? HoverEffect.None : HoverEffect.Highlight)
+    .accessibilityGroup(!this.bare)
+    .accessibilityText(this.bare ? '' : this.item.title)
+    .onClick(this.bare ? undefined : () => this.onTap())
   }
 }

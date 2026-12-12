@@ -355,6 +355,7 @@ export struct UsageTabView {
           Divider()
             .vertical(true)
             .height(34)
+            .alignSelf(ItemAlign.Center)
             .color($r('app.color.orca_separator'))
             .strokeWidth(0.5)
 
@@ -363,13 +364,14 @@ export struct UsageTabView {
           Divider()
             .vertical(true)
             .height(34)
+            .alignSelf(ItemAlign.Center)
             .color($r('app.color.orca_separator'))
             .strokeWidth(0.5)
 
           this.statCell(summary.prsCreatedText, t('home.stats.prsCreated'))
         }
         .width('100%')
-        .alignItems(VerticalAlign.Center)
+        .alignItems(VerticalAlign.Top)
         .padding({ top: 14, bottom: 13 })
       }
     }

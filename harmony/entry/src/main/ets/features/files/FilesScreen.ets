@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import {
   FileNodeEntry,
@@ -23,7 +24,9 @@ import {
 } from '../../ui/OrcaPrimitives';
 import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
 import {
+  chunkGridRows,
   contentMaxWidth,
+  emptyGridSlotIndices,
   gridLanes,
   horizontalInset,
   OrcaIconSize,
@@ -60,6 +63,7 @@ export struct FilesScreen {
   @Local private previewContent: string = '';
   @Local private previewLoading: boolean = false;
   @Local private previewAsSource: boolean = false;
+  @Local private localWidthVp: number = 0;
 
   aboutToAppear(): void {
     this.currentDir = '';
@@ -135,6 +139,10 @@ export struct FilesScreen {
     return getWindowMetrics().windowBreakpoint;
   }
 
+  private effectiveLanes(): number {
+    return gridLanes(this.effectiveBreakpoint(), false, this.localWidthVp);
+  }
+
   private navigateUp(): void {
     if (!this.currentDir) {
       return;
@@ -205,6 +213,38 @@ export struct FilesScreen {
       return;
     }
     await this.openPreviewByPath(entry.path, entry.name);
+  }
+
+  @Builder
+  private fileEntryRowContent(entry: FileNodeEntry) {
+    Stack({ alignContent: Alignment.Center }) {
+      SymbolGlyph($r(entry.isDir ? 'sys.symbol.folder_fill' : 'sys.symbol.doc_text'))
+        .fontSize(OrcaIconSize.LG)
+        .fontColor([entry.isDir ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+    }
+    .width(28)
+    .height(28)
+    .borderRadius(OrcaRadius.TILE)
+    .backgroundColor(entry.isDir ? $r('app.color.orca_skill_token_bg') : $r('app.color.orca_composer_control'))
+
+    Text(entry.name)
+      .fontSize($r('app.float.orca_rowtitle_size'))
+      .fontWeight(entry.isDir ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor($r('app.color.orca_foreground'))
+      .layoutWeight(1)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+    if (entry.isDir) {
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(OrcaIconSize.SM)
+        .fontColor([$r('app.color.orca_text_tertiary')])
+    } else if (entry.size > 0) {
+      Text(entry.size > 1024 ? `${Math.round(entry.size / 1024)} KB` : `${entry.size} B`)
+        .fontSize($r('app.float.orca_badge_size'))
+        .fontColor($r('app.color.orca_text_tertiary'))
+        .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+    }
   }
 
   @Builder
@@ -410,59 +450,85 @@ export struct FilesScreen {
             .height('100%')
           } else {
             List({ space: OrcaSpacing.SM, scroller: this.listScroller }) {
-              ForEach(this.visibleEntriesList, (entry: FileNodeEntry) => {
-                ListItem() {
-                  OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE }) {
-                    Row({ space: OrcaSpacing.MD }) {
-                      Stack({ alignContent: Alignment.Center }) {
-                        SymbolGlyph($r(entry.isDir ? 'sys.symbol.folder_fill' : 'sys.symbol.doc_text'))
-                          .fontSize(OrcaIconSize.LG)
-                          .fontColor([entry.isDir ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+              if (this.effectiveLanes() <= 1) {
+                ForEach(this.visibleEntriesList, (entry: FileNodeEntry) => {
+                  ListItem() {
+                    OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE }) {
+                      Row({ space: OrcaSpacing.MD }) {
+                        this.fileEntryRowContent(entry)
                       }
-                      .width(28)
-                      .height(28)
-                      .borderRadius(OrcaRadius.TILE)
-                      .backgroundColor(entry.isDir ? $r('app.color.orca_skill_token_bg') : $r('app.color.orca_composer_control'))
+                      .width('100%')
+                      .constraintSize({ minHeight: 52 })
+                      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+                      .backgroundColor($r('app.color.orca_card'))
+                      .stateStyles({
+                        normal: { .backgroundColor($r('app.color.orca_card')) },
+                        pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                      })
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+                      .hoverEffect(HoverEffect.Highlight)
+                      .accessibilityGroup(true)
+                      .onClick(() => {
+                        systemKits.haptics.impact('selection');
+                        void this.openPreview(entry);
+                      })
+                    }
+                  }
+                }, (entry: FileNodeEntry) => entry.path)
+              } else {
+                ForEach(
+                  chunkGridRows(this.visibleEntriesList, this.effectiveLanes()),
+                  (row: FileNodeEntry[]) => {
+                    ListItem() {
+                      Flex({
+                        direction: FlexDirection.Row,
+                        alignItems: ItemAlign.Stretch,
+                        space: { main: LengthMetrics.vp(OrcaSpacing.MD) }
+                      }) {
+                        ForEach(row, (entry: FileNodeEntry) => {
+                          Row({ space: OrcaSpacing.MD }) {
+                            this.fileEntryRowContent(entry)
+                          }
+                          .layoutWeight(1)
+                          .alignItems(VerticalAlign.Center)
+                          .constraintSize({ minHeight: 52 })
+                          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+                          .backgroundColor($r('app.color.orca_card'))
+                          .borderRadius(OrcaRadius.SURFACE)
+                          .border({ width: 0.5, color: $r('app.color.orca_border') })
+                          .clip(true)
+                          .stateStyles({
+                            normal: { .backgroundColor($r('app.color.orca_card')) },
+                            pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                          })
+                          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+                          .hoverEffect(HoverEffect.Highlight)
+                          .accessibilityGroup(true)
+                          .onClick(() => {
+                            systemKits.haptics.impact('selection');
+                            void this.openPreview(entry);
+                          })
+                        }, (entry: FileNodeEntry) => entry.path)
 
-                      Text(entry.name)
-                        .fontSize($r('app.float.orca_rowtitle_size'))
-                        .fontWeight(entry.isDir ? FontWeight.Medium : FontWeight.Normal)
-                        .fontColor($r('app.color.orca_foreground'))
-                        .layoutWeight(1)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-                      if (entry.isDir) {
-                        SymbolGlyph($r('sys.symbol.chevron_right'))
-                          .fontSize(OrcaIconSize.SM)
-                          .fontColor([$r('app.color.orca_text_tertiary')])
-                      } else if (entry.size > 0) {
-                        Text(entry.size > 1024 ? `${Math.round(entry.size / 1024)} KB` : `${entry.size} B`)
-                          .fontSize($r('app.float.orca_badge_size'))
-                          .fontColor($r('app.color.orca_text_tertiary'))
-                          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                        if (row.length < this.effectiveLanes()) {
+                          ForEach(
+                            emptyGridSlotIndices(this.effectiveLanes() - row.length),
+                            (slotIdx: number) => {
+                              Column()
+                                .layoutWeight(1)
+                            },
+                            (slotIdx: number) => `empty:${slotIdx}`
+                          )
+                        }
                       }
+                      .width('100%')
                     }
                     .width('100%')
-                    .constraintSize({ minHeight: 52 })
-                    .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
-                    .backgroundColor($r('app.color.orca_card'))
-                    .stateStyles({
-                      normal: { .backgroundColor($r('app.color.orca_card')) },
-                      pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-                    })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
-                    .hoverEffect(HoverEffect.Highlight)
-                    .accessibilityGroup(true)
-                    .onClick(() => {
-                      systemKits.haptics.impact('selection');
-                      void this.openPreview(entry);
-                    })
-                  }
-                }
-              }, (entry: FileNodeEntry) => entry.path)
+                  },
+                  (row: FileNodeEntry[]) => `${row.map((entry: FileNodeEntry) => entry.path).join('|')}:${this.effectiveLanes()}`
+                )
+              }
             }
-            .lanes(gridLanes(this.effectiveBreakpoint()), OrcaSpacing.MD)
             .cachedCount(6)
             .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), getWindowMetrics().is2in1))
             .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), getWindowMetrics().is2in1))
@@ -489,6 +555,12 @@ export struct FilesScreen {
       .layoutWeight(1)
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
+      .onAreaChange((_old: Area, area: Area) => {
+        const nextWidth = Number(area.width);
+        if (nextWidth > 0 && nextWidth !== this.localWidthVp) {
+          this.localWidthVp = nextWidth;
+        }
+      })
     }
     .width('100%')
     .height('100%')

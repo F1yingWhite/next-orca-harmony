@@ -176,14 +176,44 @@ export function responsiveSectionGap(breakpoint: BreakpointType): number {
   return breakpoint === 'sm' ? OrcaSpacing.MD : OrcaSpacing.LG;
 }
 
-export function gridLanes(breakpoint: BreakpointType, inSplitPane: boolean = false): number {
+export function gridLanes(
+  breakpoint: BreakpointType,
+  inSplitPane: boolean = false,
+  containerWidthVp: number = 0
+): number {
   if (breakpoint === 'sm' || inSplitPane) {
     return 1;
+  }
+  if (containerWidthVp > 0) {
+    if (containerWidthVp < 560) {
+      return 1;
+    }
+    if (breakpoint === 'xl' && containerWidthVp >= 840) {
+      return 3;
+    }
+    return 2;
   }
   if (breakpoint === 'xl') {
     return 3;
   }
   return 2;
+}
+
+export function chunkGridRows<T>(items: T[], lanes: number): T[][] {
+  const safeLanes = Math.max(1, Math.floor(lanes));
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += safeLanes) {
+    rows.push(items.slice(i, i + safeLanes));
+  }
+  return rows;
+}
+
+export function emptyGridSlotIndices(count: number): number[] {
+  const slots: number[] = [];
+  for (let i = 0; i < count; i++) {
+    slots.push(i);
+  }
+  return slots;
 }
 
 export function orcaScrollBarState(breakpoint: BreakpointType, is2in1: boolean = false): BarState {

@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { HarmonyI18nKey, I18nParams, t } from '../../i18n/harmony-i18n';
 import {
   MOBILE_TASKS_CAPABILITY,
@@ -30,6 +31,8 @@ import {
 } from '../../ui/OrcaPrimitives';
 import { orcaSheetOptions } from '../../ui/OrcaSheet';
 import {
+  chunkGridRows,
+  emptyGridSlotIndices,
   floatingTabBottomClearance,
   gridLanes,
   horizontalInset,
@@ -70,6 +73,7 @@ export struct TasksScreen {
   @Event onBack: () => void = () => {};
 
   private readonly taskSource: BasicDataSource<TaskItemEntry> = new BasicDataSource<TaskItemEntry>();
+  private readonly taskRowSource: BasicDataSource<TaskItemEntry[]> = new BasicDataSource<TaskItemEntry[]>();
   private readonly listScroller: Scroller = new Scroller();
 
   @Local private refreshing: boolean = false;
@@ -138,9 +142,21 @@ export struct TasksScreen {
     return this.connectedHostsList.map((h: PairedHost) => h.id).join(',');
   }
 
+  @Computed
+  private get currentTaskLanes(): number {
+    return this.taskLanes();
+  }
+
+  private syncTaskSources(): void {
+    const items = this.filteredTaskItems;
+    const lanes = this.currentTaskLanes;
+    this.taskSource.setItems(items);
+    this.taskRowSource.setItems(lanes > 1 ? chunkGridRows(items, lanes) : []);
+  }
+
   aboutToAppear(): void {
     this.uiAttached = true;
-    this.taskSource.setItems(this.filteredTaskItems);
+    this.syncTaskSources();
     if (this.routeHostId && this.store.taskHost !== this.routeHostId) {
       void this.store.loadTasks(this.routeHostId, false);
     }
@@ -151,9 +167,9 @@ export struct TasksScreen {
     this.uiAttached = false;
   }
 
-  @Monitor('filteredTaskItems', 'rev')
+  @Monitor('filteredTaskItems', 'rev', 'currentTaskLanes')
   private onTaskItemsChanged(): void {
-    this.taskSource.setItems(this.filteredTaskItems);
+    this.syncTaskSources();
   }
 
   @Monitor('storeSearchQuery')
@@ -313,7 +329,7 @@ export struct TasksScreen {
     if (this.filteredTaskItems.length === 0) {
       return 1;
     }
-    return gridLanes(this.effectiveBreakpoint(), this.isInSplitPane());
+    return gridLanes(this.effectiveBreakpoint(), this.isInSplitPane(), this.localWidthVp);
   }
 
   private shouldShowGroupedSections(): boolean {
@@ -644,15 +660,60 @@ export struct TasksScreen {
               .edgeEffect(EdgeEffect.Spring)
             } else {
               List({ space: OrcaSpacing.SM, scroller: this.listScroller }) {
-                LazyForEach(this.taskSource, (item: TaskItemEntry) => {
-                  ListItem() {
-                    TaskRowCard({
-                      item: item,
-                      embedded: false,
-                      onTap: () => this.openTaskDetail(item)
-                    })
-                  }
-                }, (item: TaskItemEntry) => item.key)
+                if (this.currentTaskLanes <= 1) {
+                  LazyForEach(this.taskSource, (item: TaskItemEntry) => {
+                    ListItem() {
+                      TaskRowCard({
+                        item: item,
+                        embedded: false,
+                        onTap: () => this.openTaskDetail(item)
+                      })
+                    }
+                  }, (item: TaskItemEntry) => item.key)
+                } else {
+                  LazyForEach(this.taskRowSource, (row: TaskItemEntry[]) => {
+                    ListItem() {
+                      Flex({
+                        direction: FlexDirection.Row,
+                        alignItems: ItemAlign.Stretch,
+                        space: { main: LengthMetrics.vp(OrcaSpacing.MD) }
+                      }) {
+                        ForEach(row, (item: TaskItemEntry) => {
+                          Column() {
+                            TaskRowCard({
+                              item: item,
+                              bare: true
+                            })
+                          }
+                          .layoutWeight(1)
+                          .alignItems(HorizontalAlign.Start)
+                          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 13, bottom: 13 })
+                          .backgroundColor($r('app.color.orca_card'))
+                          .borderRadius(OrcaRadius.CARD)
+                          .border({ width: 0.5, color: $r('app.color.orca_border') })
+                          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
+                          .hoverEffect(HoverEffect.Highlight)
+                          .accessibilityGroup(true)
+                          .accessibilityText(item.title)
+                          .onClick(() => this.openTaskDetail(item))
+                        }, (item: TaskItemEntry) => item.key)
+
+                        if (row.length < this.currentTaskLanes) {
+                          ForEach(
+                            emptyGridSlotIndices(this.currentTaskLanes - row.length),
+                            (slotIdx: number) => {
+                              Column()
+                                .layoutWeight(1)
+                            },
+                            (slotIdx: number) => `empty:${slotIdx}`
+                          )
+                        }
+                      }
+                      .width('100%')
+                    }
+                    .width('100%')
+                  }, (row: TaskItemEntry[]) => `${row.map((item: TaskItemEntry) => item.key).join('|')}:${this.currentTaskLanes}`)
+                }
 
                 if (this.store.tasksHasMore || this.store.tasksLoadingMore) {
                   ListItem() {
@@ -680,7 +741,6 @@ export struct TasksScreen {
                   }
                 }
               }
-              .lanes(this.taskLanes(), OrcaSpacing.MD)
               .cachedCount(6)
               .chainAnimation(true)
               .fadingEdge(true)

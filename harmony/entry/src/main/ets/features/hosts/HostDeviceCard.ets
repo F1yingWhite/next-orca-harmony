@@ -45,15 +45,45 @@ const EMPTY_HOST_SUMMARY: HostSummary = {
   needsYouCount: 0
 };
 
+@Builder
+export function buildHostDeviceOverflowMenu(
+  connected: boolean,
+  showCopyAction: boolean,
+  onOpenNetwork: () => void,
+  onReconnect: () => void,
+  onCopyEndpoint: () => void,
+  onDisconnect: () => void,
+  onDiagnostics: () => void,
+  onRemove: () => void
+) {
+  Menu() {
+    MenuItem({ content: t('hosts.devices.connectionSettings') })
+      .onClick(() => onOpenNetwork())
+    MenuItem({ content: t('hosts.devices.reconnect') })
+      .onClick(() => onReconnect())
+    if (showCopyAction) {
+      MenuItem({ content: t('hosts.tab.copyEndpoint') })
+        .onClick(() => onCopyEndpoint())
+    }
+    if (connected) {
+      MenuItem({ content: t('hosts.tab.disconnect') })
+        .onClick(() => onDisconnect())
+    }
+    MenuItem({ content: t('hosts.tab.diagnostics') })
+      .onClick(() => onDiagnostics())
+    MenuItem({ content: t('home.screen.removeComputerTitle') })
+      .contentFontColor($r('app.color.orca_destructive'))
+      .onClick(() => onRemove())
+  }
+}
+
 @ComponentV2
-export struct HostDeviceCard {
+export struct HostDeviceCardUpper {
   @Param store: AppStore = new AppStore();
   @Param host: PairedHost = EMPTY_PAIRED_HOST;
   @Param summary: HostSummary = EMPTY_HOST_SUMMARY;
   @Param reconnecting: boolean = false;
-  @Param embedded: boolean = false;
   @Param showCopyAction: boolean = false;
-  @Param useLongPressActionSheet: boolean = false;
   @Param breakpoint: BreakpointType = 'sm';
 
   @Event onOpenNetwork: () => void = () => {};
@@ -62,7 +92,11 @@ export struct HostDeviceCard {
   @Event onDiagnostics: () => void = () => {};
   @Event onRemove: () => void = () => {};
   @Event onCopyEndpoint: () => void = () => {};
-  @Event onLongPressActionSheet: () => void = () => {};
+
+  @Computed
+  private get effectiveSummary(): HostSummary {
+    return this.host.id ? this.store.hostSummary(this.host) : this.summary;
+  }
 
   private activeEndpointLine(): string {
     const activePath = this.store.hostPath(this.host.id);
@@ -76,26 +110,17 @@ export struct HostDeviceCard {
   }
 
   @Builder
-  private hostOverflowMenu() {
-    Menu() {
-      MenuItem({ content: t('hosts.devices.connectionSettings') })
-        .onClick(() => this.onOpenNetwork())
-      MenuItem({ content: t('hosts.devices.reconnect') })
-        .onClick(() => this.onReconnect())
-      if (this.showCopyAction) {
-        MenuItem({ content: t('hosts.tab.copyEndpoint') })
-          .onClick(() => this.onCopyEndpoint())
-      }
-      if (this.summary.connected) {
-        MenuItem({ content: t('hosts.tab.disconnect') })
-          .onClick(() => this.onDisconnect())
-      }
-      MenuItem({ content: t('hosts.tab.diagnostics') })
-        .onClick(() => this.onDiagnostics())
-      MenuItem({ content: t('home.screen.removeComputerTitle') })
-        .contentFontColor($r('app.color.orca_destructive'))
-        .onClick(() => this.onRemove())
-    }
+  private overflowMenu() {
+    buildHostDeviceOverflowMenu(
+      this.effectiveSummary.connected,
+      this.showCopyAction,
+      () => this.onOpenNetwork(),
+      () => this.onReconnect(),
+      () => this.onCopyEndpoint(),
+      () => this.onDisconnect(),
+      () => this.onDiagnostics(),
+      () => this.onRemove()
+    );
   }
 
   build() {
@@ -107,7 +132,7 @@ export struct HostDeviceCard {
             Stack({ alignContent: Alignment.Center }) {
               SymbolGlyph($r('sys.symbol.desktop'))
                 .fontSize(OrcaIconSize.XL)
-                .fontColor([this.summary.connected ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+                .fontColor([this.effectiveSummary.connected ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
             }
             .width(40)
             .height(40)
@@ -116,7 +141,7 @@ export struct HostDeviceCard {
 
             Stack({ alignContent: Alignment.Center }) {
               StatusDot({
-                state: hostStatusDotState(this.summary, this.reconnecting),
+                state: hostStatusDotState(this.effectiveSummary, this.reconnecting),
                 dotSize: 8
               })
             }
@@ -136,7 +161,7 @@ export struct HostDeviceCard {
               .fontColor($r('app.color.orca_foreground'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.summary.machineLine || this.store.displayEndpoint(this.host.endpoint, this.host.id))
+            Text(this.effectiveSummary.machineLine || this.store.displayEndpoint(this.host.endpoint, this.host.id))
               .fontSize($r('app.float.orca_meta_size'))
               .fontFamily(OrcaTypography.MONO_FAMILY)
               .fontColor($r('app.color.orca_muted'))
@@ -179,7 +204,7 @@ export struct HostDeviceCard {
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
         .hoverEffect(HoverEffect.Scale)
         .accessibilityText(t('common.more'))
-        .bindMenu(this.hostOverflowMenu())
+        .bindMenu(this.overflowMenu())
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -187,44 +212,44 @@ export struct HostDeviceCard {
       // Status + transport path + preference + workspaces pills
       Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XSM) } }) {
         OrcaActivityPill({
-          state: hostLiveState(this.summary, this.reconnecting),
+          state: hostLiveState(this.effectiveSummary, this.reconnecting),
           label: this.reconnecting
             ? t('hosts.tab.reconnecting')
-            : connectionStateLabel(this.summary.state, this.store.language),
+            : connectionStateLabel(this.effectiveSummary.state, this.store.language),
           compact: true
         })
 
-        if (this.summary.connected && this.store.hostPath(this.host.id) !== null) {
+        if (this.effectiveSummary.connected && this.store.hostPath(this.host.id) !== null) {
           OrcaStatusPill({
             label: connectionPathLabel(this.store.hostPath(this.host.id), this.store.language),
             tone: 'accent'
           })
-          if ((this.summary.latencyMs ?? 0) > 0) {
+          if ((this.effectiveSummary.latencyMs ?? 0) > 0) {
             OrcaStatusPill({
-              label: `${this.summary.latencyMs} ms`,
+              label: `${this.effectiveSummary.latencyMs} ms`,
               tone: 'done'
             })
           }
         }
 
-        if (this.breakpoint !== 'sm' || !(this.summary.connected && this.store.hostPath(this.host.id) !== null)) {
+        if (this.breakpoint !== 'sm' || !(this.effectiveSummary.connected && this.store.hostPath(this.host.id) !== null)) {
           OrcaStatusPill({
             label: connectionPreferenceLabel(this.host.connectionPreference ?? 'auto', this.store.language),
             tone: 'muted'
           })
         }
 
-        if (this.summary.worktreeCount > 0) {
+        if (this.effectiveSummary.worktreeCount > 0) {
           OrcaStatusPill({
-            label: this.summary.worktreeSummary,
+            label: this.effectiveSummary.worktreeSummary,
             tone: 'muted'
           })
         }
 
-        if (this.summary.needsYouCount > 0) {
+        if (this.effectiveSummary.needsYouCount > 0) {
           OrcaActivityPill({
             state: 'needs_you',
-            label: t('hosts.tab.needsYouBadge', buildI18nParams('count', this.summary.needsYouCount)),
+            label: t('hosts.tab.needsYouBadge', buildI18nParams('count', this.effectiveSummary.needsYouCount)),
             solid: true,
             compact: true
           })
@@ -270,33 +295,70 @@ export struct HostDeviceCard {
       .alignItems(HorizontalAlign.Start)
 
       // Full diagnostic / error banner when disconnected or auth-failed
-      if (!this.summary.connected && !this.store.demoModeEnabled) {
+      if (!this.effectiveSummary.connected && !this.store.demoModeEnabled) {
         OrcaInlineBanner({
-          message: hostOfflineDiagnosticText(this.store, this.host, this.summary),
-          tone: this.summary.state === 'auth-failed' ? 'error' : 'warning',
+          message: hostOfflineDiagnosticText(this.store, this.host, this.effectiveSummary),
+          tone: this.effectiveSummary.state === 'auth-failed' ? 'error' : 'warning',
           cardRadius: OrcaRadius.SURFACE
         })
       }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+}
 
-      // Direct Capsule actions: Connection Settings / Reconnect
-      Row({ space: OrcaSpacing.SM }) {
-        Button({ type: ButtonType.Capsule }) {
-          Row({ space: 5 }) {
-            SymbolGlyph($r('sys.symbol.gearshape'))
-              .fontSize(OrcaIconSize.SM)
-              .fontColor([$r('app.color.orca_blue')])
-            Text(t('hosts.tab.settingsShort'))
-              .fontSize($r('app.float.orca_meta_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_blue'))
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-          }
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
+@ComponentV2
+export struct HostDeviceCardActions {
+  @Param reconnecting: boolean = false;
+  @Event onOpenNetwork: () => void = () => {};
+  @Event onReconnect: () => void = () => {};
+
+  build() {
+    Row({ space: OrcaSpacing.SM }) {
+      Button({ type: ButtonType.Capsule }) {
+        Row({ space: 5 }) {
+          SymbolGlyph($r('sys.symbol.gearshape'))
+            .fontSize(OrcaIconSize.SM)
+            .fontColor([$r('app.color.orca_blue')])
+          Text(t('hosts.tab.settingsShort'))
+            .fontSize($r('app.float.orca_meta_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_blue'))
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         }
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+      }
+      .layoutWeight(1)
+      .height(38)
+      .backgroundColor($r('app.color.orca_button_secondary_bg'))
+      .stateEffect(false)
+      .stateStyles({
+        normal: {
+          .backgroundColor($r('app.color.orca_button_secondary_bg'))
+        },
+        pressed: {
+          .backgroundColor($r('app.color.orca_pressed'))
+        }
+      })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .hoverEffect(HoverEffect.Highlight)
+      .onClick(() => this.onOpenNetwork())
+
+      Button(
+        this.reconnecting
+          ? t('hosts.tab.connecting')
+          : t('hosts.devices.reconnect'),
+        { type: ButtonType.Capsule }
+      )
         .layoutWeight(1)
         .height(38)
+        .fontSize($r('app.float.orca_meta_size'))
+        .fontWeight(FontWeight.Medium)
         .backgroundColor($r('app.color.orca_button_secondary_bg'))
+        .fontColor($r('app.color.orca_button_secondary_fg'))
+        .enabled(!this.reconnecting)
         .stateEffect(false)
         .stateStyles({
           normal: {
@@ -308,36 +370,73 @@ export struct HostDeviceCard {
         })
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .hoverEffect(HoverEffect.Highlight)
-        .onClick(() => this.onOpenNetwork())
+        .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+        .onClick(() => this.onReconnect())
+    }
+    .width('100%')
+  }
+}
 
-        Button(
-          this.reconnecting
-            ? t('hosts.tab.connecting')
-            : t('hosts.devices.reconnect'),
-          { type: ButtonType.Capsule }
-        )
-          .layoutWeight(1)
-          .height(38)
-          .fontSize($r('app.float.orca_meta_size'))
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.orca_button_secondary_bg'))
-          .fontColor($r('app.color.orca_button_secondary_fg'))
-          .enabled(!this.reconnecting)
-          .stateEffect(false)
-          .stateStyles({
-            normal: {
-              .backgroundColor($r('app.color.orca_button_secondary_bg'))
-            },
-            pressed: {
-              .backgroundColor($r('app.color.orca_pressed'))
-            }
-          })
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-          .hoverEffect(HoverEffect.Highlight)
-          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-          .onClick(() => this.onReconnect())
-      }
-      .width('100%')
+@ComponentV2
+export struct HostDeviceCard {
+  @Param store: AppStore = new AppStore();
+  @Param host: PairedHost = EMPTY_PAIRED_HOST;
+  @Param summary: HostSummary = EMPTY_HOST_SUMMARY;
+  @Param reconnecting: boolean = false;
+  @Param embedded: boolean = false;
+  @Param showCopyAction: boolean = false;
+  @Param useLongPressActionSheet: boolean = false;
+  @Param breakpoint: BreakpointType = 'sm';
+
+  @Event onOpenNetwork: () => void = () => {};
+  @Event onReconnect: () => void = () => {};
+  @Event onDisconnect: () => void = () => {};
+  @Event onDiagnostics: () => void = () => {};
+  @Event onRemove: () => void = () => {};
+  @Event onCopyEndpoint: () => void = () => {};
+  @Event onLongPressActionSheet: () => void = () => {};
+
+  @Computed
+  private get effectiveSummary(): HostSummary {
+    return this.host.id ? this.store.hostSummary(this.host) : this.summary;
+  }
+
+  @Builder
+  private hostOverflowMenu() {
+    buildHostDeviceOverflowMenu(
+      this.effectiveSummary.connected,
+      this.showCopyAction,
+      () => this.onOpenNetwork(),
+      () => this.onReconnect(),
+      () => this.onCopyEndpoint(),
+      () => this.onDisconnect(),
+      () => this.onDiagnostics(),
+      () => this.onRemove()
+    );
+  }
+
+  build() {
+    Column({ space: OrcaSpacing.MD }) {
+      HostDeviceCardUpper({
+        store: this.store,
+        host: this.host,
+        summary: this.summary,
+        reconnecting: this.reconnecting,
+        showCopyAction: this.showCopyAction,
+        breakpoint: this.breakpoint,
+        onOpenNetwork: () => this.onOpenNetwork(),
+        onReconnect: () => this.onReconnect(),
+        onDisconnect: () => this.onDisconnect(),
+        onDiagnostics: () => this.onDiagnostics(),
+        onRemove: () => this.onRemove(),
+        onCopyEndpoint: () => this.onCopyEndpoint()
+      })
+
+      HostDeviceCardActions({
+        reconnecting: this.reconnecting,
+        onOpenNetwork: () => this.onOpenNetwork(),
+        onReconnect: () => this.onReconnect()
+      })
     }
     .width('100%')
     .padding(responsiveCardPadding(this.breakpoint))

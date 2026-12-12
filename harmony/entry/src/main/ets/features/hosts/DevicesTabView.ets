@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
@@ -5,6 +6,7 @@ import { AppStore } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { showToastMessage } from '../../ui/Feedback';
+import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
 import {
   OrcaGroupedCard,
   OrcaIconButton,
@@ -14,18 +16,27 @@ import {
 import { orcaSheetOptions } from '../../ui/OrcaSheet';
 import {
   OrcaIconSize,
+  OrcaRadius,
   OrcaSpacing,
   OrcaTouch,
+  chunkGridRows,
   contentMaxWidth,
+  emptyGridSlotIndices,
   gridLanes,
   horizontalInset,
   orcaScrollBarState,
   orcaScrollBarWidth,
+  responsiveCardPadding,
   safeBottomInset
 } from '../../ui/OrcaTheme';
 import { EmptyStateView, PageHeaderBar } from '../../ui/StatusViews';
 import { OrcaSwipeActionButton } from '../../ui/SwipeRows';
-import { HostDeviceCard } from './HostDeviceCard';
+import {
+  buildHostDeviceOverflowMenu,
+  HostDeviceCard,
+  HostDeviceCardActions,
+  HostDeviceCardUpper
+} from './HostDeviceCard';
 import { HostNetworkSheet } from './HostNetworkSheet';
 import {
   confirmRemoveHostDialog,
@@ -50,9 +61,14 @@ export struct DevicesTabView {
   @Local private reconnectingIds: string[] = [];
   @Local private networkSheetOpen: boolean = false;
   @Local private networkSheetHostId: string = '';
+  @Local private localWidthVp: number = 0;
 
   private effectiveBreakpoint(): BreakpointType {
     return getWindowMetrics().windowBreakpoint;
+  }
+
+  private effectiveLanes(): number {
+    return gridLanes(this.effectiveBreakpoint(), this.inSplitPane, this.localWidthVp);
   }
 
   private connectedCount(): number {
@@ -157,6 +173,20 @@ export struct DevicesTabView {
     }
     .height('100%')
     .padding({ left: OrcaSpacing.SM })
+  }
+
+  @Builder
+  private hostContextMenu(host: PairedHost) {
+    buildHostDeviceOverflowMenu(
+      this.store.hostSummary(host).connected,
+      true,
+      () => this.openNetworkSettings(host),
+      () => void this.reconnectDevice(host),
+      () => copyHostEndpoint(this.store, host, this.getUIContext()),
+      () => this.disconnectDevice(host),
+      () => showHostDiagnosticsDialog(this.store, host, this.store.hostSummary(host), this.getUIContext()),
+      () => confirmRemoveHostDialog(this.store, host, this.getUIContext(), () => {})
+    );
   }
 
   @Builder
@@ -280,42 +310,114 @@ export struct DevicesTabView {
         Refresh({ refreshing: this.refreshing!! }) {
           List({ space: OrcaSpacing.MD, scroller: this.listScroller }) {
             ListItemGroup({ header: this.summaryHeader(), space: OrcaSpacing.MD }) {
-              ForEach(this.store.hosts, (host: PairedHost) => {
-                ListItem() {
-                  Column() {
-                    HostDeviceCard({
-                      store: this.store,
-                      host: host,
-                      summary: this.store.hostSummary(host),
-                      reconnecting: this.isHostReconnecting(host.id),
-                      embedded: false,
-                      showCopyAction: true,
-                      useLongPressActionSheet: false,
-                      breakpoint: this.effectiveBreakpoint(),
-                      onOpenNetwork: () => this.openNetworkSettings(host),
-                      onReconnect: () => void this.reconnectDevice(host),
-                      onDisconnect: () => this.disconnectDevice(host),
-                      onDiagnostics: () => showHostDiagnosticsDialog(this.store, host, this.store.hostSummary(host), this.getUIContext()),
-                      onRemove: () => confirmRemoveHostDialog(this.store, host, this.getUIContext(), () => {}),
-                      onCopyEndpoint: () => copyHostEndpoint(this.store, host, this.getUIContext())
-                    })
+              if (this.effectiveLanes() <= 1) {
+                ForEach(this.store.hosts, (host: PairedHost) => {
+                  ListItem() {
+                    Column() {
+                      HostDeviceCard({
+                        store: this.store,
+                        host: host,
+                        summary: this.store.hostSummary(host),
+                        reconnecting: this.isHostReconnecting(host.id),
+                        embedded: false,
+                        showCopyAction: true,
+                        useLongPressActionSheet: false,
+                        breakpoint: this.effectiveBreakpoint(),
+                        onOpenNetwork: () => this.openNetworkSettings(host),
+                        onReconnect: () => void this.reconnectDevice(host),
+                        onDisconnect: () => this.disconnectDevice(host),
+                        onDiagnostics: () => showHostDiagnosticsDialog(this.store, host, this.store.hostSummary(host), this.getUIContext()),
+                        onRemove: () => confirmRemoveHostDialog(this.store, host, this.getUIContext(), () => {}),
+                        onCopyEndpoint: () => copyHostEndpoint(this.store, host, this.getUIContext())
+                      })
+                    }
+                    .width('100%')
+                    .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
                   }
                   .width('100%')
-                  .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
-                }
-                .width('100%')
-                .swipeAction({
-                  end: {
-                    builder: () => {
-                      this.deviceSwipeActions(host);
+                  .swipeAction({
+                    end: {
+                      builder: () => {
+                        this.deviceSwipeActions(host);
+                      }
+                    },
+                    edgeEffect: SwipeEdgeEffect.Spring
+                  })
+                }, (host: PairedHost) => `${host.id}:${this.isHostReconnecting(host.id) ? 1 : 0}:${this.effectiveBreakpoint()}`)
+              } else {
+                ForEach(
+                  chunkGridRows(this.store.hosts, this.effectiveLanes()),
+                  (row: PairedHost[]) => {
+                    ListItem() {
+                      Column() {
+                        Flex({
+                          direction: FlexDirection.Row,
+                          alignItems: ItemAlign.Stretch,
+                          space: { main: LengthMetrics.vp(OrcaSpacing.MD) }
+                        }) {
+                          ForEach(row, (host: PairedHost) => {
+                            Column() {
+                              HostDeviceCardUpper({
+                                store: this.store,
+                                host: host,
+                                summary: this.store.hostSummary(host),
+                                reconnecting: this.isHostReconnecting(host.id),
+                                showCopyAction: true,
+                                breakpoint: this.effectiveBreakpoint(),
+                                onOpenNetwork: () => this.openNetworkSettings(host),
+                                onReconnect: () => void this.reconnectDevice(host),
+                                onDisconnect: () => this.disconnectDevice(host),
+                                onDiagnostics: () => showHostDiagnosticsDialog(this.store, host, this.store.hostSummary(host), this.getUIContext()),
+                                onRemove: () => confirmRemoveHostDialog(this.store, host, this.getUIContext(), () => {}),
+                                onCopyEndpoint: () => copyHostEndpoint(this.store, host, this.getUIContext())
+                              })
+
+                              HostDeviceCardActions({
+                                reconnecting: this.isHostReconnecting(host.id),
+                                onOpenNetwork: () => this.openNetworkSettings(host),
+                                onReconnect: () => void this.reconnectDevice(host)
+                              })
+                                .margin({ top: OrcaSpacing.MD })
+                            }
+                            .layoutWeight(1)
+                            .justifyContent(FlexAlign.SpaceBetween)
+                            .alignItems(HorizontalAlign.Start)
+                            .padding(responsiveCardPadding(this.effectiveBreakpoint()))
+                            .backgroundColor($r('app.color.orca_card'))
+                            .borderRadius(OrcaRadius.CARD)
+                            .border({ width: 0.5, color: $r('app.color.orca_border') })
+                            .hoverEffect(HoverEffect.Highlight)
+                            .accessibilityGroup(true)
+                            .bindContextMenu(
+                              this.hostContextMenu(host),
+                              ResponseType.LongPress,
+                              orcaContextMenuOptions()
+                            )
+                          }, (host: PairedHost) => `${host.id}:${this.isHostReconnecting(host.id) ? 1 : 0}:${this.effectiveBreakpoint()}`)
+
+                          if (row.length < this.effectiveLanes()) {
+                            ForEach(
+                              emptyGridSlotIndices(this.effectiveLanes() - row.length),
+                              (slotIdx: number) => {
+                                Column()
+                                  .layoutWeight(1)
+                              },
+                              (slotIdx: number) => `empty:${slotIdx}`
+                            )
+                          }
+                        }
+                        .width('100%')
+                      }
+                      .width('100%')
+                      .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
                     }
+                    .width('100%')
                   },
-                  edgeEffect: SwipeEdgeEffect.Spring
-                })
-              }, (host: PairedHost) => host.id)
+                  (row: PairedHost[]) => `${row.map((h: PairedHost) => `${h.id}:${this.isHostReconnecting(h.id) ? 1 : 0}`).join('|')}:${this.effectiveLanes()}:${this.effectiveBreakpoint()}`
+                )
+              }
             }
           }
-          .lanes(gridLanes(this.effectiveBreakpoint(), this.inSplitPane), OrcaSpacing.MD)
           .alignListItem(ListItemAlign.Center)
           .cachedCount(6)
           .chainAnimation(true)
@@ -339,6 +441,12 @@ export struct DevicesTabView {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_grouped'))
+    .onAreaChange((_old: Area, area: Area) => {
+      const nextWidth = Number(area.width);
+      if (nextWidth > 0 && nextWidth !== this.localWidthVp) {
+        this.localWidthVp = nextWidth;
+      }
+    })
     .bindSheet(this.networkSheetOpen!!, this.networkSheetBuilder(), orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE))
   }
 }
