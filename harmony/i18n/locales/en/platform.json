@@ -119,7 +119,7 @@
       "botFolderUnavailable": "Bot folder is unavailable. Refresh and try again.",
       "invalidPairingCode": "Invalid pairing code. Use a desktop Direct pairing code.",
       "pairedHost": "Paired {{name}}",
-      "vpnVerified": "Tailscale / VPN endpoint verified & saved",
+      "vpnVerified": "Private Mesh / Tailscale endpoint verified & saved",
       "sessionMissing": "The session is no longer in this workspace.",
       "workspaceNoTabs": "No chats or terminals in this workspace.",
       "tuiModeOnly": "This agent supports TUI mode only.",

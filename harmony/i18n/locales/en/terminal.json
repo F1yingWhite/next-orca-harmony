@@ -46,7 +46,8 @@
       "deleteShortcut": "Delete {{label}}",
       "dpadController": "D-Pad controller",
       "moreKeys": "More terminal keys",
-      "toggleKeyboard": "Toggle keyboard"
+      "toggleKeyboard": "Toggle keyboard",
+      "clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the terminal to paste"
     },
     "panels": {
       "renameTitle": "Rename terminal",

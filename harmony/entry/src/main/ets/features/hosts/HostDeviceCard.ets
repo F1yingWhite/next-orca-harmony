@@ -67,7 +67,7 @@ export struct HostDeviceCard {
   private activeEndpointLine(): string {
     const activePath = this.store.hostPath(this.host.id);
     if (activePath === 'tailscale' && this.host.vpnEndpoint) {
-      return `Tailscale / VPN: ${this.store.displayEndpoint(this.host.vpnEndpoint, this.host.id)}`;
+      return `${t('hosts.networkSheet.privateMeshLabel')}: ${this.store.displayEndpoint(this.host.vpnEndpoint, this.host.id)}`;
     }
     if (activePath === 'relay' && this.host.relay) {
       return `Orca Relay: ${this.store.displayEndpoint(this.host.relay.cellUrl, this.host.id)}`;
@@ -199,6 +199,12 @@ export struct HostDeviceCard {
             label: connectionPathLabel(this.store.hostPath(this.host.id), this.store.language),
             tone: 'accent'
           })
+          if ((this.summary.latencyMs ?? 0) > 0) {
+            OrcaStatusPill({
+              label: `${this.summary.latencyMs} ms`,
+              tone: 'done'
+            })
+          }
         }
 
         if (this.breakpoint !== 'sm' || !(this.summary.connected && this.store.hostPath(this.host.id) !== null)) {
@@ -242,7 +248,7 @@ export struct HostDeviceCard {
             .fontColor($r('app.color.orca_muted'))
             .wordBreak(WordBreak.BREAK_ALL)
           if (this.host.vpnEndpoint) {
-            Text(`Tailscale / VPN: ${this.store.displayEndpoint(this.host.vpnEndpoint, this.host.id)}`)
+            Text(`${t('hosts.networkSheet.privateMeshLabel')}: ${this.store.displayEndpoint(this.host.vpnEndpoint, this.host.id)}`)
               .fontSize($r('app.float.orca_badge_size'))
               .fontFamily(OrcaTypography.MONO_FAMILY)
               .fontColor($r('app.color.orca_muted'))

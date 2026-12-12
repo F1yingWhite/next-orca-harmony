@@ -84,7 +84,6 @@ export default class EntryAbility extends UIAbility {
   };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    diagnosticLogService.init(this.context);
     diagnosticLogService.info('OrcaLifecycle', `onCreate launchReason=${launchParam.launchReason}`);
     this.currentColorMode = this.context.config?.colorMode ?? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
     this.currentSystemLanguage = (this.context.config?.language ?? '').trim();

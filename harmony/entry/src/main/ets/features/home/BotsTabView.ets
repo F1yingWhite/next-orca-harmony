@@ -6,7 +6,6 @@ import { HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
 import { AppStore, BotComputerGroup } from '../../state/AppStore';
-import { homeRowMatchesDemoFilter } from '../../state/demo-mode-mask';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
 import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
@@ -32,10 +31,8 @@ import {
 function filterBotsForHost(rawBots: HomeRow[], displayHost: string, store: AppStore): HomeRow[] {
   const words = store.catalogStore.botQuery.trim().toLowerCase();
   const filter = store.catalogStore.botsFilter;
-  return rawBots.filter((row: HomeRow) => {
-    if (!homeRowMatchesDemoFilter(row, store.demoModeEnabled, store.demoSessionFilter)) {
-      return false;
-    }
+  const demoFiltered = store.catalogStore.filterHomeRowsForDemo(rawBots);
+  return demoFiltered.filter((row: HomeRow) => {
     if (filter === 'needs-you' && (row.needsYou ?? 0) <= 0) {
       return false;
     }

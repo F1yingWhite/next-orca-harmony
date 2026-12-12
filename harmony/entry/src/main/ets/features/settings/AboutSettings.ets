@@ -17,6 +17,10 @@ import { AppStore } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaGroupedCard, OrcaSecondaryButton } from '../../ui/OrcaPrimitives';
+import { orcaSheetOptions } from '../../ui/OrcaSheet';
+import { SettingsRowItem } from '../../ui/SwipeRows';
+import { getAboutLegalCopy, LegalDocumentKind } from '../legal/legal-content';
+import { LegalDocumentSheet } from '../legal/LegalDocumentSheet';
 import {
   OrcaRadius,
   OrcaShadow,
@@ -39,6 +43,9 @@ export struct AboutSettings {
   @Event onBack: () => void = () => {};
   @Event onOpenOnboarding: () => void = () => {};
 
+  @Local private legalSheetOpen: boolean = false;
+  @Local private legalDocKind: LegalDocumentKind = 'privacy';
+
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
 
   private effectiveBreakpoint(): BreakpointType {
@@ -56,6 +63,23 @@ export struct AboutSettings {
     const preferred = locale.startsWith('zh') ? RELEASE_NOTES_ZH : RELEASE_NOTES_EN;
     const text = preferred.trim() || RELEASE_NOTES_ZH.trim() || RELEASE_NOTES_EN.trim();
     return text.length > 0 ? text : t('settings.harmony.about.whatsNewEmpty');
+  }
+
+  private openLegalDocument(kind: LegalDocumentKind): void {
+    this.legalDocKind = kind;
+    this.legalSheetOpen = true;
+  }
+
+  @Builder
+  private legalDocumentSheetBuilder() {
+    LegalDocumentSheet({
+      kind: this.legalDocKind,
+      language: this.store.language,
+      breakpoint: this.effectiveBreakpoint(),
+      onClose: () => {
+        this.legalSheetOpen = false;
+      }
+    })
   }
 
   build() {
@@ -216,6 +240,38 @@ export struct AboutSettings {
             .width('100%')
 
             Column() {
+              Text(getAboutLegalCopy(this.store.language).sectionTitle)
+                .fontSize($r('app.float.orca_sectionheader_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_muted'))
+                .width('100%')
+                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
+
+              OrcaGroupedCard() {
+                SettingsRowItem({
+                  title: getAboutLegalCopy(this.store.language).privacyTitle,
+                  subtitle: getAboutLegalCopy(this.store.language).privacySubtitle,
+                  leadingSymbol: $r('sys.symbol.checkmark_shield_fill'),
+                  leadingSymbolColor: $r('app.color.orca_blue'),
+                  grouped: true,
+                  onTap: () => this.openLegalDocument('privacy')
+                })
+
+                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 60, right: OrcaSpacing.LG })
+
+                SettingsRowItem({
+                  title: getAboutLegalCopy(this.store.language).termsTitle,
+                  subtitle: getAboutLegalCopy(this.store.language).termsSubtitle,
+                  leadingSymbol: $r('sys.symbol.doc_text'),
+                  leadingSymbolColor: $r('app.color.orca_foreground'),
+                  grouped: true,
+                  onTap: () => this.openLegalDocument('terms')
+                })
+              }
+            }
+            .width('100%')
+
+            Column() {
               Text(t('settings.harmony.about.projectInfo'))
                 .fontSize($r('app.float.orca_sectionheader_size'))
                 .fontWeight(FontWeight.Medium)
@@ -309,5 +365,12 @@ export struct AboutSettings {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_grouped'))
+    .bindSheet(
+      this.legalSheetOpen!!,
+      this.legalDocumentSheetBuilder(),
+      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE, () => {
+        this.legalSheetOpen = false;
+      })
+    )
   }
 }

@@ -801,6 +801,7 @@ export type HarmonyI18nKey =
   | "home.onboarding.welcomeBody"
   | "home.onboarding.welcomeTitle"
   | "home.pairing.clipboardDenied"
+  | "home.pairing.clipboardDeniedManual"
   | "home.pairing.clipboardEmpty"
   | "home.pairing.clipboardReadFailed"
   | "home.pairing.compareFingerprint"
@@ -958,6 +959,8 @@ export type HarmonyI18nKey =
   | "hosts.networkSheet.noVpnOffline"
   | "hosts.networkSheet.noVpnOnline"
   | "hosts.networkSheet.openTailscaleSettings"
+  | "hosts.networkSheet.privateMeshLabel"
+  | "hosts.networkSheet.privateMeshShort"
   | "hosts.networkSheet.relayHint"
   | "hosts.networkSheet.resumeCredential"
   | "hosts.networkSheet.switchedTo"
@@ -1977,6 +1980,7 @@ export type HarmonyI18nKey =
   | "terminal.keyDock.backspace"
   | "terminal.keyDock.cancel"
   | "terminal.keyDock.clearInput"
+  | "terminal.keyDock.clipboardDeniedManual"
   | "terminal.keyDock.commandPlaceholder"
   | "terminal.keyDock.customLabelPlaceholder"
   | "terminal.keyDock.customSequencePlaceholder"
@@ -2950,6 +2954,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.onboarding.welcomeBody": "Monitor and control your Orca desktop workspaces, AI agents, and terminals from HarmonyOS.",
   "home.onboarding.welcomeTitle": "Welcome to PodPilot",
   "home.pairing.clipboardDenied": "Clipboard authorization failed",
+  "home.pairing.clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the field below to paste",
   "home.pairing.clipboardEmpty": "Clipboard is empty",
   "home.pairing.clipboardReadFailed": "Failed to read clipboard",
   "home.pairing.compareFingerprint": "Compare this fingerprint with the one shown on Orca desktop. Do not proceed if they do not match.",
@@ -3082,13 +3087,13 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "hosts.network.lanEndpoint": "LAN Endpoint",
   "hosts.network.probeLatency": "Test Latency",
   "hosts.network.relayStatus": "Orca Relay",
-  "hosts.network.tailscaleEndpoint": "Tailscale / VPN Endpoint",
+  "hosts.network.tailscaleEndpoint": "Private Mesh / Tailscale Endpoint",
   "hosts.network.title": "Network & Connection",
   "hosts.network.transportMode": "Connection Mode",
   "hosts.networkSheet.activePath": "Active Path",
   "hosts.networkSheet.autoRenewed": "Auto-renewed",
-  "hosts.networkSheet.clearSavedVpn": "Clear saved VPN endpoint",
-  "hosts.networkSheet.clearedSavedVpn": "Cleared saved VPN endpoint",
+  "hosts.networkSheet.clearSavedVpn": "Clear saved Private Mesh endpoint",
+  "hosts.networkSheet.clearedSavedVpn": "Cleared saved Private Mesh endpoint",
   "hosts.networkSheet.connectionMode": "Connection Mode",
   "hosts.networkSheet.discoverTailscale": "Discover",
   "hosts.networkSheet.discoveredCandidates": "Discovered endpoints (tap to fill):",
@@ -3103,17 +3108,19 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "hosts.networkSheet.modeRelay": "Relay only",
   "hosts.networkSheet.modeRelayDesc": "Force Orca Relay E2EE tunnel",
   "hosts.networkSheet.modeTailscale": "Tailscale only",
-  "hosts.networkSheet.modeTailscaleDesc": "Configured Tailscale / private VPN only",
+  "hosts.networkSheet.modeTailscaleDesc": "Configured Private Mesh / Tailscale endpoint only",
   "hosts.networkSheet.noVpnOffline": "Device is offline; enter ws://100.x.x.x:port manually and tap Verify & Save to test.",
-  "hosts.networkSheet.noVpnOnline": "No Tailscale / VPN endpoints discovered. Enter ws://100.x.x.x:port or wss://host.ts.net:port manually.",
+  "hosts.networkSheet.noVpnOnline": "No Private Mesh / Tailscale endpoints discovered. Enter ws://100.x.x.x:port or wss://host.ts.net:port manually.",
   "hosts.networkSheet.openTailscaleSettings": "Open Tailscale Settings",
+  "hosts.networkSheet.privateMeshLabel": "Private Mesh / Tailscale",
+  "hosts.networkSheet.privateMeshShort": "Private Mesh",
   "hosts.networkSheet.relayHint": "Enable Relay on Orca Desktop and re-pair to automatically connect over E2EE Relay when away from LAN.",
   "hosts.networkSheet.resumeCredential": "Resume credential",
   "hosts.networkSheet.switchedTo": "Switched to {{mode}}",
   "hosts.networkSheet.testing": "Testing…",
   "hosts.networkSheet.verifySave": "Verify & Save",
   "hosts.networkSheet.vpnUnreachable": "Unable to reach endpoint; verify Tailscale is active",
-  "hosts.networkSheet.vpnVerified": "Verified and saved Tailscale / VPN endpoint",
+  "hosts.networkSheet.vpnVerified": "Verified and saved Private Mesh / Tailscale endpoint",
   "hosts.tab.activePath": "Active path",
   "hosts.tab.addDevice": "Add Device",
   "hosts.tab.authFailedDiag": "Device authorization failed or was revoked. Remove and re-pair this device.",
@@ -3168,7 +3175,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "hosts.tailscale.preparingLogin": "Preparing login…",
   "hosts.tailscale.requestingAuthUrl": "Waiting for Tailscale login URL…",
   "hosts.tailscale.signIn": "Sign in with Tailscale",
-  "hosts.tailscale.subtitle": "In-app Tailscale sign-in & WireGuard/DERP without system VPN",
+  "hosts.tailscale.subtitle": "In-app Tailscale private mesh & WireGuard/DERP direct link",
   "hosts.tailscale.title": "Embedded Tailscale",
   "mcp.harmony.commandLabel": "Command / Endpoint",
   "mcp.harmony.connected": "Connected",
@@ -3275,7 +3282,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "platform.state.tuiModeOnly": "This agent supports TUI mode only.",
   "platform.state.updateOptionFailed": "Failed to update option, please retry",
   "platform.state.verifyRemoveHost": "Verify identity to remove {{name}}",
-  "platform.state.vpnVerified": "Tailscale / VPN endpoint verified & saved",
+  "platform.state.vpnVerified": "Private Mesh / Tailscale endpoint verified & saved",
   "platform.state.workerApprovalUnconfirmed": "Approval not confirmed; check the latest card",
   "platform.state.workspaceNoTabs": "No chats or terminals in this workspace.",
   "platform.state.worktreeEmpty": "No workspaces",
@@ -3797,7 +3804,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.diagnostics.clearLogsSubtitle": "Remove buffered logs, fault history & cached export files",
   "settings.harmony.diagnostics.clearLogsTitle": "Clear Local Logs",
   "settings.harmony.diagnostics.clientRuntime": "Client Runtime",
-  "settings.harmony.diagnostics.collectLogsDesc": "Enabled by default in the local sandbox only (~512 KB rolling cap). Endpoints and tokens are auto-redacted before export and never uploaded automatically. Turning this off pauses collection and clears cached logs.",
+  "settings.harmony.diagnostics.collectLogsDesc": "Disabled by default and can be enabled on demand. Logs and system faults are stored in the local sandbox only (~512 KB rolling cap). Endpoints and tokens are auto-redacted before export and never uploaded automatically. Turning this off pauses collection and clears cached logs.",
   "settings.harmony.diagnostics.collectLogsTitle": "Collect Local Diagnostic Logs & Faults",
   "settings.harmony.diagnostics.collectedLogsSummary": "{{lines}} log line(s) · {{faults}} fault(s) · ~{{kb}} KB",
   "settings.harmony.diagnostics.copyPushTokenSubtitleEmpty": "Fetch and copy device token for AGC Live View test allowlist",
@@ -3845,7 +3852,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.diagnostics.summaryCopied": "Redacted diagnostic summary copied",
   "settings.harmony.diagnostics.testLiveViewTitle": "Live View Test",
   "settings.harmony.diagnostics.title": "Feedback & Diagnostics",
-  "settings.harmony.diagnostics.troubleshootingBody": "• Tailscale endpoints use 100.64.0.0/10 (100.x.x.x) or MagicDNS (*.ts.net). Discover or verify them under Device Connection Settings.\n• Auto mode tries Direct LAN → Tailscale/VPN → Orca Relay and probes direct return when on Relay.",
+  "settings.harmony.diagnostics.troubleshootingBody": "• Tailscale endpoints use 100.64.0.0/10 (100.x.x.x) or MagicDNS (*.ts.net). Discover or verify them under Device Connection Settings.\n• Auto mode tries Direct LAN → Private Mesh / Tailscale → Orca Relay and probes direct return when on Relay.",
   "settings.harmony.diagnostics.troubleshootingTitle": "Tailscale / Relay Troubleshooting",
   "settings.harmony.menu.about": "About",
   "settings.harmony.menu.demoModeSubtitle": "Mask device names, IPs & filter private sessions for screenshots",
@@ -4126,6 +4133,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "terminal.keyDock.backspace": "Backspace",
   "terminal.keyDock.cancel": "Cancel",
   "terminal.keyDock.clearInput": "Clear terminal input",
+  "terminal.keyDock.clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the terminal to paste",
   "terminal.keyDock.commandPlaceholder": "Type command, Enter to send…",
   "terminal.keyDock.customLabelPlaceholder": "Label (e.g. gs, Clear)",
   "terminal.keyDock.customSequencePlaceholder": "Key or command sequence",
@@ -4219,7 +4227,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "transport.dialer.cannotConnectDesktop": "Unable to connect to desktop",
   "transport.dialer.missingRelay": "Orca Relay is not configured for this device; re-pair or switch to Auto mode",
   "transport.dialer.missingRelayCredential": "Missing Relay credential",
-  "transport.dialer.missingTailscale": "Tailscale / VPN address is not configured; set it in Network & Connection",
+  "transport.dialer.missingTailscale": "Private Mesh / Tailscale address is not configured; set it in Network & Connection",
   "transport.dialer.noAvailablePath": "No available connection path",
   "transport.mode.auto": "Auto (LAN -> Tailscale -> Relay)",
   "transport.mode.lanOnly": "LAN only",

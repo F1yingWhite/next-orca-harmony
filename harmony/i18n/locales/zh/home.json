@@ -277,6 +277,7 @@
       "scanFailed": "扫码未完成，可重新扫描或粘贴配对码",
       "clipboardEmpty": "剪贴板为空",
       "clipboardDenied": "未获得剪贴板授权",
+      "clipboardDeniedManual": "未获得剪贴板授权，请重新点击粘贴按钮或长按下方输入框手动粘贴",
       "clipboardReadFailed": "读取剪贴板失败",
       "pasteTitle": "粘贴配对码或 orca://pair 链接",
       "pastePlaceholder": "配对码只会用于本次配对，确认指纹后才保存",

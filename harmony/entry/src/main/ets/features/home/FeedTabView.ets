@@ -1,9 +1,10 @@
 import { FeedItemModel } from '../../application/feed-action-service';
 import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
-import { FeedQuickActionOption } from '../../platform/contracts';
+import { FeedCardActionStrip, FeedQuickActionOption } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
 import { AppStore } from '../../state/AppStore';
+import { isDemoModeEffective, maskDemoHostName, maskDemoText } from '../../state/demo-mode-mask';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaInlineBanner } from '../../ui/OrcaFormRows';
@@ -111,6 +112,104 @@ export struct FeedTabView {
     return horizontalInset(this.effectiveBreakpoint());
   }
 
+  private maskFeedTextField(text: string, rawHostName: string, maskedHostName: string): string {
+    if (!text) {
+      return text;
+    }
+    let out = text;
+    if (rawHostName && maskedHostName && rawHostName !== maskedHostName && out.includes(rawHostName)) {
+      out = out.split(rawHostName).join(maskedHostName);
+    }
+    return maskDemoText(out, this.store.hosts, this.store.demoModeEnabled);
+  }
+
+  private maskedActionStrip(
+    strip: FeedCardActionStrip | null,
+    rawHostName: string,
+    maskedHostName: string
+  ): FeedCardActionStrip | null {
+    if (!strip) {
+      return null;
+    }
+    const maskedPrompt = this.maskFeedTextField(strip.promptText, rawHostName, maskedHostName);
+    if (maskedPrompt === strip.promptText) {
+      return strip;
+    }
+    return {
+      kind: strip.kind,
+      hostId: strip.hostId,
+      sessionId: strip.sessionId,
+      fence: strip.fence,
+      itemId: strip.itemId,
+      revision: strip.revision,
+      questionId: strip.questionId,
+      botId: strip.botId,
+      botItemUid: strip.botItemUid,
+      askEventId: strip.askEventId,
+      decisionIndex: strip.decisionIndex,
+      accessRequestId: strip.accessRequestId,
+      promptText: maskedPrompt,
+      options: strip.options,
+      supportsOtherInput: strip.supportsOtherInput,
+      supportsFeedback: strip.supportsFeedback,
+      supportsOpenChat: strip.supportsOpenChat,
+      busy: strip.busy,
+      errorText: strip.errorText
+    };
+  }
+
+  private maskedFeedItem(item: FeedItemModel): FeedItemModel {
+    if (!isDemoModeEffective(this.store.demoModeEnabled)) {
+      return item;
+    }
+    const maskedHost = maskDemoHostName(item.hostId, item.hostName, this.store.hosts, this.store.demoModeEnabled);
+    const maskedTitle = this.maskFeedTextField(item.title, item.hostName, maskedHost);
+    const maskedSubtitle = this.maskFeedTextField(item.subtitle, item.hostName, maskedHost);
+    const maskedDetail = this.maskFeedTextField(item.detail, item.hostName, maskedHost);
+    const maskedStrip = this.maskedActionStrip(item.actionStrip, item.hostName, maskedHost);
+    if (
+      maskedHost === item.hostName &&
+      maskedTitle === item.title &&
+      maskedSubtitle === item.subtitle &&
+      maskedDetail === item.detail &&
+      maskedStrip === item.actionStrip
+    ) {
+      return item;
+    }
+    return {
+      id: item.id,
+      sourceKind: item.sourceKind,
+      category: item.category,
+      hostId: item.hostId,
+      hostName: maskedHost,
+      title: maskedTitle,
+      subtitle: maskedSubtitle,
+      detail: maskedDetail,
+      state: item.state,
+      stateWord: item.stateWord,
+      age: item.age,
+      activityAt: item.activityAt,
+      needsYou: item.needsYou,
+      unread: item.unread,
+      offline: item.offline,
+      paused: item.paused,
+      workspace: item.workspace,
+      pane: item.pane,
+      botId: item.botId,
+      botSession: item.botSession,
+      botAgent: item.botAgent,
+      agentType: item.agentType,
+      avatarUri: item.avatarUri,
+      mascot: item.mascot,
+      avatarColor: item.avatarColor,
+      avatarText: item.avatarText,
+      questionMultiSelect: item.questionMultiSelect,
+      row: item.row,
+      accessRequest: item.accessRequest,
+      actionStrip: maskedStrip
+    };
+  }
+
   private async handleRefresh(): Promise<void> {
     this.refreshing = true;
     try {
@@ -194,7 +293,7 @@ export struct FeedTabView {
       Column({ space: OrcaSpacing.MD }) {
         if (this.customReplyItem !== null) {
           Column({ space: OrcaSpacing.XS }) {
-            Text(this.customReplyItem?.title ?? '')
+            Text(this.store.maskText(this.customReplyItem?.title ?? ''))
               .fontSize($r('app.float.orca_rowtitle_size'))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
@@ -283,7 +382,7 @@ export struct FeedTabView {
                     .margin({ left: 66 })
                 }
                 FeedActionCard({
-                  item: itemWrap.item,
+                  item: this.maskedFeedItem(itemWrap.item),
                   embedded: true,
                   onOpenBody: () => {
                     void this.store.openFeedItem(itemWrap.item);

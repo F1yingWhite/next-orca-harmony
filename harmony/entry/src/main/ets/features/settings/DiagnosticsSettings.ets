@@ -321,7 +321,7 @@ export struct DiagnosticsSettings {
       lines.push(`  Preference: ${host.connectionPreference ?? 'auto'}`);
       lines.push(`  Endpoint: ${this.store.displayEndpoint(host.endpoint, host.id)}`);
       if (host.vpnEndpoint) {
-        lines.push(`  VPN / Tailscale Endpoint: ${this.store.displayEndpoint(host.vpnEndpoint, host.id)}`);
+        lines.push(`  Private Mesh / Tailscale Endpoint: ${this.store.displayEndpoint(host.vpnEndpoint, host.id)}`);
       }
       if (host.relay) {
         lines.push(`  Relay Host ID: ${demoMasked ? 'demo-relay-host' : host.relay.relayHostId}`);
@@ -800,7 +800,7 @@ export struct DiagnosticsSettings {
                             .fontColor($r('app.color.orca_muted'))
                             .padding({ left: 18 })
                           if (hostWrap.item.vpnEndpoint) {
-                            Text(`VPN / Tailscale: ${this.store.displayEndpoint(hostWrap.item.vpnEndpoint, hostWrap.item.id)}`)
+                            Text(`${t('hosts.networkSheet.privateMeshLabel')}: ${this.store.displayEndpoint(hostWrap.item.vpnEndpoint, hostWrap.item.id)}`)
                               .fontSize($r('app.float.orca_badge_size'))
                               .fontFamily(OrcaTypography.MONO_FAMILY)
                               .fontColor($r('app.color.orca_muted'))

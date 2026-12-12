@@ -11,8 +11,13 @@ export function isDemoModeEffective(demoMode: boolean): boolean {
 const IPV4_EXACT_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const IPV4_GLOBAL_RE = /\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g;
 const URL_GLOBAL_RE = /\b((?:wss?|https?):\/\/)([^\s/'"<>]+)/gi;
-const MAC_HOME_PATH_RE = /\/Users\/[^/\s"'`]+\//g;
-const LINUX_HOME_PATH_RE = /\/home\/[^/\s"'`]+\//g;
+const MAC_HOME_PATH_RE = /\/Users\/[^/\s"'`),:;]+/g;
+const LINUX_HOME_PATH_RE = /\/home\/[^/\s"'`),:;]+/g;
+export const DEMO_SHOWCASE_HOST_PREFIX: string = 'demo-showcase-host-';
+
+export function isDemoShowcaseHostId(hostId: string): boolean {
+  return hostId.startsWith(DEMO_SHOWCASE_HOST_PREFIX);
+}
 
 export function findHostIndex(hostId: string, hosts: PairedHost[]): number {
   if (!hostId) {
@@ -37,6 +42,9 @@ export function maskDemoHostName(
   }
   if (!hostId && !originalName) {
     return '';
+  }
+  if (isDemoShowcaseHostId(hostId) && originalName.trim().length > 0) {
+    return originalName;
   }
   const idx = findHostIndex(hostId, hosts);
   if (idx <= 0) {
@@ -129,15 +137,15 @@ export function maskDemoText(text: string, hosts: PairedHost[], demoMode: boolea
   }
   let out = text.replace(URL_GLOBAL_RE, (full: string): string => maskDemoEndpoint(full, true, 0));
   out = out.replace(IPV4_GLOBAL_RE, (_m: string, a: string, b: string): string => `${a}.${b}.•••.•••`);
-  out = out.replace(MAC_HOME_PATH_RE, '/Users/demo/');
-  out = out.replace(LINUX_HOME_PATH_RE, '/home/demo/');
+  out = out.replace(MAC_HOME_PATH_RE, '/Users/demo');
+  out = out.replace(LINUX_HOME_PATH_RE, '/home/demo');
   for (let i = 0; i < hosts.length; i++) {
     const host = hosts[i];
     const masked = maskDemoHostName(host.id, host.name, hosts, true);
-    if (host.name && host.name.length > 0 && out.includes(host.name)) {
+    if (host.name && host.name.length > 0 && host.name !== masked && out.includes(host.name)) {
       out = out.split(host.name).join(masked);
     }
-    if (host.id && host.id.length > 0 && out.includes(host.id)) {
+    if (host.id && host.id.length > 0 && !isDemoShowcaseHostId(host.id) && out.includes(host.id)) {
       out = out.split(host.id).join(`demo-host-${i + 1}`);
     }
   }

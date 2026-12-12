@@ -22,8 +22,10 @@ import { BotChatEntry, BotItemEntry, HomeRow } from '../mobile/orca-mobile';
 import { PairedHost } from '../persistence/host-store';
 import { SystemKitsFacade } from '../platform/contracts';
 import { CatalogStore } from './CatalogStore';
+import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
+import { getDemoShowcaseBotDetail } from './demo-showcase-data';
 import { FeedStore } from './FeedStore';
-import { StoreBridge } from './SettingsState';
+import { SettingsState, StoreBridge } from './SettingsState';
 
 @ObservedV2
 export class BotDetailStore {
@@ -45,11 +47,13 @@ export class BotDetailStore {
   private botAutomationsRevision: number = 0;
   private service: HostConnectionService | null = null;
   private kits: SystemKitsFacade | null = null;
+  private readonly settingsState: SettingsState;
   private readonly catalogStore: CatalogStore;
   private readonly feedStore: FeedStore;
   private readonly bridge: StoreBridge;
 
-  constructor(catalogStore: CatalogStore, feedStore: FeedStore, bridge: StoreBridge) {
+  constructor(settingsState: SettingsState, catalogStore: CatalogStore, feedStore: FeedStore, bridge: StoreBridge) {
+    this.settingsState = settingsState;
     this.catalogStore = catalogStore;
     this.feedStore = feedStore;
     this.bridge = bridge;
@@ -88,6 +92,22 @@ export class BotDetailStore {
   }
 
   async loadBotDetail(hostId: string, botId: string): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const bundle = getDemoShowcaseBotDetail(hostId, botId, this.settingsState.language);
+      this.activeBotHostId = hostId;
+      this.activeBotId = botId;
+      this.botDetailItems = bundle.items;
+      this.botDetailChats = bundle.chats;
+      this.botDetailAutomations = bundle.automations;
+      this.botDetailSettings = bundle.settings;
+      this.botDetailItemsSupported = true;
+      this.botDetailChatsSupported = true;
+      this.botDetailError = '';
+      this.botDetailLoading = false;
+      this.botDetailAutomationsLoading = false;
+      this.bridge.notify();
+      return;
+    }
     if (!this.service || !hostId || !botId) {
       return;
     }
@@ -162,6 +182,12 @@ export class BotDetailStore {
   }
 
   async loadBotAutomations(hostId: string, botId: string): Promise<BotAutomationEntry[]> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const bundle = getDemoShowcaseBotDetail(hostId, botId, this.settingsState.language);
+      this.botDetailAutomations = bundle.automations;
+      this.botDetailAutomationsLoading = false;
+      return bundle.automations;
+    }
     if (!this.service || !hostId || !botId) {
       return [];
     }

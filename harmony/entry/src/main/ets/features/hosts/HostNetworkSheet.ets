@@ -311,7 +311,7 @@ export struct HostNetworkSheet {
                     .fontColor($r('app.color.orca_foreground'))
                   Blank()
                   if (this.activePath(this.currentHost()!) === 'tailscale') {
-                    OrcaStatusPill({ label: 'VPN', tone: 'accent' })
+                    OrcaStatusPill({ label: 'Tailscale', tone: 'accent' })
                   } else if (this.activePath(this.currentHost()!) === 'relay') {
                     OrcaStatusPill({ label: 'E2EE', tone: 'accent' })
                   }
@@ -434,18 +434,20 @@ export struct HostNetworkSheet {
               .alignItems(HorizontalAlign.Start)
             }
 
-            // 3. Tailscale / Private VPN Endpoint
+            // 3. Private Mesh / Tailscale Endpoint
             OrcaGroupedCard({ cardPadding: OrcaSpacing.LG }) {
               Column({ space: 10 }) {
                 Row({ space: OrcaSpacing.SM }) {
-                  Text('Tailscale / Private VPN')
+                  Text(t('hosts.network.tailscaleEndpoint'))
                     .fontSize($r('app.float.orca_sectionheader_size'))
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.orca_muted'))
                     .layoutWeight(1)
                   if (this.currentHost()!.vpnEndpoint) {
                     OrcaStatusPill({
-                      label: isTailscaleEndpoint(this.currentHost()!.vpnEndpoint!) ? 'Tailscale' : 'VPN',
+                      label: isTailscaleEndpoint(this.currentHost()!.vpnEndpoint!)
+                        ? 'Tailscale'
+                        : t('hosts.networkSheet.privateMeshShort'),
                       tone: 'accent'
                     })
                   }

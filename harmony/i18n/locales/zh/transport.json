@@ -23,7 +23,7 @@
       "unsupportedTerminalFrame": "不支持的终端数据流帧 (opcode {{opcode}})。"
     },
     "dialer": {
-      "missingTailscale": "未配置 Tailscale / VPN 地址，请在“网络与连接”中设置",
+      "missingTailscale": "未配置私有组网 / 内网直连（Tailscale）地址，请在“网络与连接”中设置",
       "missingRelay": "此设备未配置 Orca Relay，请重新扫码配对或切换为自动模式",
       "noAvailablePath": "无可用的连接路径",
       "cannotConnectDesktop": "无法连接到桌面",

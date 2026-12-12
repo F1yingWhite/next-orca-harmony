@@ -76,7 +76,8 @@ export class SettingsState {
   @Trace liveViewEnabled: boolean = true;
   @Trace liveViewSupported: boolean = false;
   @Trace liveViewSupportIssue: LiveViewSupportIssue = 'none';
-  @Trace diagnosticLogsEnabled: boolean = true;
+  @Trace privacyPolicyAccepted: boolean = false;
+  @Trace diagnosticLogsEnabled: boolean = false;
   @Trace onboardingCompleted: boolean = false;
   @Trace demoModeEnabled: boolean = false;
   @Trace demoSessionFilter: string = '';
@@ -135,8 +136,8 @@ export class SettingsState {
       this.smartRail = saved.smartRail;
       this.hiddenKeys = saved.hiddenTerminalKeys.slice();
       this.liveViewEnabled = saved.liveViewEnabled;
-      this.diagnosticLogsEnabled = saved.diagnosticLogsEnabled;
-      diagnosticLogService.setEnabled(this.diagnosticLogsEnabled);
+      this.privacyPolicyAccepted = saved.privacyPolicyAccepted === true;
+      this.diagnosticLogsEnabled = saved.diagnosticLogsEnabled === true;
       this.keepScreenOn = saved.keepScreenOn;
       this.hapticsEnabled = saved.hapticsEnabled;
       this.biometricGuardEnabled = saved.biometricGuardEnabled;
@@ -149,6 +150,8 @@ export class SettingsState {
       this.demoModeEnabled = DEMO_MODE_AVAILABLE ? saved.demoModeEnabled : false;
       this.demoSessionFilter = saved.demoSessionFilter;
     }
+
+    this.syncDiagnosticLogging();
 
     if (kits) {
       void this.refreshLiveViewSupport();
@@ -335,9 +338,26 @@ export class SettingsState {
     this.bridge.notify();
   }
 
+  private syncDiagnosticLogging(): void {
+    const shouldEnable = this.privacyPolicyAccepted && this.diagnosticLogsEnabled;
+    diagnosticLogService.setEnabled(shouldEnable);
+    if (shouldEnable && this.context) {
+      diagnosticLogService.init(this.context);
+    }
+  }
+
+  async acceptPrivacyPolicy(): Promise<void> {
+    this.privacyPolicyAccepted = true;
+    this.syncDiagnosticLogging();
+    if (this.kits) {
+      await this.kits.settings.patch({ privacyPolicyAccepted: true });
+    }
+    this.bridge.notify();
+  }
+
   setDiagnosticLogsEnabled(enabled: boolean): void {
     this.diagnosticLogsEnabled = enabled;
-    diagnosticLogService.setEnabled(enabled);
+    this.syncDiagnosticLogging();
     void this.kits?.settings.patch({ diagnosticLogsEnabled: enabled });
     this.bridge.notify();
   }

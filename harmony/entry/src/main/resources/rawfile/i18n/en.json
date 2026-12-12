@@ -1016,6 +1016,7 @@
     },
     "pairing": {
       "clipboardDenied": "Clipboard authorization failed",
+      "clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the field below to paste",
       "clipboardEmpty": "Clipboard is empty",
       "clipboardReadFailed": "Failed to read clipboard",
       "compareFingerprint": "Compare this fingerprint with the one shown on Orca desktop. Do not proceed if they do not match.",
@@ -1176,15 +1177,15 @@
       "lanEndpoint": "LAN Endpoint",
       "probeLatency": "Test Latency",
       "relayStatus": "Orca Relay",
-      "tailscaleEndpoint": "Tailscale / VPN Endpoint",
+      "tailscaleEndpoint": "Private Mesh / Tailscale Endpoint",
       "title": "Network & Connection",
       "transportMode": "Connection Mode"
     },
     "networkSheet": {
       "activePath": "Active Path",
       "autoRenewed": "Auto-renewed",
-      "clearSavedVpn": "Clear saved VPN endpoint",
-      "clearedSavedVpn": "Cleared saved VPN endpoint",
+      "clearSavedVpn": "Clear saved Private Mesh endpoint",
+      "clearedSavedVpn": "Cleared saved Private Mesh endpoint",
       "connectionMode": "Connection Mode",
       "discoverTailscale": "Discover",
       "discoveredCandidates": "Discovered endpoints (tap to fill):",
@@ -1199,17 +1200,19 @@
       "modeRelay": "Relay only",
       "modeRelayDesc": "Force Orca Relay E2EE tunnel",
       "modeTailscale": "Tailscale only",
-      "modeTailscaleDesc": "Configured Tailscale / private VPN only",
+      "modeTailscaleDesc": "Configured Private Mesh / Tailscale endpoint only",
       "noVpnOffline": "Device is offline; enter ws://100.x.x.x:port manually and tap Verify & Save to test.",
-      "noVpnOnline": "No Tailscale / VPN endpoints discovered. Enter ws://100.x.x.x:port or wss://host.ts.net:port manually.",
+      "noVpnOnline": "No Private Mesh / Tailscale endpoints discovered. Enter ws://100.x.x.x:port or wss://host.ts.net:port manually.",
       "openTailscaleSettings": "Open Tailscale Settings",
+      "privateMeshLabel": "Private Mesh / Tailscale",
+      "privateMeshShort": "Private Mesh",
       "relayHint": "Enable Relay on Orca Desktop and re-pair to automatically connect over E2EE Relay when away from LAN.",
       "resumeCredential": "Resume credential",
       "switchedTo": "Switched to {{mode}}",
       "testing": "Testing…",
       "verifySave": "Verify & Save",
       "vpnUnreachable": "Unable to reach endpoint; verify Tailscale is active",
-      "vpnVerified": "Verified and saved Tailscale / VPN endpoint"
+      "vpnVerified": "Verified and saved Private Mesh / Tailscale endpoint"
     },
     "tab": {
       "activePath": "Active path",
@@ -1268,7 +1271,7 @@
       "preparingLogin": "Preparing login…",
       "requestingAuthUrl": "Waiting for Tailscale login URL…",
       "signIn": "Sign in with Tailscale",
-      "subtitle": "In-app Tailscale sign-in & WireGuard/DERP without system VPN",
+      "subtitle": "In-app Tailscale private mesh & WireGuard/DERP direct link",
       "title": "Embedded Tailscale"
     }
   },
@@ -1403,7 +1406,7 @@
       "tuiModeOnly": "This agent supports TUI mode only.",
       "updateOptionFailed": "Failed to update option, please retry",
       "verifyRemoveHost": "Verify identity to remove {{name}}",
-      "vpnVerified": "Tailscale / VPN endpoint verified & saved",
+      "vpnVerified": "Private Mesh / Tailscale endpoint verified & saved",
       "workerApprovalUnconfirmed": "Approval not confirmed; check the latest card",
       "workspaceNoTabs": "No chats or terminals in this workspace.",
       "worktreeEmpty": "No workspaces",
@@ -1984,7 +1987,7 @@
         "clearLogsSubtitle": "Remove buffered logs, fault history & cached export files",
         "clearLogsTitle": "Clear Local Logs",
         "clientRuntime": "Client Runtime",
-        "collectLogsDesc": "Enabled by default in the local sandbox only (~512 KB rolling cap). Endpoints and tokens are auto-redacted before export and never uploaded automatically. Turning this off pauses collection and clears cached logs.",
+        "collectLogsDesc": "Disabled by default and can be enabled on demand. Logs and system faults are stored in the local sandbox only (~512 KB rolling cap). Endpoints and tokens are auto-redacted before export and never uploaded automatically. Turning this off pauses collection and clears cached logs.",
         "collectLogsTitle": "Collect Local Diagnostic Logs & Faults",
         "collectedLogsSummary": "{{lines}} log line(s) · {{faults}} fault(s) · ~{{kb}} KB",
         "copyPushTokenSubtitleEmpty": "Fetch and copy device token for AGC Live View test allowlist",
@@ -2032,7 +2035,7 @@
         "summaryCopied": "Redacted diagnostic summary copied",
         "testLiveViewTitle": "Live View Test",
         "title": "Feedback & Diagnostics",
-        "troubleshootingBody": "• Tailscale endpoints use 100.64.0.0/10 (100.x.x.x) or MagicDNS (*.ts.net). Discover or verify them under Device Connection Settings.\n• Auto mode tries Direct LAN → Tailscale/VPN → Orca Relay and probes direct return when on Relay.",
+        "troubleshootingBody": "• Tailscale endpoints use 100.64.0.0/10 (100.x.x.x) or MagicDNS (*.ts.net). Discover or verify them under Device Connection Settings.\n• Auto mode tries Direct LAN → Private Mesh / Tailscale → Orca Relay and probes direct return when on Relay.",
         "troubleshootingTitle": "Tailscale / Relay Troubleshooting"
       },
       "menu": {
@@ -2364,6 +2367,7 @@
       "backspace": "Backspace",
       "cancel": "Cancel",
       "clearInput": "Clear terminal input",
+      "clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the terminal to paste",
       "commandPlaceholder": "Type command, Enter to send…",
       "customLabelPlaceholder": "Label (e.g. gs, Clear)",
       "customSequencePlaceholder": "Key or command sequence",
@@ -2467,7 +2471,7 @@
       "cannotConnectDesktop": "Unable to connect to desktop",
       "missingRelay": "Orca Relay is not configured for this device; re-pair or switch to Auto mode",
       "missingRelayCredential": "Missing Relay credential",
-      "missingTailscale": "Tailscale / VPN address is not configured; set it in Network & Connection",
+      "missingTailscale": "Private Mesh / Tailscale address is not configured; set it in Network & Connection",
       "noAvailablePath": "No available connection path"
     },
     "mode": {

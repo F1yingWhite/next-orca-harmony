@@ -32,7 +32,13 @@ import {
 } from '../platform/contracts';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { CatalogStore } from './CatalogStore';
-import { feedItemMatchesDemoFilter, homeRowMatchesDemoFilter, isDemoFilterActive } from './demo-mode-mask';
+import {
+  feedItemMatchesDemoFilter,
+  isDemoFilterActive,
+  isDemoModeEffective,
+  isDemoShowcaseHostId,
+  maskDemoHostName
+} from './demo-mode-mask';
 import { SettingsState, StoreBridge } from './SettingsState';
 
 export interface FeedActionHooks {
@@ -112,6 +118,8 @@ export class FeedStore {
 
   accessRequestsByHost: Map<string, BotAccessRequestEntry[]> = new Map();
   private feedStripCache: Map<string, FeedCardActionStrip> = new Map();
+  private showcaseStripCache: Map<string, FeedCardActionStrip> = new Map();
+  private resolvedShowcaseFeedIds: Set<string> = new Set();
   private feedStripActivityCache: Map<string, string> = new Map();
   private feedMultiSelectCache: Map<string, boolean> = new Map();
   private feedHydrationRevision: number = 0;
@@ -156,6 +164,36 @@ export class FeedStore {
       filter: filter,
       searchQuery: ''
     };
+  }
+
+  applyDemoShowcaseStrips(strips: Map<string, FeedCardActionStrip>): void {
+    if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      return;
+    }
+    this.showcaseStripCache = new Map();
+    strips.forEach((strip: FeedCardActionStrip, key: string) => {
+      this.showcaseStripCache.set(key, strip);
+      if (!this.resolvedShowcaseFeedIds.has(key)) {
+        this.feedStripCache.set(key, strip);
+      }
+    });
+    this.accessRequestsByHost = new Map();
+  }
+
+  clearDemoShowcaseState(): void {
+    this.showcaseStripCache.clear();
+    this.resolvedShowcaseFeedIds.clear();
+    const dropKeys: string[] = [];
+    this.feedStripCache.forEach((strip: FeedCardActionStrip, key: string) => {
+      if (isDemoShowcaseHostId(strip.hostId)) {
+        dropKeys.push(key);
+      }
+    });
+    for (const k of dropKeys) {
+      this.feedStripCache.delete(k);
+      this.feedStripActivityCache.delete(k);
+      this.feedMultiSelectCache.delete(k);
+    }
   }
 
   dispose(): void {
@@ -249,10 +287,8 @@ export class FeedStore {
           );
           this.catalogStore.hostBotsByHost.set(host.id, effectiveRows);
         }
-        for (const row of effectiveRows) {
-          if (!homeRowMatchesDemoFilter(row, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)) {
-            continue;
-          }
+        const visibleRows = this.catalogStore.filterHomeRowsForDemo(effectiveRows);
+        for (const row of visibleRows) {
           merged.push(row);
         }
       }
@@ -673,29 +709,51 @@ export class FeedStore {
   }
 
   rebuildFeedItems(): void {
-    const demoFilterOn = isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter);
+    const demoEffective = isDemoModeEffective(this.settingsState.demoModeEnabled);
+    const demoFilterOn = !this.catalogStore.isShowcaseFilterBypassed() &&
+      isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter);
     const items = buildFeedItems(
       this.feedAgents,
       this.feedBots,
-      demoFilterOn ? new Map() : this.accessRequestsByHost,
+      (demoFilterOn || demoEffective) ? new Map() : this.accessRequestsByHost,
       this.catalogStore.hostNameMap(),
       this.feedStripCache,
       this.feedMultiSelectCache,
       this.feedFilterState,
       this.settingsState.language
     );
-    const filtered = demoFilterOn
+    let filtered = demoFilterOn
       ? items.filter((item: FeedItemModel) =>
           feedItemMatchesDemoFilter(item, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
         )
       : items;
-    if (this.settingsState.demoModeEnabled) {
+    if (this.catalogStore.isDemoShowcaseActive() && filtered.length === 0) {
+      filtered = items;
+    }
+    if (demoEffective) {
       for (const item of filtered) {
+        const rawHostName = item.hostName;
+        const maskedHostName = maskDemoHostName(
+          item.hostId,
+          rawHostName,
+          this.catalogStore.hosts,
+          this.settingsState.demoModeEnabled
+        );
+        item.hostName = maskedHostName;
+        if (item.title) {
+          item.title = this.catalogStore.maskText(item.title);
+        }
         if (item.detail) {
           item.detail = this.catalogStore.maskText(item.detail);
         }
         if (item.subtitle) {
-          item.subtitle = this.catalogStore.maskText(item.subtitle);
+          const sub = rawHostName && maskedHostName && rawHostName !== maskedHostName
+            ? item.subtitle.split(rawHostName).join(maskedHostName)
+            : item.subtitle;
+          item.subtitle = this.catalogStore.maskText(sub);
+        }
+        if (item.actionStrip && item.actionStrip.promptText) {
+          item.actionStrip.promptText = this.catalogStore.maskText(item.actionStrip.promptText);
         }
       }
     }
@@ -704,18 +762,18 @@ export class FeedStore {
 
   refreshActiveFeed(): void {
     const rawAgents = activeFeedRows(this.catalogStore.allFeedCatalogs(), this.catalogStore.pendingAgentActivity);
-    this.feedAgents = isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
-      ? rawAgents.filter((row: HomeRow) =>
-          homeRowMatchesDemoFilter(row, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
-        )
-      : rawAgents;
+    this.feedAgents = this.catalogStore.filterHomeRowsForDemo(rawAgents);
     this.recomputeBadgeCounts();
     this.rebuildFeedItems();
   }
 
-  reprojectForLocale(): void {
+  clearFeedStripCachesForLocale(): void {
     this.feedStripCache.clear();
     this.feedStripActivityCache.clear();
+  }
+
+  reprojectForLocale(): void {
+    this.clearFeedStripCachesForLocale();
     this.refreshActiveFeed();
     this.rebuildFeedBots();
     this.catalogStore.refreshAgentCatalog();
@@ -730,6 +788,19 @@ export class FeedStore {
   }
 
   async refreshFeed(refreshHosts: boolean = false): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      this.showcaseStripCache.forEach((strip: FeedCardActionStrip, key: string) => {
+        if (!this.resolvedShowcaseFeedIds.has(key) && !this.feedStripCache.has(key)) {
+          this.feedStripCache.set(key, strip);
+        }
+      });
+      this.accessRequestsByHost = new Map();
+      this.feedLoading = false;
+      this.refreshActiveFeed();
+      this.rebuildFeedBots();
+      this.bridge.notify();
+      return;
+    }
     if (!this.service) {
       return;
     }
@@ -837,6 +908,26 @@ export class FeedStore {
     option: FeedQuickActionOption,
     customText?: string
   ): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(item.hostId)) {
+      if (option.id === 'open-chat' && this.hooks) {
+        return await this.hooks.openFeedItem(item);
+      }
+      if (option.id === 'mark-read') {
+        this.feedStripCache.delete(item.id);
+        if (item.sourceKind === 'bot' && item.botId) {
+          return await this.markBotRead(item.hostId, item.botId, item.pane);
+        }
+        return await this.markAgentRead(item.hostId, item.row.key ?? item.pane, false);
+      }
+      this.kits?.haptics.notify('success');
+      this.resolvedShowcaseFeedIds.add(item.id);
+      this.feedStripCache.delete(item.id);
+      this.feedStripActivityCache.delete(item.id);
+      this.feedMultiSelectCache.delete(item.id);
+      this.optimisticallyResolveFeedItem(item);
+      this.bridge.notifyImmediate('home');
+      return true;
+    }
     if (!this.service || !item.hostId || !item.actionStrip) {
       return false;
     }
@@ -1023,7 +1114,7 @@ export class FeedStore {
   }
 
   async loadFeedBots(hostId: string, force: boolean = false): Promise<void> {
-    if (!this.service) {
+    if (!this.service || (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId))) {
       return;
     }
     const host = this.catalogStore.hosts.find((item: PairedHost) => item.id === hostId);
@@ -1116,6 +1207,18 @@ export class FeedStore {
   }
 
   async markAgentRead(hostId: string, key: string, unread: boolean): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      if (!hostId || !key) {
+        return false;
+      }
+      this.catalogStore.setPendingAgentActivity(key, { unread: unread });
+      this.refreshActiveFeed();
+      this.catalogStore.refreshAgentCatalog();
+      this.rebuildFeedItems();
+      this.recomputeBadgeCounts();
+      this.bridge.notifyImmediate('home');
+      return true;
+    }
     if (!this.service || !hostId || !key) {
       return false;
     }
@@ -1201,7 +1304,7 @@ export class FeedStore {
     this.recomputeBadgeCounts();
     this.bridge.notifyImmediate('home');
 
-    if (this.service && paneKey) {
+    if (this.service && paneKey && !(isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId))) {
       try {
         await sendAgentActivity(toRpcClientPort(this.service.client(hostId)), [paneKey], { unread: false });
       } catch {
@@ -1212,6 +1315,18 @@ export class FeedStore {
   }
 
   async markAllAgentsRead(): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      const rows = this.catalogStore.agentCatalog(this.catalogStore.catalogHost);
+      for (const row of rows) {
+        if (row.key && row.unread) {
+          this.catalogStore.setPendingAgentActivity(row.key, { unread: false });
+        }
+      }
+      this.refreshActiveFeed();
+      this.catalogStore.refreshAgentCatalog();
+      this.bridge.notify();
+      return true;
+    }
     if (!this.service) {
       return false;
     }
@@ -1268,6 +1383,16 @@ export class FeedStore {
   }
 
   async clearFinishedAgent(hostId: string, key: string): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      if (!hostId || !key) {
+        return false;
+      }
+      this.catalogStore.setPendingAgentActivity(key, { cleared: true });
+      this.refreshActiveFeed();
+      this.catalogStore.refreshAgentCatalog();
+      this.bridge.notify();
+      return true;
+    }
     if (!this.service || !hostId || !key) {
       return false;
     }
@@ -1301,6 +1426,18 @@ export class FeedStore {
   }
 
   async clearAllFinishedAgents(): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      const rows = this.catalogStore.agentCatalog(this.catalogStore.catalogHost);
+      for (const row of rows) {
+        if (row.key && row.clearable) {
+          this.catalogStore.setPendingAgentActivity(row.key, { cleared: true });
+        }
+      }
+      this.refreshActiveFeed();
+      this.catalogStore.refreshAgentCatalog();
+      this.bridge.notify();
+      return true;
+    }
     if (!this.service) {
       return false;
     }

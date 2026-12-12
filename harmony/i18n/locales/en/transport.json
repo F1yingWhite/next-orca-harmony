@@ -23,7 +23,7 @@
       "unsupportedTerminalFrame": "Unsupported terminal stream frame (opcode {{opcode}})."
     },
     "dialer": {
-      "missingTailscale": "Tailscale / VPN address is not configured; set it in Network & Connection",
+      "missingTailscale": "Private Mesh / Tailscale address is not configured; set it in Network & Connection",
       "missingRelay": "Orca Relay is not configured for this device; re-pair or switch to Auto mode",
       "noAvailablePath": "No available connection path",
       "cannotConnectDesktop": "Unable to connect to desktop",

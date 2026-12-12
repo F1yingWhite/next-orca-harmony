@@ -13,20 +13,22 @@ export class HarmonyPasteboardService implements PasteboardService {
     }
   }
 
+  /**
+   * Reads plain text under explicit PasteButton temporary authorization; never call silently.
+   */
   async readText(): Promise<string> {
     const detailed = await this.readTextDetailed();
     return detailed.text;
   }
 
+  /**
+   * Reads plain text under explicit PasteButton temporary authorization and reports denial/empty states.
+   */
   async readTextDetailed(): Promise<PasteboardReadResult> {
     try {
       const board = pasteboard.getSystemPasteboard();
       const hasData = await board.hasData();
       if (!hasData) {
-        return { ok: true, text: '', empty: true, denied: false, error: '' };
-      }
-      const hasPlainText = await board.hasDataType(pasteboard.MIMETYPE_TEXT_PLAIN);
-      if (!hasPlainText) {
         return { ok: true, text: '', empty: true, denied: false, error: '' };
       }
       const data = await board.getData();

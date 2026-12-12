@@ -1,5 +1,5 @@
 import { LengthMetrics } from '@kit.ArkUI';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { phoneKey, phoneKeyRows, SmartKey } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
@@ -308,8 +308,13 @@ export struct TerminalKeyDock {
       } else {
         this.onError(t('home.pairing.clipboardEmpty'));
       }
-    }).catch((error: Error) => {
-      this.onError(error.message || t('home.pairing.clipboardReadFailed'));
+    }).catch((err: BusinessError) => {
+      const code = err?.code ?? 0;
+      const message = err?.message ?? String(err);
+      const denied = code === 201 || code === 12900003 || message.toLowerCase().includes('permission');
+      this.onError(
+        denied ? t('terminal.keyDock.clipboardDeniedManual') : (message || t('home.pairing.clipboardReadFailed'))
+      );
     });
   }
 
@@ -913,7 +918,7 @@ export struct TerminalKeyDock {
                 if (result === PasteButtonOnClickResult.SUCCESS) {
                   this.pasteFromClipboard();
                 } else {
-                  this.onError(t('home.pairing.clipboardDenied'));
+                  this.onError(t('terminal.keyDock.clipboardDeniedManual'));
                 }
               })
 

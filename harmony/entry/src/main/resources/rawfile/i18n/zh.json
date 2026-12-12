@@ -1003,6 +1003,7 @@
     },
     "pairing": {
       "clipboardDenied": "未获得剪贴板授权",
+      "clipboardDeniedManual": "未获得剪贴板授权，请重新点击粘贴按钮或长按下方输入框手动粘贴",
       "clipboardEmpty": "剪贴板为空",
       "clipboardReadFailed": "读取剪贴板失败",
       "compareFingerprint": "请与 Orca 桌面端显示的指纹核对。指纹不符时不要继续。",
@@ -1163,15 +1164,15 @@
       "lanEndpoint": "局域网地址",
       "probeLatency": "检测延迟",
       "relayStatus": "Orca Relay 中继",
-      "tailscaleEndpoint": "Tailscale / VPN 地址",
+      "tailscaleEndpoint": "私有组网 / 内网直连（Tailscale）",
       "title": "网络与连接",
       "transportMode": "连接策略"
     },
     "networkSheet": {
       "activePath": "当前连接路径",
       "autoRenewed": "自动续期",
-      "clearSavedVpn": "清除已保存的 VPN 地址",
-      "clearedSavedVpn": "已清除保存的 VPN 地址",
+      "clearSavedVpn": "清除已保存的私有组网地址",
+      "clearedSavedVpn": "已清除保存的私有组网地址",
       "connectionMode": "连接策略",
       "discoverTailscale": "发现 Tailscale",
       "discoveredCandidates": "发现的候选地址（点击填入）：",
@@ -1182,21 +1183,23 @@
       "modeAuto": "自动",
       "modeAutoDesc": "局域网 → Tailscale → Orca Relay 自动回退",
       "modeDirect": "仅局域网",
-      "modeDirectDesc": "仅直连主地址，不切换 VPN 或 Relay",
+      "modeDirectDesc": "仅直连主地址，不切换私有组网或 Relay",
       "modeRelay": "仅 Relay",
       "modeRelayDesc": "强制经 Orca Relay 端到端加密中继连接",
       "modeTailscale": "仅 Tailscale",
-      "modeTailscaleDesc": "仅通过已配置的 Tailscale / 私有 VPN 地址连接",
+      "modeTailscaleDesc": "仅通过已配置的私有组网 / 内网直连（Tailscale）地址连接",
       "noVpnOffline": "设备当前离线，无法自动发现 Tailscale 地址；可手动输入 ws://100.x.x.x:端口 测试直连。",
-      "noVpnOnline": "未从 Orca 桌面端发现 Tailscale / 私有 VPN 地址，可手动输入 ws://100.x.x.x:端口 或 wss://主机名.ts.net:端口",
+      "noVpnOnline": "未从 Orca 桌面端发现私有组网 / 内网直连（Tailscale）地址，可手动输入 ws://100.x.x.x:端口 或 wss://主机名.ts.net:端口",
       "openTailscaleSettings": "前往 Tailscale 设置",
+      "privateMeshLabel": "私有组网 / Tailscale",
+      "privateMeshShort": "私有组网",
       "relayHint": "在 Orca 桌面端开启 Relay 后重新扫码配对，即可在离开局域网时自动通过端到端加密 Relay 连接。",
       "resumeCredential": "续期凭据有效期",
       "switchedTo": "已切换为：{{mode}}",
       "testing": "验证中…",
       "verifySave": "测试并保存",
       "vpnUnreachable": "无法连接该地址，请确认 Tailscale 已在线且端口可达",
-      "vpnVerified": "验证通过并已保存 Tailscale / VPN 地址"
+      "vpnVerified": "验证通过并已保存私有组网 / 内网直连（Tailscale）地址"
     },
     "tab": {
       "activePath": "当前路径",
@@ -1255,7 +1258,7 @@
       "preparingLogin": "正在获取登录链接…",
       "requestingAuthUrl": "正在向 Tailscale 请求登录链接，请稍候…",
       "signIn": "登录 Tailscale",
-      "subtitle": "应用内直连官方 Tailscale，无需系统 VPN 或外部客户端",
+      "subtitle": "应用内直连 Tailscale 私有组网（纯用户态点对点通道）",
       "title": "内置 Tailscale"
     }
   },
@@ -1390,7 +1393,7 @@
       "tuiModeOnly": "该智能体仅支持 TUI 模式",
       "updateOptionFailed": "切换选项失败，请重试",
       "verifyRemoveHost": "验证身份以移除 {{name}}",
-      "vpnVerified": "Tailscale / VPN 地址验证成功并已保存",
+      "vpnVerified": "私有组网 / 内网直连（Tailscale）地址验证成功并已保存",
       "workerApprovalUnconfirmed": "审批结果未确认，请查看最新卡片",
       "workspaceNoTabs": "这个工作区还没有对话或终端",
       "worktreeEmpty": "暂无工作区",
@@ -1953,7 +1956,7 @@
         "clearLogsSubtitle": "清空内存缓冲区、故障订阅缓存及导出的临时文件",
         "clearLogsTitle": "清理本地日志",
         "clientRuntime": "客户端环境",
-        "collectLogsDesc": "默认开启。日志与系统故障仅保存在本机沙箱（上限约 512 KB），导出前自动脱敏设备地址与密钥，绝不会自动上传；关闭后会立即停止采集并清空已有缓存。",
+        "collectLogsDesc": "默认关闭，可按需开启。日志与系统故障仅保存在本机沙箱（上限约 512 KB），导出前自动脱敏设备地址与密钥，绝不会自动上传；关闭后会立即停止采集并清空已有缓存。",
         "collectLogsTitle": "本地诊断日志与故障捕获",
         "collectedLogsSummary": "已记录 {{lines}} 行日志 · 捕获故障 {{faults}} 条 · 约 {{kb}} KB",
         "copyPushTokenSubtitleEmpty": "获取并复制本机 Token，用于加入 AGC 实况窗调测白名单",
@@ -2001,7 +2004,7 @@
         "summaryCopied": "已复制脱敏诊断摘要到剪贴板",
         "testLiveViewTitle": "实况窗测试",
         "title": "反馈与诊断",
-        "troubleshootingBody": "• Tailscale 地址通常为 100.64.0.0/10 (100.x.x.x) 或 MagicDNS (*.ts.net)，请在设备连接设置中发现或测试保存。\n• 离开局域网时，自动模式会依次尝试 局域网直连 → Tailscale/VPN → Orca Relay，并在局域网恢复后自动切回直连。",
+        "troubleshootingBody": "• Tailscale 地址通常为 100.64.0.0/10 (100.x.x.x) 或 MagicDNS (*.ts.net)，请在设备连接设置中发现或测试保存。\n• 离开局域网时，自动模式会依次尝试 局域网直连 → 私有组网（Tailscale）→ Orca Relay，并在局域网恢复后自动切回直连。",
         "troubleshootingTitle": "Tailscale / Relay 排查提示"
       },
       "menu": {
@@ -2333,6 +2336,7 @@
       "backspace": "退格删除",
       "cancel": "取消",
       "clearInput": "清空当前输入",
+      "clipboardDeniedManual": "未获得剪贴板授权，请重试或长按终端区域手动粘贴",
       "commandPlaceholder": "输入终端命令，回车发送…",
       "customLabelPlaceholder": "名称（如 git status / 清屏）",
       "customSequencePlaceholder": "按键或命令序列（如 git status）",
@@ -2436,7 +2440,7 @@
       "cannotConnectDesktop": "无法连接到桌面",
       "missingRelay": "此设备未配置 Orca Relay，请重新扫码配对或切换为自动模式",
       "missingRelayCredential": "缺少 Relay 凭据",
-      "missingTailscale": "未配置 Tailscale / VPN 地址，请在“网络与连接”中设置",
+      "missingTailscale": "未配置私有组网 / 内网直连（Tailscale）地址，请在“网络与连接”中设置",
       "noAvailablePath": "无可用的连接路径"
     },
     "mode": {

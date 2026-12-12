@@ -15,6 +15,7 @@ import {
 import { PairedHost } from '../../persistence/host-store';
 import { APP_VERSION, DEMO_MODE_AVAILABLE } from '../../protocol/build-info';
 import { AppStore } from '../../state/AppStore';
+import { isDemoModeEffective } from '../../state/demo-mode-mask';
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { embeddedTailscaleService } from '../../tailscale/embedded-tailscale-service';
@@ -137,6 +138,9 @@ export struct MeTabView {
   }
 
   private tailscaleTrailingText(): string {
+    if (isDemoModeEffective(this.store.demoModeEnabled)) {
+      return '100.64.•••.•••';
+    }
     if (this.tailscaleSnap.state === 'running') {
       return this.store.displayIp(this.tailscaleSnap.selfIp) || t('settings.harmony.menu.tailscaleConnected');
     }
@@ -147,6 +151,9 @@ export struct MeTabView {
   }
 
   private tailscaleSubtitleText(): string {
+    if (isDemoModeEffective(this.store.demoModeEnabled)) {
+      return 'demo-tailnet.ts.net';
+    }
     if (this.tailscaleSnap.state === 'running' && this.tailscaleSnap.tailnetName) {
       return this.store.displayTailnet(this.tailscaleSnap.tailnetName);
     }

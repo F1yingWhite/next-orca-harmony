@@ -17,7 +17,7 @@ import {
 } from '../../ui/OrcaPrimitives';
 import { OrcaRadius, OrcaSpacing, OrcaTouch, OrcaTypography } from '../../ui/OrcaTheme';
 import { StatusDot } from '../../ui/StatusViews';
-import { maskDemoIp, maskDemoTailnet } from '../../state/demo-mode-mask';
+import { isDemoModeEffective, maskDemoIp, maskDemoTailnet } from '../../state/demo-mode-mask';
 
 @ComponentV2
 export struct TailscaleSection {
@@ -71,8 +71,16 @@ export struct TailscaleSection {
     }
   }
 
+  private isDemoShowcase(): boolean {
+    return isDemoModeEffective(this.demoMode);
+  }
+
+  private effectiveState(): TailscaleStatus {
+    return this.isDemoShowcase() ? 'running' : this.snapshot.state;
+  }
+
   private dotState(): string {
-    switch (this.snapshot.state) {
+    switch (this.effectiveState()) {
       case 'running':
         return 'connected';
       case 'starting':
@@ -84,6 +92,9 @@ export struct TailscaleSection {
   }
 
   private onlinePeerCount(): number {
+    if (this.isDemoShowcase()) {
+      return 2;
+    }
     let count = 0;
     for (const p of this.snapshot.peers) {
       if (p.online) {
@@ -94,7 +105,7 @@ export struct TailscaleSection {
   }
 
   private async toggleEnabled(isOn: boolean): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.isDemoShowcase()) {
       return;
     }
     this.tailscaleEnabled = isOn;
@@ -126,7 +137,7 @@ export struct TailscaleSection {
   }
 
   private async handleSignIn(): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.isDemoShowcase()) {
       return;
     }
     this.busy = true;
@@ -179,7 +190,7 @@ export struct TailscaleSection {
   }
 
   private async handleLogout(): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.isDemoShowcase()) {
       return;
     }
     this.busy = true;
@@ -200,9 +211,11 @@ export struct TailscaleSection {
   }
 
   private peersSummaryText(): string {
-    const tailnet = maskDemoTailnet(this.snapshot.tailnetName, this.demoMode) || t('settings.harmony.menu.tailscaleConnected');
+    const rawTailnet = this.isDemoShowcase() ? 'demo-tailnet.ts.net' : this.snapshot.tailnetName;
+    const totalPeers = this.isDemoShowcase() ? 2 : this.snapshot.peers.length;
+    const tailnet = maskDemoTailnet(rawTailnet, this.demoMode) || t('settings.harmony.menu.tailscaleConnected');
     const params = buildI18nParams('tailnet', tailnet, 'online', this.onlinePeerCount());
-    params['total'] = this.snapshot.peers.length;
+    params['total'] = totalPeers;
     return t('hosts.tailscale.peersSummary', params);
   }
 
@@ -211,8 +224,8 @@ export struct TailscaleSection {
       OrcaToggleRow({
         title: t('hosts.tailscale.title'),
         subtitle: t('hosts.tailscale.subtitle'),
-        isOn: this.tailscaleEnabled,
-        isEnabled: !this.busy && embeddedTailscaleService.isAvailable(),
+        isOn: this.isDemoShowcase() ? true : this.tailscaleEnabled,
+        isEnabled: !this.isDemoShowcase() && !this.busy && embeddedTailscaleService.isAvailable(),
         grouped: true,
         showDivider: true,
         onChange: (isOn: boolean) => {
@@ -227,28 +240,28 @@ export struct TailscaleSection {
             state: this.dotState(),
             dotSize: 8
           })
-          Text(tailscaleStatusLabel(this.snapshot.state, this.language))
+          Text(tailscaleStatusLabel(this.effectiveState(), this.language))
             .fontSize($r('app.float.orca_rowsubtitle_size'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_foreground'))
           Blank()
-          if (this.snapshot.selfIp) {
+          if (this.isDemoShowcase() || this.snapshot.selfIp) {
             OrcaStatusPill({
-              label: maskDemoIp(this.snapshot.selfIp, this.demoMode),
+              label: maskDemoIp(this.isDemoShowcase() ? '100.64.12.8' : this.snapshot.selfIp, this.demoMode),
               tone: 'accent'
             })
           }
         }
         .width('100%')
 
-        if (this.snapshot.tailnetName || (this.snapshot.state === 'running' && this.snapshot.peers.length > 0)) {
+        if (this.isDemoShowcase() || this.snapshot.tailnetName || (this.snapshot.state === 'running' && this.snapshot.peers.length > 0)) {
           Text(this.peersSummaryText())
             .fontSize($r('app.float.orca_badge_size'))
             .fontFamily(OrcaTypography.MONO_FAMILY)
             .fontColor($r('app.color.orca_muted'))
         }
 
-        if (embeddedTailscaleService.isAvailable()) {
+        if (!this.isDemoShowcase() && embeddedTailscaleService.isAvailable()) {
           Row({ space: OrcaSpacing.SM }) {
             if (this.snapshot.authUrl.length > 0 && this.snapshot.state !== 'running') {
               Column() {

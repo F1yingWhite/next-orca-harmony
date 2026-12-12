@@ -16,11 +16,20 @@ import {
 import { PairedHost } from '../persistence/host-store';
 import { readResult } from '../protocol/reply-readers';
 import { CatalogStore } from './CatalogStore';
-import { StoreBridge } from './SettingsState';
+import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
+import { SettingsState, StoreBridge } from './SettingsState';
 
 interface AccountsRefreshParams {
   refreshUsage: boolean;
   displayedAccounts: string[];
+}
+
+interface RealUsageBackup {
+  selectedHostId: string;
+  snapshotsByHost: Map<string, object>;
+  rosterRevByHost: Map<string, number>;
+  statsByHost: Map<string, HomeStatsRowView>;
+  errorsByHost: Map<string, string>;
 }
 
 @ObservedV2
@@ -31,6 +40,7 @@ export class UsageStore {
   @Trace refreshingHostId: string = '';
   @Trace revision: number = 0;
 
+  private readonly settingsState: SettingsState;
   private readonly catalogStore: CatalogStore;
   private readonly bridge: StoreBridge;
   private service: HostConnectionService | null = null;
@@ -40,10 +50,77 @@ export class UsageStore {
   @Trace private errorsByHost: Map<string, string> = new Map();
   private readonly subscriptionIds: Map<string, string> = new Map();
   private readonly statsInFlight: Set<string> = new Set();
+  private demoShowcaseActive: boolean = false;
+  private realBackup: RealUsageBackup | null = null;
 
-  constructor(catalogStore: CatalogStore, bridge: StoreBridge) {
+  constructor(settingsState: SettingsState, catalogStore: CatalogStore, bridge: StoreBridge) {
+    this.settingsState = settingsState;
     this.catalogStore = catalogStore;
     this.bridge = bridge;
+  }
+
+  applyDemoShowcase(snapshotsByHost: Map<string, object>, statsByHost: Map<string, object>): void {
+    if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      return;
+    }
+    if (!this.demoShowcaseActive) {
+      const snapCopy: Map<string, object> = new Map();
+      this.snapshotsByHost.forEach((v: object, k: string) => snapCopy.set(k, v));
+      const revCopy: Map<string, number> = new Map();
+      this.rosterRevByHost.forEach((v: number, k: string) => revCopy.set(k, v));
+      const statsCopy: Map<string, HomeStatsRowView> = new Map();
+      this.statsByHost.forEach((v: HomeStatsRowView, k: string) => statsCopy.set(k, v));
+      const errCopy: Map<string, string> = new Map();
+      this.errorsByHost.forEach((v: string, k: string) => errCopy.set(k, v));
+      this.realBackup = {
+        selectedHostId: this.selectedHostId,
+        snapshotsByHost: snapCopy,
+        rosterRevByHost: revCopy,
+        statsByHost: statsCopy,
+        errorsByHost: errCopy
+      };
+      this.demoShowcaseActive = true;
+    }
+    const nextSnaps: Map<string, object> = new Map();
+    snapshotsByHost.forEach((v: object, k: string) => nextSnaps.set(k, v));
+    this.snapshotsByHost = nextSnaps;
+
+    const nextStats: Map<string, HomeStatsRowView> = new Map();
+    statsByHost.forEach((v: object, k: string) => {
+      nextStats.set(k, v as HomeStatsRowView);
+    });
+    this.statsByHost = nextStats;
+    this.errorsByHost = new Map();
+    this.loadingHostId = '';
+    this.refreshingHostId = '';
+    const firstHost = this.catalogStore.hosts[0]?.id ?? '';
+    if (firstHost) {
+      this.selectedHostId = firstHost;
+    }
+    this.bump();
+  }
+
+  restoreFromDemoShowcase(): void {
+    const backup = this.realBackup;
+    this.demoShowcaseActive = false;
+    this.realBackup = null;
+    if (backup) {
+      this.selectedHostId = backup.selectedHostId;
+      this.snapshotsByHost = backup.snapshotsByHost;
+      this.rosterRevByHost.clear();
+      backup.rosterRevByHost.forEach((v: number, k: string) => this.rosterRevByHost.set(k, v));
+      this.statsByHost = backup.statsByHost;
+      this.errorsByHost = backup.errorsByHost;
+    } else {
+      this.selectedHostId = '';
+      this.snapshotsByHost = new Map();
+      this.rosterRevByHost.clear();
+      this.statsByHost = new Map();
+      this.errorsByHost = new Map();
+    }
+    this.loadingHostId = '';
+    this.refreshingHostId = '';
+    this.bump();
   }
 
   attachRuntime(service: HostConnectionService): void {
@@ -130,6 +207,9 @@ export class UsageStore {
   }
 
   ensureHostUsage(hostId: string): void {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return;
+    }
     if (!this.service || !hostId || !this.catalogStore.connectedIds.includes(hostId)) {
       return;
     }
@@ -143,6 +223,10 @@ export class UsageStore {
 
   async refreshUsage(hostId?: string): Promise<void> {
     const targetHostId = hostId || this.resolveActiveHostId();
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
+      this.bump();
+      return;
+    }
     if (!this.service || !targetHostId) {
       return;
     }
@@ -323,6 +407,9 @@ export class UsageStore {
   }
 
   private async loadHostStats(hostId: string): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return;
+    }
     if (!this.service || !this.catalogStore.connectedIds.includes(hostId) || this.statsInFlight.has(hostId)) {
       return;
     }

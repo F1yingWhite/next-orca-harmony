@@ -81,6 +81,8 @@ import {
   connectionStateLabel,
   HostSummary
 } from './CatalogStore';
+import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
+import { buildDemoShowcaseDataset } from './demo-showcase-data';
 import { FeedActionHooks, FeedStore } from './FeedStore';
 import { SessionContextUsage, SessionOptionItem, SessionOptionsState, SessionStore } from './SessionStore';
 import { SettingsState, StoreBridge, StoreNotifyScope } from './SettingsState';
@@ -246,9 +248,14 @@ export class AppStore {
   readonly settingsState: SettingsState = new SettingsState(this.bridge);
   readonly catalogStore: CatalogStore = new CatalogStore(this.settingsState, this.bridge);
   readonly feedStore: FeedStore = new FeedStore(this.settingsState, this.catalogStore, this.bridge);
-  readonly botDetailStore: BotDetailStore = new BotDetailStore(this.catalogStore, this.feedStore, this.bridge);
+  readonly botDetailStore: BotDetailStore = new BotDetailStore(
+    this.settingsState,
+    this.catalogStore,
+    this.feedStore,
+    this.bridge
+  );
   readonly tasksStore: TasksStore = new TasksStore(this.settingsState, this.catalogStore, this.bridge);
-  readonly usageStore: UsageStore = new UsageStore(this.catalogStore, this.bridge);
+  readonly usageStore: UsageStore = new UsageStore(this.settingsState, this.catalogStore, this.bridge);
   readonly sessionStore: SessionStore = new SessionStore(
     this.settingsState,
     this.catalogStore,
@@ -465,6 +472,18 @@ export class AppStore {
     return this.catalogStore.filterWorkspacesForDemo(workspaces);
   }
 
+  private applyDemoShowcaseIfEffective(): boolean {
+    if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      return false;
+    }
+    const dataset = buildDemoShowcaseDataset(this.settingsState.language);
+    this.catalogStore.applyDemoShowcase(dataset);
+    this.feedStore.applyDemoShowcaseStrips(dataset.feedStrips);
+    this.usageStore.applyDemoShowcase(dataset.usageSnapshotsByHost, dataset.usageStatsByHost);
+    this.reprojectForDemoMode();
+    return true;
+  }
+
   private reprojectForDemoMode(): void {
     this.feedStore.refreshActiveFeed();
     this.feedStore.rebuildFeedBots();
@@ -481,14 +500,38 @@ export class AppStore {
 
   setDemoModeEnabled(enabled: boolean): void {
     this.settingsState.setDemoModeEnabled(enabled);
-    this.service?.notifications.setDemoModeSuppressed(enabled);
-    if (enabled) {
+    const effective = isDemoModeEffective(this.settingsState.demoModeEnabled);
+    this.service?.notifications.setDemoModeSuppressed(effective);
+    if (effective) {
+      this.stopLiveSyncTimer();
       this.bannerMessage = '';
       this.bannerIsError = false;
       this.toastMessage = '';
       this.feedStore.endUserLiveView();
+      this.applyDemoShowcaseIfEffective();
+      return;
+    }
+    this.stopLiveSyncTimer();
+    this.sessionStore.stopChat();
+    this.feedStore.clearDemoShowcaseState();
+    this.usageStore.restoreFromDemoShowcase();
+    const realHosts = this.service
+      ? this.service.listHosts()
+      : this.hosts.filter((h: PairedHost) => !isDemoShowcaseHostId(h.id));
+    this.catalogStore.restoreFromDemoShowcase(realHosts);
+    if (this.hostCatalogs.size === 0 && this.catalogStore.hydrateFromCache() && this.feedStore.feedAgents.length === 0) {
+      const cachedAgents = this.catalogStore.getCachedFeedAgents();
+      if (cachedAgents.length > 0) {
+        this.feedStore.feedAgents = cachedAgents;
+      }
     }
     this.reprojectForDemoMode();
+    if (this.service) {
+      for (const host of this.hosts) {
+        void this.service.openHost(host, false, true).catch(() => {});
+      }
+      this.scheduleLiveSync();
+    }
   }
 
   setDemoSessionFilter(filter: string): void {
@@ -1427,23 +1470,29 @@ export class AppStore {
     this.hosts = this.service.listHosts();
     this.sessionStore.hydrateHostClientIds(this.hosts);
 
-    // Hydrate SWR snapshot synchronously before network handshakes so Frame 1 renders cached data immediately
-    const restoredFromCache = this.catalogStore.hydrateFromCache();
-    if (restoredFromCache) {
-      if (this.feedStore.feedAgents.length === 0) {
-        const cachedAgents = this.catalogStore.getCachedFeedAgents();
-        if (cachedAgents.length > 0) {
-          this.feedStore.feedAgents = cachedAgents;
+    const demoEffectiveAtBoot = isDemoModeEffective(this.settingsState.demoModeEnabled);
+    if (demoEffectiveAtBoot) {
+      this.service.notifications.setDemoModeSuppressed(true);
+      this.applyDemoShowcaseIfEffective();
+    } else {
+      // Hydrate SWR snapshot synchronously before network handshakes so Frame 1 renders cached data immediately
+      const restoredFromCache = this.catalogStore.hydrateFromCache();
+      if (restoredFromCache) {
+        if (this.feedStore.feedAgents.length === 0) {
+          const cachedAgents = this.catalogStore.getCachedFeedAgents();
+          if (cachedAgents.length > 0) {
+            this.feedStore.feedAgents = cachedAgents;
+          }
         }
+        this.feedStore.rebuildFeedBots();
+        this.feedStore.refreshActiveFeed();
+        this.catalogStore.refreshAgentCatalog();
+        this.catalogStore.refreshWorkspacesTab();
+        if (this.activeTab === 1) {
+          this.catalog = this.catalogStore.botsCatalog();
+        }
+        this.feedStore.recomputeBadgeCounts();
       }
-      this.feedStore.rebuildFeedBots();
-      this.feedStore.refreshActiveFeed();
-      this.catalogStore.refreshAgentCatalog();
-      this.catalogStore.refreshWorkspacesTab();
-      if (this.activeTab === 1) {
-        this.catalog = this.catalogStore.botsCatalog();
-      }
-      this.feedStore.recomputeBadgeCounts();
     }
 
     if (this.hosts.length > 0 && !this.onboardingCompleted) {
@@ -1452,6 +1501,9 @@ export class AppStore {
     }
 
     this.service.onHostsChanged = () => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+        return;
+      }
       if (this.service) {
         this.hosts = this.service.listHosts();
         this.sessionStore.hydrateHostClientIds(this.hosts);
@@ -1467,11 +1519,17 @@ export class AppStore {
     };
 
     this.service.onPathChange = (hostId: string, path: ConnectionPath) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       this.hostPaths.set(hostId, path);
       this.notify();
     };
 
     this.service.onStateChange = (hostId: string, rawState: ConnectionState) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       const prevPresented = this.calmConnectionTracker.getPresentedState(hostId);
       const presented = this.calmConnectionTracker.update(hostId, rawState);
       if (presented !== prevPresented || (presented === 'connected' && !this.connectedIds.includes(hostId))) {
@@ -1483,6 +1541,9 @@ export class AppStore {
     };
 
     this.service.onWorkspaces = (hostId: string, workspaces: Workspace[]) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       this.hostCatalogs.set(hostId, workspaces);
       this.hostOfflineSince.delete(hostId);
       void this.feedStore.loadFeedBots(hostId, false);
@@ -1505,9 +1566,15 @@ export class AppStore {
     };
 
     this.service.onAgentTaskCompleted = (hostId: string, workspace: string, pane: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       this.feedStore.handleAgentTaskCompleted(hostId, workspace, pane);
     };
     this.service.onActivitySignal = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       void this.handleHostActivitySignal(hostId);
     };
 
@@ -1522,20 +1589,28 @@ export class AppStore {
         void this.settingsState.refreshLiveViewSupport().then(() => {
           void this.feedStore.syncLiveViewStatus();
         });
-        void this.reconcileConnectedHosts();
-        if (this.currentNavDepth === 0) {
-          this.scheduleLiveSync();
+        if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+          void this.reconcileConnectedHosts();
+          if (this.currentNavDepth === 0) {
+            this.scheduleLiveSync();
+          }
         }
       }
     });
 
     this.service.onError = (hostId: string, error: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       if (!this.currentHost || this.currentHost.id === hostId) {
         this.setBanner(error, true);
       }
     };
 
     this.service.onReconnected = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
       if (this.currentHost?.id === hostId && this.currentSession?.terminal) {
         this.terminalEpoch++;
         this.notify();
@@ -1562,19 +1637,24 @@ export class AppStore {
       }
     }
 
-    const pendingRoute = notificationRoutes.consume();
+    const pendingRoute = demoEffectiveAtBoot ? null : notificationRoutes.consume();
     if (pendingRoute) {
       void this.openNotificationRoute(pendingRoute);
-    } else {
+    } else if (!demoEffectiveAtBoot) {
       for (const host of this.hosts) {
         void this.service.openHost(host, false, true).catch(() => {});
       }
+      this.scheduleLiveSync();
     }
-    this.scheduleLiveSync();
     this.notifyImmediate('all');
   }
 
   private reprojectAllOnLocaleChange(): void {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      this.feedStore.clearFeedStripCachesForLocale();
+      this.applyDemoShowcaseIfEffective();
+      return;
+    }
     this.catalogStore.recomputeConnectionLabel(this.settingsState.language);
     this.feedStore.reprojectForLocale();
     this.tasksStore.reprojectOnLocaleChange();
@@ -1727,7 +1807,13 @@ export class AppStore {
 
   private scheduleLiveSync(): void {
     this.stopLiveSyncTimer();
-    if (!this.appInForeground || this.currentNavDepth > 0 || this.connectedIds.length === 0 || !this.service) {
+    if (
+      isDemoModeEffective(this.settingsState.demoModeEnabled) ||
+      !this.appInForeground ||
+      this.currentNavDepth > 0 ||
+      this.connectedIds.length === 0 ||
+      !this.service
+    ) {
       return;
     }
     const intervalMs = this.feedStore.hasActiveOrPendingWork() ? LIVE_SYNC_ACTIVE_MS : LIVE_SYNC_IDLE_MS;
@@ -1738,7 +1824,13 @@ export class AppStore {
   }
 
   private async runLiveSyncTick(): Promise<void> {
-    if (!this.appInForeground || this.currentNavDepth > 0 || this.connectedIds.length === 0 || !this.service) {
+    if (
+      isDemoModeEffective(this.settingsState.demoModeEnabled) ||
+      !this.appInForeground ||
+      this.currentNavDepth > 0 ||
+      this.connectedIds.length === 0 ||
+      !this.service
+    ) {
       return;
     }
     await this.reconcileConnectedHosts();
@@ -1746,7 +1838,12 @@ export class AppStore {
   }
 
   private async reconcileConnectedHosts(): Promise<void> {
-    if (!this.service || this.liveSyncInFlight || this.connectedIds.length === 0) {
+    if (
+      isDemoModeEffective(this.settingsState.demoModeEnabled) ||
+      !this.service ||
+      this.liveSyncInFlight ||
+      this.connectedIds.length === 0
+    ) {
       return;
     }
     this.liveSyncInFlight = true;
@@ -2244,6 +2341,11 @@ export class AppStore {
   }
 
   async refreshAllHosts(): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      this.applyDemoShowcaseIfEffective();
+      this.notify('home');
+      return;
+    }
     if (!this.service) {
       return;
     }

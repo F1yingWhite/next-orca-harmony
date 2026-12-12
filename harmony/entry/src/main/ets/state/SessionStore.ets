@@ -46,6 +46,12 @@ import { readResult, RpcRefusal } from '../protocol/reply-readers';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { BotDetailStore } from './BotDetailStore';
 import { CatalogStore } from './CatalogStore';
+import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
+import {
+  getDemoShowcaseChatPage,
+  getDemoShowcaseSessionOptions,
+  getDemoShowcaseSessions
+} from './demo-showcase-data';
 import { FeedStore } from './FeedStore';
 import { SettingsState, StoreBridge } from './SettingsState';
 
@@ -203,6 +209,25 @@ export class SessionStore {
 
   async openCardPane(workspaceId: string, pane: string): Promise<boolean> {
     const hostId = this.catalogStore.currentHost?.id;
+    if (hostId && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const tabs = getDemoShowcaseSessions(workspaceId, this.settingsState.language);
+      const tab = pane
+        ? tabs.find((item: SessionTab) =>
+            item.paneKey === pane ||
+            item.id === pane ||
+            item.providerId === pane ||
+            (item.providerId && ('chat:' + item.providerId) === pane)
+          ) ?? activeSessionTabOf(tabs)
+        : activeSessionTabOf(tabs);
+      if (tab) {
+        this.botDetailStore.clearActiveBotState();
+        this.sessions = tabs;
+        this.catalogStore.selectedWorkspace = workspaceId;
+        this.prepareSession(tab);
+        return true;
+      }
+      return false;
+    }
     if (!hostId || !this.service) {
       return false;
     }
@@ -307,6 +332,33 @@ export class SessionStore {
     );
     const isDirectChatTarget = Boolean(resolvedBotSession && (row.botSession || row.botId || this.extractSessionIdFromPane(row.pane)));
     const hostAlreadyReady = prevHostId === host.id && this.catalogStore.connectedIds.includes(host.id);
+
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      if (prevHostId !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
+        await this.openHostFn(host);
+      }
+      if (row.botId) {
+        const sid = resolvedBotSession || ('demo-sess-bot-' + row.botId);
+        const paneKey = 'chat:' + sid;
+        const botTab = new SessionTab(
+          paneKey,
+          row.title || 'Bot',
+          '',
+          row.state || '',
+          row.botAgent || row.agentType || '',
+          sid,
+          '',
+          paneKey
+        );
+        this.catalogStore.selectedWorkspace = row.workspace || '';
+        this.sessionOpening = false;
+        this.sessions = [botTab];
+        this.prepareSession(botTab);
+        return true;
+      }
+      this.sessionOpening = false;
+      return await this.openCardPane(row.workspace, row.pane);
+    }
 
     if (isDirectChatTarget && hostAlreadyReady && !row.botId) {
       this.sessionOpening = false;
@@ -804,6 +856,9 @@ export class SessionStore {
 
   async loadSessionOptions(hostId: string, sessionId: string): Promise<SessionOptionsState | null> {
     const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
+      return getDemoShowcaseSessionOptions();
+    }
     const permissionModes: SessionOptionItem[] = [
       { id: 'default', label: t('platform.state.permissionDefault') },
       { id: 'auto', label: t('platform.state.permissionAuto') },
@@ -1040,6 +1095,11 @@ export class SessionStore {
     value: string | boolean
   ): Promise<boolean> {
     const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
+      this.kits?.haptics.impact('light');
+      this.bridge.notifyImmediate('chat');
+      return true;
+    }
     if (!this.service || !targetHostId || !this.catalogStore.connectedIds.includes(targetHostId)) {
       return false;
     }
@@ -1105,6 +1165,11 @@ export class SessionStore {
 
   async compactSession(hostId: string, sessionId: string): Promise<boolean> {
     const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
+      this.kits?.haptics.notify('success');
+      this.bridge.notifyImmediate('chat');
+      return true;
+    }
     if (!this.service || !targetHostId || !sessionId || !this.catalogStore.connectedIds.includes(targetHostId)) {
       return false;
     }
@@ -1127,6 +1192,16 @@ export class SessionStore {
 
   async listWorkspaceFilesAndSkills(hostId: string, worktreeId: string): Promise<string[]> {
     const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
+      return [
+        '@Sources/Sync/SyncQueueStore.swift',
+        '@src/limiter/token_bucket.ts',
+        '@guides/sdk-v2.md',
+        '/compact',
+        '/plan',
+        '/review'
+      ];
+    }
     if (!this.service || !targetHostId || !this.catalogStore.connectedIds.includes(targetHostId)) {
       return [];
     }
@@ -1193,7 +1268,8 @@ export class SessionStore {
 
   prepareSession(session: SessionTab): void {
     this.currentSession = session;
-    if (this.catalogStore.currentHost) {
+    const demoActive = isDemoModeEffective(this.settingsState.demoModeEnabled);
+    if (!demoActive && this.catalogStore.currentHost) {
       this.draft = this.drafts?.get(this.catalogStore.currentHost.id, session.terminal || session.providerId) ?? '';
     } else {
       this.draft = '';
@@ -1204,17 +1280,19 @@ export class SessionStore {
     } else {
       this.stopChat();
     }
-    this.service?.notifications.setViewingTarget(
-      this.catalogStore.currentHost?.id ?? '',
-      this.catalogStore.selectedWorkspace,
-      session.paneKey || session.id
-    );
+    if (!demoActive) {
+      this.service?.notifications.setViewingTarget(
+        this.catalogStore.currentHost?.id ?? '',
+        this.catalogStore.selectedWorkspace,
+        session.paneKey || session.id
+      );
+    }
     this.bridge.notifyImmediate('all');
   }
 
   updateDraft(value: string): void {
     this.draft = value;
-    if (this.catalogStore.currentHost && this.currentSession) {
+    if (!isDemoModeEffective(this.settingsState.demoModeEnabled) && this.catalogStore.currentHost && this.currentSession) {
       this.drafts?.set(
         this.catalogStore.currentHost.id,
         this.currentSession.terminal || this.currentSession.providerId,
@@ -1271,9 +1349,22 @@ export class SessionStore {
   startChat(): void {
     this.stopChat();
     this.chatMode = true;
-    this.watchWorkerCards();
     const host = this.catalogStore.currentHost;
     const session = this.currentSession;
+    if (host && session && session.providerId &&
+      isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      const page = getDemoShowcaseChatPage(session.providerId, this.settingsState.language);
+      this.chat = page.rows;
+      this.approvals = page.approvals;
+      this.questions = page.questions ?? [];
+      this.chatFence = page.fence;
+      this.chatHasOlder = false;
+      this.sessionOpening = false;
+      this.bridge.notifyChatStream();
+      this.bridge.notify();
+      return;
+    }
+    this.watchWorkerCards();
     const service = this.service;
     if (!host || !session || !service || !session.providerId) {
       this.bridge.notify();
@@ -1568,11 +1659,41 @@ export class SessionStore {
     enter: boolean,
     attachments: PickedAttachment[] = []
   ): Promise<SendOutcome | null> {
-    if (!this.catalogStore.currentHost || !this.currentSession || !this.service) {
+    if (!this.catalogStore.currentHost || !this.currentSession) {
       return null;
     }
     const host = this.catalogStore.currentHost;
     const session = this.currentSession;
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      const trimmed = text.trim();
+      if (!trimmed && attachments.length === 0) {
+        return null;
+      }
+      const userRow: ChatRow = {
+        id: 'demo-user-' + util.generateRandomUUID(),
+        role: 'user',
+        text: trimmed || attachments.map((a: PickedAttachment) => a.name).join(', '),
+        messageCategory: 'user'
+      };
+      const isZh = this.settingsState.language.toLowerCase().startsWith('zh');
+      const replyRow: ChatRow = {
+        id: 'demo-assistant-' + util.generateRandomUUID(),
+        role: 'assistant',
+        hasRichContent: false,
+        text: isZh
+          ? '（演示模式离线响应）已收到指令，当前使用本地展示数据进行预览，不会向真实桌面端发送任何请求。'
+          : '(Demo Mode offline reply) Instruction acknowledged locally. No network requests are sent while Demo Mode is active.',
+        messageCategory: 'assistant'
+      };
+      this.draft = '';
+      this.chat = this.chat.concat([userRow, replyRow]);
+      this.kits?.haptics.impact('light');
+      this.bridge.notifyChatStream();
+      return 'accepted';
+    }
+    if (!this.service) {
+      return null;
+    }
     const workspace = this.catalogStore.selectedWorkspace;
     const key = session.terminal || session.providerId;
     const client = this.service.client(host.id);
@@ -1740,6 +1861,24 @@ export class SessionStore {
   async answerApprovalCard(card: ApprovalCard, choice: ApprovalChoice): Promise<void> {
     const session = this.currentSession;
     const host = this.catalogStore.currentHost;
+    if (session && host && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      this.approvals = this.approvals.filter((item: ApprovalCard) => item.itemId !== card.itemId);
+      const denied = choice.send === 'deny';
+      const isZh = this.settingsState.language.toLowerCase().startsWith('zh');
+      const statusRow: ChatRow = {
+        id: 'demo-approval-status-' + util.generateRandomUUID(),
+        role: 'system',
+        text: isZh
+          ? (denied ? `已拒绝命令：${card.detail}` : `已确认执行：${card.detail}`)
+          : (denied ? `Denied: ${card.detail}` : `Approved: ${card.detail}`),
+        messageCategory: 'approval',
+        categoryDetail: denied ? 'denied' : 'allowed'
+      };
+      this.chat = this.chat.concat(statusRow);
+      this.kits?.haptics.notify('success');
+      this.bridge.notifyChatStream();
+      return;
+    }
     if (!session || !host || !this.service || this.sending || (!card.dispatch && this.chatFence < 0) || !this.chatMode) {
       return;
     }
@@ -1815,6 +1954,12 @@ export class SessionStore {
   async answerQuestionCard(card: QuestionCard, answers: QuestionAnswer[]): Promise<void> {
     const session = this.currentSession;
     const host = this.catalogStore.currentHost;
+    if (session && host && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      this.questions = this.questions.filter((item: QuestionCard) => item.itemId !== card.itemId);
+      this.kits?.haptics.notify('success');
+      this.bridge.notifyChatStream();
+      return;
+    }
     if (!session || !host || !this.service || this.sending || this.chatFence < 0 || !this.chatMode) {
       return;
     }

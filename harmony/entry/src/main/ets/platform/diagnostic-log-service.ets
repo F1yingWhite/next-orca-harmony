@@ -217,7 +217,7 @@ export class DiagnosticLogService {
   private context: common.UIAbilityContext | null = null;
   private logDirPath: string = '';
   private initialized: boolean = false;
-  private enabled: boolean = true;
+  private enabled: boolean = false;
   private errorObserverId: number = -1;
   private rejectionObserverRegistered: boolean = false;
   private watcherRegistered: boolean = false;
@@ -234,40 +234,31 @@ export class DiagnosticLogService {
     this.recordFault('UnhandledRejection', 'Promise', clean);
   };
 
-  init(context: common.UIAbilityContext): void {
+  init(context: common.UIAbilityContext | null | undefined): void {
+    if (!context) {
+      return;
+    }
     this.context = context;
     const filesDir = context.filesDir;
-    this.logDirPath = `${filesDir}/${LOG_DIR_NAME}`;
-    if (!this.initialized) {
-      this.initialized = true;
-      this.ensureLogDir();
-      this.loadPersistedState();
-      this.registerErrorManager();
-      this.registerAppEventWatcher();
+    this.logDirPath = filesDir ? `${filesDir}/${LOG_DIR_NAME}` : '';
+    if (!this.enabled) {
+      return;
     }
+    this.startCollection();
   }
 
-  setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-    if (!enabled) {
-      if (this.flushTimer !== -1) {
-        clearTimeout(this.flushTimer);
-        this.flushTimer = -1;
-      }
-      this.pendingFileLines = [];
+  private startCollection(): void {
+    if (this.initialized || !this.context || !this.enabled) {
+      return;
     }
+    this.initialized = true;
+    this.ensureLogDir();
+    this.loadPersistedState();
+    this.registerErrorManager();
+    this.registerAppEventWatcher();
   }
 
-  isEnabled(): boolean {
-    return this.enabled;
-  }
-
-  dispose(): void {
-    if (this.flushTimer !== -1) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = -1;
-    }
-    this.flushPendingSync();
+  private unregisterObservers(): void {
     if (this.errorObserverId !== -1) {
       try {
         void errorManager.off('error', this.errorObserverId);
@@ -294,14 +285,52 @@ export class DiagnosticLogService {
     }
   }
 
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      if (this.flushTimer !== -1) {
+        clearTimeout(this.flushTimer);
+        this.flushTimer = -1;
+      }
+      this.pendingFileLines = [];
+      this.unregisterObservers();
+      this.initialized = false;
+      return;
+    }
+    if (this.context && !this.initialized) {
+      this.startCollection();
+    }
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  dispose(): void {
+    if (this.flushTimer !== -1) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = -1;
+    }
+    if (!this.initialized) {
+      this.pendingFileLines = [];
+      this.unregisterObservers();
+      this.context = null;
+      return;
+    }
+    this.flushPendingSync();
+    this.unregisterObservers();
+    this.initialized = false;
+    this.context = null;
+  }
+
   log(level: LogLevel, tag: string, message: string): void {
+    if (!this.initialized || !this.enabled) {
+      return;
+    }
     const cleanTag = tag.trim() || 'PodPilot';
     const cleanMsg = redactConnectionLogText(message).replace(/\r?\n/g, ' \\n ');
     this.emitHilog(level, cleanTag, cleanMsg);
 
-    if (!this.enabled) {
-      return;
-    }
     const line = `${formatTimestamp(Date.now())} [${level}] [${cleanTag}] ${cleanMsg}`;
     this.pushRingLine(line);
     this.pendingFileLines.push(line);
@@ -411,7 +440,7 @@ export class DiagnosticLogService {
     const header: string[] = [
       '=== PodPilot Diagnostic Log Bundle ===',
       `Generated At: ${formatTimestamp(Date.now())}`,
-      `Logging Enabled: ${this.enabled ? 'yes' : 'no (opt-out)'}`,
+      `Logging Enabled: ${this.enabled ? 'yes' : 'no (opt-in)'}`,
       `App: ${APP_BUNDLE_NAME} ${APP_VERSION} (${APP_VERSION_CODE}) [${BUILD_MODE_NAME}]`,
       `Protocol: v${MOBILE_PROTOCOL} | Harmony API: ${HARMONY_API_VERSION} | Baseline: ${ORCA_BASELINE}`,
       `Device: ${deviceInfo.brand} ${deviceInfo.marketName} (${deviceInfo.productModel})`,
@@ -734,7 +763,7 @@ export class DiagnosticLogService {
   }
 
   private recordFault(kind: string, name: string, detail: string): void {
-    if (!this.enabled) {
+    if (!this.initialized || !this.enabled) {
       return;
     }
     const entry: FaultEntry = {
@@ -770,7 +799,7 @@ export class DiagnosticLogService {
   }
 
   private flushPendingSync(): void {
-    if (!this.logDirPath || this.pendingFileLines.length === 0) {
+    if (!this.initialized || !this.enabled || !this.logDirPath || this.pendingFileLines.length === 0) {
       return;
     }
     const chunk = `${this.pendingFileLines.join('\n')}\n`;

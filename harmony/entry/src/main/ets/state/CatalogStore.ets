@@ -45,13 +45,17 @@ import {
   findHostIndex,
   homeRowMatchesDemoFilter,
   isDemoFilterActive,
+  isDemoModeEffective,
+  isDemoShowcaseHostId,
   maskDemoEndpoint,
   maskDemoHostName,
   maskDemoIp,
   maskDemoTailnet,
   maskDemoText,
+  parseDemoFilterTokens,
   workspaceMatchesDemoFilter
 } from './demo-mode-mask';
+import { DemoShowcaseDataset } from './demo-showcase-data';
 import { buildI18nParams, SettingsState, StoreBridge } from './SettingsState';
 
 export interface BotComputerGroup {
@@ -73,6 +77,24 @@ export interface HostSummary {
   worktreeSummary: string;
   machineLine: string;
   needsYouCount: number;
+  latencyMs?: number;
+}
+
+interface RealCatalogBackup {
+  hosts: PairedHost[];
+  connectedIds: string[];
+  hostStates: Map<string, ConnectionState>;
+  hostPaths: Map<string, ConnectionPath>;
+  hostCatalogs: Map<string, Workspace[]>;
+  hostOfflineSince: Map<string, number>;
+  hostBotsByHost: Map<string, HomeRow[]>;
+  hostUiMap: Map<string, Record<string, Object>>;
+  hostSettingsMap: Map<string, Record<string, Object>>;
+  hostPlatformMap: Map<string, Record<string, Object>>;
+  catalogHost: string;
+  currentHost: PairedHost | null;
+  workspaces: Workspace[];
+  selectedWorkspace: string;
 }
 
 export function connectionStateLabel(state: ConnectionState, language: string): string {
@@ -175,6 +197,9 @@ export class CatalogStore {
   @Trace pendingOffer: PairingOffer | null = null;
 
   private catalogRevision: number = 0;
+  private hostLatencyMs: Map<string, number> = new Map();
+  private realCatalogBackup: RealCatalogBackup | null = null;
+  private demoShowcaseActive: boolean = false;
   private service: HostConnectionService | null = null;
   private kits: SystemKitsFacade | null = null;
   private catalogCache: CatalogCacheStore | null = null;
@@ -229,7 +254,166 @@ export class CatalogStore {
     this.connectionLabel = connectionStateLabel(state, this.settingsState.language);
   }
 
+  isDemoShowcaseActive(): boolean {
+    return this.demoShowcaseActive && isDemoModeEffective(this.settingsState.demoModeEnabled);
+  }
+
+  private cloneHostList(list: PairedHost[]): PairedHost[] {
+    return list.slice();
+  }
+
+  private cloneConnectionStateMap(src: Map<string, ConnectionState>): Map<string, ConnectionState> {
+    const out: Map<string, ConnectionState> = new Map();
+    src.forEach((v: ConnectionState, k: string) => out.set(k, v));
+    return out;
+  }
+
+  private cloneConnectionPathMap(src: Map<string, ConnectionPath>): Map<string, ConnectionPath> {
+    const out: Map<string, ConnectionPath> = new Map();
+    src.forEach((v: ConnectionPath, k: string) => out.set(k, v));
+    return out;
+  }
+
+  private cloneWorkspacesMap(src: Map<string, Workspace[]>): Map<string, Workspace[]> {
+    const out: Map<string, Workspace[]> = new Map();
+    src.forEach((v: Workspace[], k: string) => out.set(k, v.slice()));
+    return out;
+  }
+
+  private cloneNumberMap(src: Map<string, number>): Map<string, number> {
+    const out: Map<string, number> = new Map();
+    src.forEach((v: number, k: string) => out.set(k, v));
+    return out;
+  }
+
+  private cloneHomeRowsMap(src: Map<string, HomeRow[]>): Map<string, HomeRow[]> {
+    const out: Map<string, HomeRow[]> = new Map();
+    src.forEach((v: HomeRow[], k: string) => out.set(k, v.slice()));
+    return out;
+  }
+
+  private cloneRecordMap(src: Map<string, Record<string, Object>>): Map<string, Record<string, Object>> {
+    const out: Map<string, Record<string, Object>> = new Map();
+    src.forEach((v: Record<string, Object>, k: string) => out.set(k, v));
+    return out;
+  }
+
+  applyDemoShowcase(dataset: DemoShowcaseDataset): void {
+    if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      return;
+    }
+    if (!this.demoShowcaseActive) {
+      this.realCatalogBackup = {
+        hosts: this.cloneHostList(this.hosts),
+        connectedIds: this.connectedIds.slice(),
+        hostStates: this.cloneConnectionStateMap(this.hostStates),
+        hostPaths: this.cloneConnectionPathMap(this.hostPaths),
+        hostCatalogs: this.cloneWorkspacesMap(this.hostCatalogs),
+        hostOfflineSince: this.cloneNumberMap(this.hostOfflineSince),
+        hostBotsByHost: this.cloneHomeRowsMap(this.hostBotsByHost),
+        hostUiMap: this.cloneRecordMap(this.hostUiMap),
+        hostSettingsMap: this.cloneRecordMap(this.hostSettingsMap),
+        hostPlatformMap: this.cloneRecordMap(this.hostPlatformMap),
+        catalogHost: this.catalogHost,
+        currentHost: this.currentHost,
+        workspaces: this.workspaces.slice(),
+        selectedWorkspace: this.selectedWorkspace
+      };
+      this.demoShowcaseActive = true;
+    }
+    this.hosts = this.cloneHostList(dataset.hosts);
+    this.connectedIds = dataset.connectedIds.slice();
+    this.hostStates = this.cloneConnectionStateMap(dataset.hostStates);
+    this.hostPaths = this.cloneConnectionPathMap(dataset.hostPaths);
+    this.hostLatencyMs = this.cloneNumberMap(dataset.hostLatencyMs);
+    this.hostCatalogs = this.cloneWorkspacesMap(dataset.hostCatalogs);
+    this.hostOfflineSince = new Map();
+    this.hostBotsByHost = this.cloneHomeRowsMap(dataset.hostBotsByHost);
+    this.hostUiMap = this.cloneRecordMap(dataset.hostUiMap);
+    this.hostSettingsMap = this.cloneRecordMap(dataset.hostSettingsMap);
+    this.hostPlatformMap = this.cloneRecordMap(dataset.hostPlatformMap);
+    if (this.catalogHost && !dataset.hosts.some((h: PairedHost) => h.id === this.catalogHost)) {
+      this.catalogHost = '';
+    }
+    this.currentHost = null;
+    this.workspaces = [];
+    this.selectedWorkspace = '';
+    this.computerGroups = [];
+    this.setCurrentHostConnectionState('disconnected');
+  }
+
+  restoreFromDemoShowcase(realHostsFromStore: PairedHost[]): void {
+    const backup = this.realCatalogBackup;
+    this.demoShowcaseActive = false;
+    this.realCatalogBackup = null;
+    this.hostLatencyMs.clear();
+
+    const realIds = new Set<string>(realHostsFromStore.map((h: PairedHost) => h.id));
+    this.hosts = realHostsFromStore.slice();
+    if (backup) {
+      this.connectedIds = backup.connectedIds.filter((id: string) => realIds.has(id));
+      const nextStates: Map<string, ConnectionState> = new Map();
+      backup.hostStates.forEach((v: ConnectionState, k: string) => {
+        if (realIds.has(k)) {
+          nextStates.set(k, v);
+        }
+      });
+      this.hostStates = nextStates;
+      const nextPaths: Map<string, ConnectionPath> = new Map();
+      backup.hostPaths.forEach((v: ConnectionPath, k: string) => {
+        if (realIds.has(k)) {
+          nextPaths.set(k, v);
+        }
+      });
+      this.hostPaths = nextPaths;
+      const nextCatalogs: Map<string, Workspace[]> = new Map();
+      backup.hostCatalogs.forEach((v: Workspace[], k: string) => {
+        if (realIds.has(k)) {
+          nextCatalogs.set(k, v);
+        }
+      });
+      this.hostCatalogs = nextCatalogs;
+      const nextOffline: Map<string, number> = new Map();
+      backup.hostOfflineSince.forEach((v: number, k: string) => {
+        if (realIds.has(k)) {
+          nextOffline.set(k, v);
+        }
+      });
+      this.hostOfflineSince = nextOffline;
+      const nextBots: Map<string, HomeRow[]> = new Map();
+      backup.hostBotsByHost.forEach((v: HomeRow[], k: string) => {
+        if (realIds.has(k)) {
+          nextBots.set(k, v);
+        }
+      });
+      this.hostBotsByHost = nextBots;
+      this.hostUiMap = backup.hostUiMap;
+      this.hostSettingsMap = backup.hostSettingsMap;
+      this.hostPlatformMap = backup.hostPlatformMap;
+      this.catalogHost = realIds.has(backup.catalogHost) ? backup.catalogHost : '';
+    } else {
+      this.connectedIds = [];
+      this.hostStates = new Map();
+      this.hostPaths = new Map();
+      this.hostCatalogs = new Map();
+      this.hostOfflineSince = new Map();
+      this.hostBotsByHost = new Map();
+      this.hostUiMap = new Map();
+      this.hostSettingsMap = new Map();
+      this.hostPlatformMap = new Map();
+      this.catalogHost = '';
+    }
+    this.currentHost = null;
+    this.workspaces = [];
+    this.selectedWorkspace = '';
+    this.computerGroups = [];
+    this.recomputeConnectionLabel(this.settingsState.language);
+  }
+
   hydrateFromCache(): boolean {
+    if (this.demoShowcaseActive || isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      return false;
+    }
     const snap = this.catalogCache?.loadSnapshot();
     if (!snap) {
       return false;
@@ -272,7 +456,7 @@ export class CatalogStore {
   }
 
   scheduleCatalogCacheSave(feedAgents: HomeRow[]): void {
-    if (!this.catalogCache) {
+    if (!this.catalogCache || this.demoShowcaseActive || isDemoModeEffective(this.settingsState.demoModeEnabled)) {
       return;
     }
     const hostSummaries: CachedHostSummary[] = this.hosts.map((h: PairedHost): CachedHostSummary => ({
@@ -591,13 +775,41 @@ export class CatalogStore {
     return maskDemoText(text, this.hosts, this.settingsState.demoModeEnabled);
   }
 
+  isShowcaseFilterBypassed(): boolean {
+    if (!this.isDemoShowcaseActive()) {
+      return false;
+    }
+    const tokens = parseDemoFilterTokens(this.settingsState.demoSessionFilter);
+    if (tokens.length === 0) {
+      return true;
+    }
+    return tokens.length === 1 && tokens[0] === 'demo';
+  }
+
+  filterHomeRowsForDemo(rows: HomeRow[]): HomeRow[] {
+    if (!isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter) || this.isShowcaseFilterBypassed()) {
+      return rows;
+    }
+    const matched = rows.filter((row: HomeRow) =>
+      homeRowMatchesDemoFilter(row, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
+    );
+    if (this.isDemoShowcaseActive() && matched.length === 0) {
+      return rows;
+    }
+    return matched;
+  }
+
   filterWorkspacesForDemo(workspaces: Workspace[]): Workspace[] {
-    if (!isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)) {
+    if (!isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter) || this.isShowcaseFilterBypassed()) {
       return workspaces;
     }
-    return workspaces.filter((w: Workspace) =>
+    const matched = workspaces.filter((w: Workspace) =>
       workspaceMatchesDemoFilter(w, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
     );
+    if (this.isDemoShowcaseActive() && matched.length === 0) {
+      return workspaces;
+    }
+    return matched;
   }
 
   allFeedCatalogs(): FeedCatalog[] {
@@ -637,12 +849,7 @@ export class CatalogStore {
     const scoped = !this.catalogHost
       ? feedBots.slice()
       : feedBots.filter((row: HomeRow) => row.hostId === this.catalogHost);
-    if (!isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)) {
-      return scoped;
-    }
-    return scoped.filter((row: HomeRow) =>
-      homeRowMatchesDemoFilter(row, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
-    );
+    return this.filterHomeRowsForDemo(scoped);
   }
 
   botsGroupedByComputer(): BotComputerGroup[] {
@@ -717,11 +924,8 @@ export class CatalogStore {
         count += row.needsYou ?? 0;
       }
     }
-    const bots = this.hostBotsByHost.get(hostId) ?? [];
+    const bots = this.filterHomeRowsForDemo(this.hostBotsByHost.get(hostId) ?? []);
     for (const bot of bots) {
-      if (!homeRowMatchesDemoFilter(bot, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)) {
-        continue;
-      }
       if (!bot.offline && (bot.needsYou ?? 0) > 0) {
         count += bot.needsYou ?? 0;
       }
@@ -750,12 +954,28 @@ export class CatalogStore {
       activeAgentCount: activeCount,
       worktreeSummary: this.worktreeSummary(host.id),
       machineLine: this.machineLine(host),
-      needsYouCount: this.hostNeedsYouCount(host.id)
+      needsYouCount: this.hostNeedsYouCount(host.id),
+      latencyMs: this.hostLatencyMs.get(host.id)
     };
   }
 
   async loadCatalog(refreshFeedFn: () => Promise<void>): Promise<void> {
     const revision = ++this.catalogRevision;
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      if (this.activeTab === 0) {
+        this.catalogLoading = false;
+        await refreshFeedFn();
+        return;
+      }
+      if (this.activeTab === 1) {
+        this.catalog = this.botsCatalog();
+      } else if (this.activeTab === 2) {
+        this.catalog = this.agentCatalog(this.catalogHost);
+      }
+      this.catalogLoading = false;
+      this.bridge.notify();
+      return;
+    }
     if (!this.service) {
       this.catalogLoading = false;
       this.bridge.notify();
@@ -846,10 +1066,13 @@ export class CatalogStore {
       filterHost ? filterHost : null,
       this.pendingAgentActivity
     );
-    if (isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)) {
-      rows = rows.filter((row: HomeRow) =>
+    if (isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter) && !this.isShowcaseFilterBypassed()) {
+      const matched = rows.filter((row: HomeRow) =>
         homeRowMatchesDemoFilter(row, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
       );
+      if (!this.isDemoShowcaseActive() || matched.length > 0) {
+        rows = matched;
+      }
     }
     if (this.agentsFilter === 'all' || this.agentsFilter === 'unread') {
       return rows;
@@ -923,6 +1146,9 @@ export class CatalogStore {
   }
 
   disconnectHost(hostId: string): void {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return;
+    }
     if (!this.service || !hostId) {
       return;
     }
@@ -945,6 +1171,9 @@ export class CatalogStore {
   }
 
   async reconnectHost(hostId: string, hydrateClientIds: (hosts: PairedHost[]) => void): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return;
+    }
     if (!this.service || !hostId) {
       return;
     }
@@ -1022,6 +1251,26 @@ export class CatalogStore {
   }
 
   async openHost(host: PairedHost, hydrateClientIds: (hosts: PairedHost[]) => void): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      this.hooks?.onHostOpened();
+      this.currentHost = host;
+      this.setCurrentHostConnectionState('connected');
+      this.selectedWorkspace = '';
+      this.workspaceSearch = '';
+      this.foldedSections = [];
+      this.unfoldedAgents = [];
+      this.computerPlatform = this.hostPlatformMap.get(host.id) ?? {};
+      this.computerUi = this.hostUiMap.get(host.id) ?? {};
+      this.computerSettings = this.hostSettingsMap.get(host.id) ?? {};
+      this.computerGroups = [];
+      this.allHostBots = false;
+      this.workspaces = this.hostCatalogs.get(host.id) ?? [];
+      this.bridge.clearBanner();
+      this.busy = false;
+      this.updateComputerCards();
+      this.bridge.notify();
+      return;
+    }
     hydrateClientIds([host]);
     this.hooks?.onHostOpened();
     this.service?.notifications.setViewingTarget('', '', '');
@@ -1055,6 +1304,11 @@ export class CatalogStore {
   }
 
   async refreshCurrentHost(): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      this.updateComputerCards();
+      this.bridge.notify();
+      return;
+    }
     if (!this.currentHost || !this.service) {
       return;
     }
@@ -1182,9 +1436,7 @@ export class CatalogStore {
         connected: this.connectedIds.includes(host.id),
         offlineSince: this.hostOfflineSince.get(host.id) ?? 0,
         workspaces: this.filterWorkspacesForDemo(workspaces),
-        bots: (this.hostBotsByHost.get(host.id) ?? []).filter((bot: HomeRow) =>
-          homeRowMatchesDemoFilter(bot, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
-        ),
+        bots: this.filterHomeRowsForDemo(this.hostBotsByHost.get(host.id) ?? []),
         ui: this.hostUiMap.get(host.id) ?? {},
         settings: this.hostSettingsMap.get(host.id) ?? {},
         platform: this.hostPlatformMap.get(host.id) ?? {}
@@ -1307,6 +1559,18 @@ export class CatalogStore {
   }
 
   async setWorkspacePinned(hostId: string, worktreeId: string, pinned: boolean): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const list = this.hostCatalogs.get(hostId) ?? [];
+      for (const ws of list) {
+        if (ws.id === worktreeId) {
+          ws.raw['isPinned'] = pinned;
+        }
+      }
+      this.refreshWorkspacesTab();
+      this.kits?.haptics.impact('light');
+      this.bridge.notify();
+      return true;
+    }
     if (!this.service || !hostId || !worktreeId) {
       return false;
     }
@@ -1337,6 +1601,18 @@ export class CatalogStore {
   }
 
   async archiveWorkspace(hostId: string, worktreeId: string): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const list = this.hostCatalogs.get(hostId) ?? [];
+      for (const ws of list) {
+        if (ws.id === worktreeId) {
+          ws.raw['isArchived'] = true;
+        }
+      }
+      this.refreshWorkspacesTab();
+      this.kits?.haptics.notify('success');
+      this.bridge.notify();
+      return true;
+    }
     if (!this.service || !hostId || !worktreeId) {
       return false;
     }
@@ -1421,10 +1697,9 @@ export class CatalogStore {
   hostBots(): HomeRow[] {
     const feedBots = this.hooks ? this.hooks.getFeedBots() : [];
     const query = this.workspaceSearch.trim().toLowerCase();
-    return feedBots.filter(
+    return this.filterHomeRowsForDemo(feedBots).filter(
       (row: HomeRow) => row.hostId === this.currentHost?.id &&
-        row.title.toLowerCase().includes(query) &&
-        homeRowMatchesDemoFilter(row, this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter)
+        row.title.toLowerCase().includes(query)
     );
   }
 
@@ -1436,6 +1711,10 @@ export class CatalogStore {
   }
 
   async suggestedVpn(hostId: string): Promise<string[]> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const host = this.hosts.find((item: PairedHost) => item.id === hostId);
+      return host?.vpnEndpoint ? [host.vpnEndpoint] : [];
+    }
     if (!this.service) {
       return [];
     }
@@ -1447,6 +1726,9 @@ export class CatalogStore {
   }
 
   async verifyVpn(hostId: string, endpoint: string): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return endpoint.trim().length > 0;
+    }
     if (!this.service) {
       return false;
     }
@@ -1467,6 +1749,9 @@ export class CatalogStore {
   }
 
   async clearVpnEndpoint(hostId: string): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return;
+    }
     if (!this.service) {
       return;
     }
@@ -1475,6 +1760,25 @@ export class CatalogStore {
   }
 
   async setConnectionPreference(hostId: string, pref: ConnectionPreference): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      this.hosts = this.hosts.map((h: PairedHost): PairedHost => {
+        if (h.id !== hostId) {
+          return h;
+        }
+        return {
+          id: h.id,
+          name: h.name,
+          endpoint: h.endpoint,
+          publicKeyB64: h.publicKeyB64,
+          fingerprint: h.fingerprint,
+          vpnEndpoint: h.vpnEndpoint,
+          relay: h.relay,
+          connectionPreference: pref
+        };
+      });
+      this.bridge.notify();
+      return;
+    }
     if (!this.service) {
       return;
     }
@@ -1490,6 +1794,9 @@ export class CatalogStore {
   }
 
   async removeHost(host: PairedHost): Promise<boolean> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) || isDemoShowcaseHostId(host.id)) {
+      return false;
+    }
     if (!this.service) {
       return false;
     }

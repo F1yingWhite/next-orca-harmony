@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { BreakpointType, ROUTE_SETTINGS_TAILSCALE } from '../../navigation/Routes';
 import { AppStore } from '../../state/AppStore';
@@ -101,24 +102,51 @@ export struct PairingScreen {
   }
 
   private async pasteFromClipboard(): Promise<void> {
-    if (!this.store.kits) {
+    this.store.kits?.haptics.impact('light');
+    if (this.store.kits) {
+      const result = await this.store.kits.pasteboard.readTextDetailed();
+      if (!result.ok) {
+        const msg = result.denied
+          ? t('home.pairing.clipboardDeniedManual')
+          : (result.error || t('home.pairing.clipboardReadFailed'));
+        this.store.setBanner(msg, true);
+        return;
+      }
+      const trimmed = result.text.trim();
+      if (trimmed.length > 0) {
+        this.code = trimmed;
+        this.store.pairingCode = this.code;
+      } else {
+        this.store.setBanner(t('home.pairing.clipboardEmpty'), false);
+      }
       return;
     }
-    this.store.kits.haptics.impact('light');
-    const result = await this.store.kits.pasteboard.readTextDetailed();
-    if (!result.ok) {
-      const msg = result.denied
-        ? t('home.pairing.clipboardDenied')
-        : (result.error || t('home.pairing.clipboardReadFailed'));
-      this.store.setBanner(msg, true);
-      return;
-    }
-    const trimmed = result.text.trim();
-    if (trimmed.length > 0) {
-      this.code = trimmed;
-      this.store.pairingCode = this.code;
-    } else {
-      this.store.setBanner(t('home.pairing.clipboardEmpty'), false);
+
+    // Fallback when kits facade is unavailable: read directly under PasteButton temporary auth.
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const hasData = await board.hasData();
+      if (!hasData) {
+        this.store.setBanner(t('home.pairing.clipboardEmpty'), false);
+        return;
+      }
+      const data = await board.getData();
+      const trimmed = (data.getPrimaryText() ?? '').trim();
+      if (trimmed.length > 0) {
+        this.code = trimmed;
+        this.store.pairingCode = this.code;
+      } else {
+        this.store.setBanner(t('home.pairing.clipboardEmpty'), false);
+      }
+    } catch (err) {
+      const bizErr = err as BusinessError;
+      const code = bizErr?.code ?? 0;
+      const message = bizErr?.message ?? String(err);
+      const denied = code === 201 || code === 12900003 || message.toLowerCase().includes('permission');
+      this.store.setBanner(
+        denied ? t('home.pairing.clipboardDeniedManual') : (message || t('home.pairing.clipboardReadFailed')),
+        true
+      );
     }
   }
 
@@ -149,28 +177,26 @@ export struct PairingScreen {
                   .fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.orca_foreground'))
                   .layoutWeight(1)
-                if (this.store.kits) {
-                  PasteButton({
-                    icon: PasteIconStyle.LINES,
-                    text: PasteDescription.PASTE,
-                    buttonType: ButtonType.Capsule
+                PasteButton({
+                  icon: PasteIconStyle.LINES,
+                  text: PasteDescription.PASTE,
+                  buttonType: ButtonType.Capsule
+                })
+                  .height(OrcaTouch.ICON_BUTTON)
+                  .fontSize($r('app.float.orca_buttoncompact_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_foreground'))
+                  .iconColor($r('app.color.orca_foreground'))
+                  .backgroundColor($r('app.color.orca_composer_control'))
+                  .borderWidth(0.5)
+                  .borderColor($r('app.color.orca_border'))
+                  .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                    if (result === PasteButtonOnClickResult.SUCCESS) {
+                      void this.pasteFromClipboard();
+                    } else {
+                      this.store.setBanner(t('home.pairing.clipboardDeniedManual'), true);
+                    }
                   })
-                    .height(OrcaTouch.ICON_BUTTON)
-                    .fontSize($r('app.float.orca_buttoncompact_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_foreground'))
-                    .iconColor($r('app.color.orca_foreground'))
-                    .backgroundColor($r('app.color.orca_composer_control'))
-                    .borderWidth(0.5)
-                    .borderColor($r('app.color.orca_border'))
-                    .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
-                      if (result === PasteButtonOnClickResult.SUCCESS) {
-                        void this.pasteFromClipboard();
-                      } else {
-                        this.store.setBanner(t('home.pairing.clipboardDenied'), true);
-                      }
-                    })
-                }
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)

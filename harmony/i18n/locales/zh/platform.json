@@ -119,7 +119,7 @@
       "botFolderUnavailable": "无法定位 Bot 目录，请刷新后重试",
       "invalidPairingCode": "无法读取配对码，请使用桌面 Direct 配对码",
       "pairedHost": "已配对 {{name}}",
-      "vpnVerified": "Tailscale / VPN 地址验证成功并已保存",
+      "vpnVerified": "私有组网 / 内网直连（Tailscale）地址验证成功并已保存",
       "sessionMissing": "会话已不在工作区中",
       "workspaceNoTabs": "这个工作区还没有对话或终端",
       "tuiModeOnly": "该智能体仅支持 TUI 模式",

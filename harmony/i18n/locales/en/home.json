@@ -270,6 +270,7 @@
       "scanFailed": "Scan cancelled or failed",
       "clipboardEmpty": "Clipboard is empty",
       "clipboardDenied": "Clipboard authorization failed",
+      "clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the field below to paste",
       "clipboardReadFailed": "Failed to read clipboard",
       "pasteTitle": "Paste pairing code or orca://pair link",
       "pastePlaceholder": "Pairing code is only used once; saved only after fingerprint verification",

@@ -111,7 +111,7 @@ export function showHostDiagnosticsDialog(
   const lines: string[] = [
     `${t('hosts.tab.host')}: ${displayName}`,
     `${t('hosts.tab.primary')}: ${store.displayEndpoint(host.endpoint, host.id)}`,
-    host.vpnEndpoint ? `Tailscale / VPN: ${store.displayEndpoint(host.vpnEndpoint, host.id)}` : '',
+    host.vpnEndpoint ? `${t('hosts.networkSheet.privateMeshLabel')}: ${store.displayEndpoint(host.vpnEndpoint, host.id)}` : '',
     `${t('hosts.tab.status')}: ${stateText}`,
     `${t('hosts.tab.activePath')}: ${activePath}`,
     `${t('hosts.tab.mode')}: ${prefText}`,
