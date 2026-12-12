@@ -284,7 +284,28 @@ export struct DiagnosticsSettings {
       statusText: t('platform.state.liveViewInProgress'),
       phase: 'running',
       startedAtMs: Date.now(),
-      sound: false
+      sound: false,
+      totalSessionCount: 3,
+      sessions: [
+        {
+          title: t('settings.harmony.diagnostics.testLiveViewTitle'),
+          agentName: 'Claude',
+          hostName: 'Test',
+          phase: 'approval'
+        },
+        {
+          title: 'WeChat Article Swarm Analysis',
+          agentName: 'Codex',
+          hostName: 'Test',
+          phase: 'running'
+        },
+        {
+          title: 'Build & Deploy Verification',
+          agentName: 'Orca',
+          hostName: 'Test',
+          phase: 'completed'
+        }
+      ]
     });
     await this.refreshSupportState();
     const msg = result.ok

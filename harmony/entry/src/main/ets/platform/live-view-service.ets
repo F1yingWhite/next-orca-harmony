@@ -12,8 +12,17 @@ import {
   LiveViewAgentPayload,
   LiveViewPhase,
   LiveViewService,
+  LiveViewSessionItem,
   LiveViewSupportIssue
 } from './contracts';
+
+interface CompactCustomSessionItem {
+  t: string;
+  s: string;
+  p: LiveViewPhase;
+  a: string;
+  h: string;
+}
 
 const LIVE_VIEW_EVENT = 'PROGRESS';
 const DEFAULT_LIVE_VIEW_ID = 402601;
@@ -266,7 +275,10 @@ export class HarmonyLiveViewService implements LiveViewService {
 
   private async createClickAction(id: number, payload: LiveViewAgentPayload): Promise<WantAgent> {
     const wantParams: Record<string, Object> = {};
-    if (payload.hostId && (payload.paneKey || payload.worktreeId || payload.botId)) {
+    const isMultiNonApproval = (payload.sessions?.length ?? 0) > 1 && payload.phase !== 'approval';
+    if (isMultiNonApproval) {
+      wantParams['targetTab'] = 'feed';
+    } else if (payload.hostId && (payload.paneKey || payload.worktreeId || payload.botId)) {
       wantParams['hostId'] = payload.hostId;
       wantParams['worktreeId'] = payload.worktreeId;
       wantParams['paneKey'] = payload.paneKey;
@@ -533,16 +545,26 @@ export class HarmonyLiveViewService implements LiveViewService {
     isMute: boolean
   ): liveViewManager.LiveView {
     const accentColor = this.accentColorFor(payload.phase);
-    const capsuleAgentTag = sanitizeCapsuleTag(payload.agentName, 'Orca', 6);
+    const sessions = payload.sessions ?? [];
+    const totalCount = Math.max(sessions.length, payload.totalSessionCount ?? (sessions.length > 0 ? sessions.length : 1));
+    const isMultiSession = sessions.length > 1;
+
     const capsuleStatus = this.capsuleLabelFor(payload.phase);
+    const rawCapsuleTag = isMultiSession
+      ? `${totalCount} ${capsuleStatus}`
+      : payload.agentName;
+    const capsuleAgentTag = sanitizeCapsuleTag(rawCapsuleTag, 'Orca', 8);
     const auxText = sanitizeCapsuleTag(capsuleStatus, 'Running', 8);
 
     const trimmedTitle = (payload.title || '').trim();
     const trimmedAgent = (payload.agentName || '').trim() || 'PodPilot';
-    const primaryTitle = this.sanitizeText(trimmedTitle || trimmedAgent, 'PodPilot', 64);
+    const primaryTitle = isMultiSession
+      ? this.sanitizeText(this.buildMultiSessionSummaryTitle(sessions, totalCount), trimmedTitle || 'PodPilot', 64)
+      : this.sanitizeText(trimmedTitle || trimmedAgent, 'PodPilot', 64);
 
     const isTerminal = payload.phase === 'completed' || payload.phase === 'error';
     const isRunning = payload.phase === 'running';
+    const hasAnyRunning = isRunning || sessions.some((s: LiveViewSessionItem) => s.phase === 'running');
     const elapsedMs = payload.startedAtMs ? Math.max(0, Date.now() - payload.startedAtMs) : 0;
 
     const keepTime = payload.phase === 'completed'
@@ -586,9 +608,15 @@ export class HarmonyLiveViewService implements LiveViewService {
       };
     }
 
-    const contentItems: Array<liveViewManager.RichText> = isRunning
-      ? [{ text: '${placeholder.timer} · ' + this.sanitizeText(payload.statusText, this.defaultStatusFor(payload.phase), 32) }]
-      : [{ text: this.sanitizeText(payload.statusText, this.defaultStatusFor(payload.phase), 40) }];
+    const fallbackMultiSummary = !useCustomLayout && isMultiSession
+      ? this.buildMultiSessionFallbackLine(sessions, totalCount)
+      : '';
+    const topSessionTitle = isMultiSession
+      ? (fallbackMultiSummary || this.sanitizeText(sessions[0].title, this.defaultStatusFor(payload.phase), 32))
+      : this.sanitizeText(payload.statusText, this.defaultStatusFor(payload.phase), 32);
+    const contentItems: Array<liveViewManager.RichText> = hasAnyRunning
+      ? [{ text: '${placeholder.timer} · ' + topSessionTitle }]
+      : [{ text: isMultiSession ? topSessionTitle : this.sanitizeText(payload.statusText, this.defaultStatusFor(payload.phase), 40) }];
 
     let capsule: liveViewManager.TextCapsule | liveViewManager.TimerCapsule;
     if (isRunning) {
@@ -641,7 +669,7 @@ export class HarmonyLiveViewService implements LiveViewService {
       }
     }
 
-    if (isRunning) {
+    if (hasAnyRunning) {
       liveView.timer = {
         time: elapsedMs,
         isCountdown: false,
@@ -652,12 +680,77 @@ export class HarmonyLiveViewService implements LiveViewService {
     return liveView;
   }
 
+  private buildMultiSessionSummaryTitle(
+    sessions: LiveViewSessionItem[],
+    totalCount: number
+  ): string {
+    let approvalCount = 0;
+    let runningCount = 0;
+    let errorCount = 0;
+    let completedCount = 0;
+    for (const s of sessions) {
+      if (s.phase === 'approval') {
+        approvalCount++;
+      } else if (s.phase === 'running') {
+        runningCount++;
+      } else if (s.phase === 'error') {
+        errorCount++;
+      } else if (s.phase === 'completed') {
+        completedCount++;
+      }
+    }
+    const parts: string[] = [];
+    if (approvalCount > 0) {
+      parts.push(`${approvalCount} ${this.capsuleLabelFor('approval')}`);
+    }
+    if (runningCount > 0) {
+      parts.push(`${runningCount} ${this.capsuleLabelFor('running')}`);
+    }
+    if (errorCount > 0) {
+      parts.push(`${errorCount} ${this.capsuleLabelFor('error')}`);
+    }
+    if (completedCount > 0) {
+      parts.push(`${completedCount} ${this.capsuleLabelFor('completed')}`);
+    }
+    if (totalCount > sessions.length) {
+      parts.push(`+${totalCount - sessions.length}`);
+    }
+    return parts.join(' · ') || `${totalCount} ${this.capsuleLabelFor('running')}`;
+  }
+
+  private buildMultiSessionFallbackLine(
+    sessions: LiveViewSessionItem[],
+    totalCount: number
+  ): string {
+    const names = sessions
+      .slice(0, 2)
+      .map((s: LiveViewSessionItem) => this.sanitizeText(s.title, s.agentName || 'PodPilot', 18));
+    if (names.length === 0) {
+      return '';
+    }
+    const suffix = totalCount > 2 ? ` (+${totalCount - 2})` : '';
+    return this.sanitizeText(`${names.join(' · ')}${suffix}`, names[0], 48);
+  }
+
   private buildCustomCardParameters(
     payload: LiveViewAgentPayload,
     accentColor: string
   ): Record<string, string> {
     const hasExplicitProgress =
       typeof payload.progress === 'number' && !isNaN(payload.progress) && isFinite(payload.progress);
+    const sessions = payload.sessions ?? [];
+    const totalCount = Math.max(sessions.length, payload.totalSessionCount ?? (sessions.length > 0 ? sessions.length : 1));
+    const maxVisible = totalCount > 4 ? 3 : 4;
+    const visibleSessions = sessions.slice(0, maxVisible);
+    const overflowCount = Math.max(0, totalCount - visibleSessions.length);
+    const compactSessions: CompactCustomSessionItem[] = visibleSessions.map((item: LiveViewSessionItem): CompactCustomSessionItem => ({
+      t: this.sanitizeText(item.title, item.agentName || 'PodPilot', 36),
+      s: this.capsuleLabelFor(item.phase),
+      p: item.phase,
+      a: this.sanitizeText(item.agentName, 'PodPilot', 20),
+      h: (item.hostName || '').trim().slice(0, 20)
+    }));
+
     const params: Record<string, string> = {};
     params['phase'] = payload.phase;
     params['phaseLabel'] = this.capsuleLabelFor(payload.phase);
@@ -669,6 +762,9 @@ export class HarmonyLiveViewService implements LiveViewService {
       : '';
     params['accentColor'] = accentColor;
     params['isBot'] = payload.isBot ? '1' : '0';
+    params['sessionsJson'] = compactSessions.length > 0 ? JSON.stringify(compactSessions) : '';
+    params['totalCount'] = String(totalCount);
+    params['overflowCount'] = String(overflowCount);
     return params;
   }
 

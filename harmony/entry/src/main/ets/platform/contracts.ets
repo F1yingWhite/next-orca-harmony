@@ -249,6 +249,14 @@ export interface AppLinkingService {
 export type LiveViewPhase = 'running' | 'approval' | 'completed' | 'error';
 export type LiveViewSupportIssue = 'none' | 'system-disabled' | 'no-entitlement';
 
+export interface LiveViewSessionItem {
+  title: string;
+  agentName: string;
+  hostName?: string;
+  phase: LiveViewPhase;
+  isBot?: boolean;
+}
+
 export interface LiveViewAgentPayload {
   liveViewId?: number;
   hostId: string;
@@ -266,6 +274,8 @@ export interface LiveViewAgentPayload {
   progress?: number;
   startedAtMs?: number;
   sound?: boolean;
+  sessions?: LiveViewSessionItem[];
+  totalSessionCount?: number;
 }
 
 export interface LiveViewService {

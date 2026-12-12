@@ -33,6 +33,7 @@ import {
   FeedQuickActionOption,
   LiveViewAgentPayload,
   LiveViewPhase,
+  LiveViewSessionItem,
   SystemKitsFacade
 } from '../platform/contracts';
 import { appLog } from '../platform/diagnostic-log-service';
@@ -53,6 +54,15 @@ export interface FeedActionHooks {
   toggleBotActive(hostId: string, botId: string, active: boolean): Promise<boolean>;
   scheduleLiveSync(): void;
   syncActiveBotAvatar(hostId: string, botId: string, version: string, uri: string): void;
+}
+
+const LIVE_VIEW_COALESCE_MS = 800;
+const LIVE_VIEW_RECENT_DONE_TTL_MS = 2 * 60 * 1000;
+
+interface RecentCompletedLiveViewEntry {
+  key: string;
+  item: LiveViewSessionItem;
+  completedAt: number;
 }
 
 function isStaleOfflineStateWord(stateWord: string | undefined): boolean {
@@ -133,10 +143,12 @@ export class FeedStore {
   private liveViewTask: LiveViewAgentPayload | null = null;
   private activeLiveViewAnchor: LiveViewAgentPayload | null = null;
   private liveViewTimeout: number = -1;
+  private liveViewCoalesceTimer: number = -1;
   private lastLiveViewSignature: string = '';
   private liveViewHadActive: boolean = false;
   private readonly liveViewStartedAt: Map<string, number> = new Map();
   private readonly liveViewSessionWaiting: Map<string, boolean> = new Map();
+  private readonly liveViewRecentCompleted: Map<string, RecentCompletedLiveViewEntry> = new Map();
   private lastSyncedAppBadge: number = -1;
 
   private readonly pendingActivityTokens: Map<string, number> = new Map();
@@ -205,11 +217,14 @@ export class FeedStore {
   dispose(): void {
     clearTimeout(this.liveViewTimeout);
     this.liveViewTimeout = -1;
+    clearTimeout(this.liveViewCoalesceTimer);
+    this.liveViewCoalesceTimer = -1;
     this.liveViewTask = null;
     this.activeLiveViewAnchor = null;
     this.lastLiveViewSignature = '';
     this.liveViewStartedAt.clear();
     this.liveViewSessionWaiting.clear();
+    this.liveViewRecentCompleted.clear();
     if (this.liveViewHadActive) {
       this.liveViewHadActive = false;
       void this.kits?.liveView.stopAll();
@@ -423,10 +438,13 @@ export class FeedStore {
   endUserLiveView(): void {
     clearTimeout(this.liveViewTimeout);
     this.liveViewTimeout = -1;
+    clearTimeout(this.liveViewCoalesceTimer);
+    this.liveViewCoalesceTimer = -1;
     this.liveViewTask = null;
     this.activeLiveViewAnchor = null;
     this.lastLiveViewSignature = '';
     this.liveViewStartedAt.clear();
+    this.liveViewRecentCompleted.clear();
     if (this.liveViewHadActive) {
       this.liveViewHadActive = false;
       void this.kits?.liveView.stopAgentStatus();
@@ -435,23 +453,51 @@ export class FeedStore {
 
   handleAgentTaskCompleted(hostId: string, workspace: string, pane: string): void {
     const key = this.liveViewTaskKey(hostId, workspace, pane);
+    const completedRow = this.findLiveViewRow(hostId, workspace, pane);
+    const task = this.liveViewTask;
+    const anchor = this.activeLiveViewAnchor;
+    const hostNames = this.catalogStore.hostNameMap();
+    const agentName = completedRow?.botAgent || completedRow?.agentType || task?.agentName || 'Agent';
+    const rawTitle = (completedRow?.title || task?.title || '').trim();
+    const title = rawTitle && rawTitle !== agentName
+      ? rawTitle
+      : ((completedRow?.workspace || workspace || '').trim() || agentName);
+    const dedupKey = `${hostId}:${pane || completedRow?.botId || workspace || title}`;
+    if (completedRow || (task && task.hostId === hostId && task.worktreeId === workspace && task.paneKey === pane)) {
+      this.liveViewRecentCompleted.set(dedupKey, {
+        key: dedupKey,
+        item: {
+          title: title,
+          agentName: agentName,
+          hostName: completedRow?.desktopName || hostNames.get(hostId) || task?.hostName || '',
+          phase: 'completed',
+          isBot: Boolean(completedRow?.botId || task?.isBot)
+        },
+        completedAt: Date.now()
+      });
+    }
+
     this.liveViewSessionWaiting.delete(key);
     this.liveViewStartedAt.delete(key);
-    const task = this.liveViewTask;
     if (task && task.hostId === hostId && task.worktreeId === workspace && task.paneKey === pane) {
       clearTimeout(this.liveViewTimeout);
       this.liveViewTimeout = -1;
       this.liveViewTask = null;
     }
-    const anchor = this.activeLiveViewAnchor;
-    if (anchor && anchor.hostId === hostId && anchor.worktreeId === workspace && anchor.paneKey === pane) {
+    if (
+      anchor &&
+      anchor.hostId === hostId &&
+      anchor.worktreeId === workspace &&
+      anchor.paneKey === pane &&
+      this.selectLiveViewCandidate() === null
+    ) {
       void this.emitTerminalLiveView(anchor, 'completed');
       return;
     }
-    void this.syncLiveViewStatus();
+    void this.syncLiveViewStatus(true);
   }
 
-  async syncLiveViewStatus(): Promise<void> {
+  async syncLiveViewStatus(immediate: boolean = false): Promise<void> {
     if (!this.kits) {
       return;
     }
@@ -489,6 +535,8 @@ export class FeedStore {
 
     const candidate = this.selectLiveViewCandidate();
     if (!candidate) {
+      clearTimeout(this.liveViewCoalesceTimer);
+      this.liveViewCoalesceTimer = -1;
       const anchor = terminalAnchor ?? this.activeLiveViewAnchor;
       if (anchor && this.liveViewHadActive) {
         if (terminalAnchor) {
@@ -509,6 +557,9 @@ export class FeedStore {
       return;
     }
 
+    const sessionSig = (candidate.sessions ?? [])
+      .map((s: LiveViewSessionItem) => `${s.title}|${s.phase}|${s.agentName}|${s.hostName ?? ''}`)
+      .join(';');
     const signature = [
       candidate.hostId,
       candidate.worktreeId,
@@ -517,11 +568,32 @@ export class FeedStore {
       candidate.isBot ? 'bot' : 'agent',
       candidate.agentName,
       candidate.title,
+      String(candidate.totalSessionCount ?? 1),
+      sessionSig,
       this.settingsState.language,
       this.settingsState.notifySound ? '1' : '0'
     ].join(':');
     if (signature === this.lastLiveViewSignature) {
       return;
+    }
+
+    const urgent =
+      immediate ||
+      !this.liveViewHadActive ||
+      candidate.phase === 'approval' ||
+      candidate.phase === 'error';
+    if (!urgent) {
+      if (this.liveViewCoalesceTimer === -1) {
+        this.liveViewCoalesceTimer = setTimeout(() => {
+          this.liveViewCoalesceTimer = -1;
+          void this.syncLiveViewStatus(true);
+        }, LIVE_VIEW_COALESCE_MS);
+      }
+      return;
+    }
+    if (this.liveViewCoalesceTimer !== -1) {
+      clearTimeout(this.liveViewCoalesceTimer);
+      this.liveViewCoalesceTimer = -1;
     }
 
     this.lastLiveViewSignature = signature;
@@ -562,6 +634,36 @@ export class FeedStore {
   }
 
   private selectLiveViewCandidate(): LiveViewAgentPayload | null {
+    interface LiveViewCandidateEntry {
+      key: string;
+      priority: number;
+      activityAt: number;
+      hostId: string;
+      hostName: string;
+      worktreeId: string;
+      paneKey: string;
+      agentName: string;
+      agentType: string;
+      botId?: string;
+      botMascot?: string;
+      isBot: boolean;
+      title: string;
+      phase: LiveViewPhase;
+      startedAtMs: number;
+    }
+
+    const hostNames = this.catalogStore.hostNameMap();
+    const collected: LiveViewCandidateEntry[] = [];
+    const seenKeys: Set<string> = new Set();
+
+    const addCandidate = (entry: LiveViewCandidateEntry): void => {
+      if (seenKeys.has(entry.key)) {
+        return;
+      }
+      seenKeys.add(entry.key);
+      collected.push(entry);
+    };
+
     const tracked = this.liveViewTask;
     if (tracked) {
       const row = this.findLiveViewRow(tracked.hostId, tracked.worktreeId, tracked.paneKey);
@@ -574,91 +676,153 @@ export class FeedStore {
       const title = rawTitle && rawTitle !== agentName
         ? rawTitle
         : ((row?.workspace || tracked.worktreeId || '').trim() || t('settings.harmony.about.appName'));
-      return {
+      addCandidate({
+        key: `${tracked.hostId}:${tracked.paneKey || tracked.worktreeId}`,
+        priority: waiting ? 0 : 1,
+        activityAt: Date.now(),
         hostId: tracked.hostId,
         hostName: tracked.hostName,
         worktreeId: tracked.worktreeId,
         paneKey: tracked.paneKey,
         agentName: agentName,
-        agentType: row?.agentType || tracked.agentType,
+        agentType: row?.agentType || tracked.agentType || '',
+        botId: row?.botId ?? tracked.botId,
+        botMascot: row?.mascot ?? tracked.botMascot,
+        isBot: tracked.isBot === true,
         title: title,
-        statusText: waiting
-          ? t('platform.state.liveViewWaiting')
-          : t('platform.state.liveViewInProgress'),
         phase: phase,
-        startedAtMs: tracked.startedAtMs ?? this.ensureStartedAt(key),
-        sound: this.settingsState.notifySound
-      };
+        startedAtMs: tracked.startedAtMs ?? this.ensureStartedAt(key)
+      });
     }
 
-    let bestRow: HomeRow | null = null;
-    let bestIsBot = false;
-    let bestWaiting = false;
-    let bestAt = -1;
-
-    const consider = (rows: HomeRow[], isBot: boolean): void => {
+    const collectRows = (rows: HomeRow[], isBot: boolean): void => {
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         if (row.stale || row.offline || (isBot && row.paused)) {
           continue;
         }
         const waiting = this.isWaitingRow(row);
-        const running = this.isRunningRow(row);
-        if (!waiting && !running) {
+        const running = !waiting && this.isRunningRow(row);
+        const errored = !waiting && !running && this.isErrorRowState(row.state);
+        const unreadDone = !waiting && !running && !errored && row.unread === true;
+        if (!waiting && !running && !errored && !unreadDone) {
           continue;
         }
-        const at = row.activityAt ?? 0;
-        if (
-          bestRow === null ||
-          (waiting && !bestWaiting) ||
-          (waiting === bestWaiting && at > bestAt)
-        ) {
-          bestRow = row;
-          bestIsBot = isBot;
-          bestWaiting = waiting;
-          bestAt = at;
-        }
+        const priority = waiting ? 0 : (running ? 1 : (errored ? 2 : 3));
+        const phase: LiveViewPhase = waiting
+          ? 'approval'
+          : (running ? 'running' : (errored ? 'error' : 'completed'));
+        const hostId = row.hostId || '';
+        const worktreeId = row.workspace || '';
+        const paneKey = row.pane || row.botId || '';
+        const dedupKey = `${hostId}:${paneKey || worktreeId || row.title}`;
+        const liveKey = this.liveViewTaskKey(hostId, worktreeId, paneKey);
+        const hostName = row.desktopName || hostNames.get(hostId) || '';
+        const agentName = isBot
+          ? (row.botAgent || row.agentType || row.title || 'Bot')
+          : (row.agentType || 'Agent');
+        const rawTitle = (row.title || '').trim();
+        const title = rawTitle && rawTitle !== agentName
+          ? rawTitle
+          : ((row.workspace || '').trim() || t('settings.harmony.about.appName'));
+        addCandidate({
+          key: dedupKey,
+          priority: priority,
+          activityAt: row.activityAt ?? 0,
+          hostId: hostId,
+          hostName: hostName,
+          worktreeId: worktreeId,
+          paneKey: paneKey,
+          agentName: agentName,
+          agentType: row.agentType || row.botAgent || '',
+          botId: row.botId,
+          botMascot: row.mascot,
+          isBot: isBot,
+          title: title,
+          phase: phase,
+          startedAtMs: this.ensureStartedAt(liveKey)
+        });
       }
     };
 
-    consider(this.feedAgents, false);
-    consider(this.feedBots, true);
+    const now = Date.now();
+    const expiredRecentKeys: string[] = [];
+    this.liveViewRecentCompleted.forEach((entry: RecentCompletedLiveViewEntry, k: string) => {
+      if (now - entry.completedAt > LIVE_VIEW_RECENT_DONE_TTL_MS) {
+        expiredRecentKeys.push(k);
+      }
+    });
+    for (const k of expiredRecentKeys) {
+      this.liveViewRecentCompleted.delete(k);
+    }
 
-    if (bestRow === null) {
+    collectRows(this.feedBots, true);
+    collectRows(this.feedAgents, false);
+
+    const hasActiveWork = collected.some((item: LiveViewCandidateEntry) =>
+      item.phase === 'approval' || item.phase === 'running'
+    );
+    if (!hasActiveWork || collected.length === 0) {
       return null;
     }
 
-    const selected = bestRow as HomeRow;
-    const hostId = selected.hostId || '';
-    const worktreeId = selected.workspace || '';
-    const paneKey = selected.pane || selected.botId || '';
-    const key = this.liveViewTaskKey(hostId, worktreeId, paneKey);
-    const phase: LiveViewPhase = bestWaiting ? 'approval' : 'running';
-    const hostName = selected.desktopName || this.catalogStore.hostNameMap().get(hostId) || '';
-    const agentName = bestIsBot
-      ? (selected.botAgent || selected.agentType || selected.title || 'Bot')
-      : (selected.agentType || 'Agent');
-    const rawTitle = (selected.title || '').trim();
-    const title = rawTitle && rawTitle !== agentName
-      ? rawTitle
-      : ((selected.workspace || '').trim() || t('settings.harmony.about.appName'));
+    this.liveViewRecentCompleted.forEach((recent: RecentCompletedLiveViewEntry) => {
+      if (seenKeys.has(recent.key)) {
+        return;
+      }
+      seenKeys.add(recent.key);
+      collected.push({
+        key: recent.key,
+        priority: 3,
+        activityAt: recent.completedAt,
+        hostId: '',
+        hostName: recent.item.hostName ?? '',
+        worktreeId: '',
+        paneKey: '',
+        agentName: recent.item.agentName,
+        agentType: recent.item.agentName,
+        isBot: recent.item.isBot === true,
+        title: recent.item.title,
+        phase: 'completed',
+        startedAtMs: recent.completedAt
+      });
+    });
+
+    collected.sort((a: LiveViewCandidateEntry, b: LiveViewCandidateEntry) => {
+      if (a.priority !== b.priority) {
+        return a.priority - b.priority;
+      }
+      return b.activityAt - a.activityAt;
+    });
+
+    const primary = collected[0];
+    const sessions: LiveViewSessionItem[] = collected.slice(0, 4).map((entry: LiveViewCandidateEntry): LiveViewSessionItem => ({
+      title: entry.title,
+      agentName: entry.agentName,
+      hostName: entry.hostName,
+      phase: entry.phase,
+      isBot: entry.isBot
+    }));
+
     return {
-      hostId: hostId,
-      hostName: hostName,
-      worktreeId: worktreeId,
-      paneKey: paneKey,
-      agentName: agentName,
-      agentType: selected.agentType || selected.botAgent || '',
-      botId: selected.botId,
-      botMascot: selected.mascot,
-      isBot: bestIsBot,
-      title: title,
-      statusText: bestWaiting
+      hostId: primary.hostId,
+      hostName: primary.hostName,
+      worktreeId: primary.worktreeId,
+      paneKey: primary.paneKey,
+      agentName: primary.agentName,
+      agentType: primary.agentType,
+      botId: primary.botId,
+      botMascot: primary.botMascot,
+      isBot: primary.isBot,
+      title: primary.title,
+      statusText: primary.phase === 'approval'
         ? t('platform.state.liveViewWaiting')
         : t('platform.state.liveViewInProgress'),
-      phase: phase,
-      startedAtMs: this.ensureStartedAt(key),
-      sound: this.settingsState.notifySound
+      phase: primary.phase,
+      startedAtMs: primary.startedAtMs,
+      sound: this.settingsState.notifySound,
+      sessions: sessions,
+      totalSessionCount: collected.length
     };
   }
 
