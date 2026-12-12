@@ -3,6 +3,20 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.9] - 2026-12-13
+
+### 中文更新说明
+
+- 实况窗升级为多会话紧凑总览卡片（参考 T3 Code 风格）：移除三段式装饰条，支持展示最多 3～4 条待确认、运行中、出错及最近完成的 Agent / Bot 会话，宽卡片附带 Agent 与设备来源信息，并对「待确认」行提供暖色高亮。
+- 优化实况窗顶部主标题与胶囊：多会话自动汇总各状态计数，只要仍有运行中任务即保留实时计时；多会话非审批场景点击直达「动态」总览，待确认时直达对应会话；API < 26 降级文案同步展示前 2 条会话摘要。
+- 新增 2 分钟“最近完成”留存窗口与 800ms 普通运行态合并防抖，降低多 Agent 并发刷新频次并避免触发系统限流。
+
+### English Release Notes
+
+- Upgraded HarmonyOS Live View to a compact multi-session overview card (inspired by T3 Code): replaced the 3-segment bar with up to 3–4 ranked rows showing status dots, session titles, wide-card agent/host metadata, and highlighted approval rows.
+- Added multi-session count summaries in the primary title and status-bar capsule, preserved the live timer while any session is running, routed non-approval multi-session taps to the Feed overview, and enriched the API < 26 fallback summary line.
+- Added a 2-minute recent-completed retention window alongside an 800ms coalescing debounce for non-urgent running updates to prevent rate-limit throttling.
+
 ## [0.1.8] - 2026-12-13
 
 ### 中文更新说明
