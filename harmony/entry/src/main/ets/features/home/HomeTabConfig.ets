@@ -49,8 +49,8 @@ export const HOME_TABS: HomeTabItem[] = [
   {
     index: HOME_TAB_USAGE,
     id: 'usage',
-    symbolIcon: $r('sys.symbol.average_speed'),
-    symbolSelectedIcon: $r('sys.symbol.average_speed_fill'),
+    symbolIcon: $r('sys.symbol.histogram'),
+    symbolSelectedIcon: $r('sys.symbol.histogram_fill'),
     labelKey: 'home.tabs.usage',
     hasSidebar: false,
     showFab: false

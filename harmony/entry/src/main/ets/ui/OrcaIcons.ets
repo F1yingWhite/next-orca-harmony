@@ -24,5 +24,5 @@ export class OrcaIcons {
   static readonly CLOCK: Resource = $r('sys.symbol.clock');
   static readonly CHEVRON_DOWN: Resource = $r('sys.symbol.chevron_down');
   static readonly CHEVRON_RIGHT: Resource = $r('sys.symbol.chevron_right');
-  static readonly USAGE: Resource = $r('sys.symbol.average_speed');
+  static readonly USAGE: Resource = $r('sys.symbol.histogram');
 }
