@@ -3,6 +3,22 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.7] - 2026-12-12
+
+### 中文更新说明
+
+- 新增首次启动《隐私政策与用户协议》合规弹窗（含「同意并继续 / 暂不同意并退出」及中英双语全文查看），并在「设置 → 关于」新增协议查看入口。
+- 诊断日志与崩溃/卡顿事件采集改为“先同意隐私政策、后初始化”且默认关闭（Opt-in），仅在手动授权并开启后于本地沙箱留存。
+- 剪贴板读取全面改用 HarmonyOS 系统安全控件 `PasteButton` 临时授权，并统一客户端界面中的私有组网/内网直连表述。
+- 将 `module.json5` 声明支持设备收窄为手机（Phone）与平板（Tablet），并补齐双端演示模式脱敏商店截图。
+
+### English Release Notes
+
+- Added a first-launch Privacy Policy & User Agreement consent dialog (with agree/exit gating and bilingual full-text viewer) plus legal document links under Settings → About.
+- Gated diagnostic log and crash/jank watcher initialization behind privacy consent and switched local diagnostic collection to opt-in (disabled by default).
+- Migrated all clipboard reads to HarmonyOS security `PasteButton` temporary authorization and unified private-network / direct-LAN terminology across the UI.
+- Narrowed declared `deviceTypes` in `module.json5` to Phone and Tablet, and added sanitized Demo Mode store screenshots for both form factors.
+
 ## [0.1.6] - 2026-12-11
 
 ### 中文更新说明
