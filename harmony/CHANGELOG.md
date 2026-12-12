@@ -3,6 +3,22 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.8] - 2026-12-13
+
+### 中文更新说明
+
+- 根治 Boss 与动态页 Bot 头像不显示及回退首字母问题：上传头像解码后落盘为本地缓存 `file://` 文件并引入 `@ObservedV2` 头像注册表，同时清理列表 `Repeat` 导致的响应式更新吞没与旧缓存截断。
+- 根治智能体与 Bots 列表同一设备在线/离线状态不一致与残留离线问题：统一以宿主 `connectedIds` 作为单一真相源，`connecting` 阶段不再提前污染缓存，并在 Bots/Agents/Feed 改用带状态指纹 key 的 `ForEach` 渲染。
+- 将用量（Usage）标签页与空状态图标替换为鸿蒙原生 `histogram` / `histogram_fill` 符号图标，视觉更贴合用量统计场景。
+- 统一修复平板模式多设备列表及任务、文件、MCP 等并排多列卡片的等高对齐与底部操作栏贴底对齐。
+
+### English Release Notes
+
+- Fixed missing and fallback-letter bot avatars in Bots and Feed by decoding uploaded PNGs into local cache `file://` assets backed by an `@ObservedV2` avatar registry and eliminating stale `Repeat` reuse.
+- Fixed inconsistent and stale offline indicators across Agents and Bots by deriving row offline state directly from reactive `connectedIds`, avoiding premature offline mutation during `connecting`, and switching list rendering to state-keyed `ForEach`.
+- Replaced Usage tab and empty-state icons with native HarmonyOS `histogram` / `histogram_fill` symbols.
+- Unified equal-height card stretching and action-bar alignment across multi-column tablet layouts (Devices, Tasks, Files, MCP Servers, and Usage summary).
+
 ## [0.1.7] - 2026-12-12
 
 ### 中文更新说明
