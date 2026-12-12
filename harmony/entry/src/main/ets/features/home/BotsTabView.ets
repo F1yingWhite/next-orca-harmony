@@ -199,31 +199,29 @@ struct BotHostCardList {
   build() {
     Column() {
       Column() {
-        ForEach(
-          this.bots,
-          (row: HomeRow, idx: number) => {
+        Repeat(this.bots)
+          .each((rowItem: RepeatItem<HomeRow>) => {
             Column() {
-              if (idx > 0) {
+              if (rowItem.index > 0) {
                 Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 56 })
               }
               BotRowCard({
-                row: row,
-                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().toLowerCase()),
+                row: rowItem.item,
+                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(rowItem.item.title.trim().toLowerCase()),
                 computerSubtitleOverride: this.resolvedHostName,
-                first: idx === 0,
-                last: idx === this.bots.length - 1,
+                first: rowItem.index === 0,
+                last: rowItem.index === this.bots.length - 1,
                 embedded: true,
                 dimmed: !this.isConnected,
-                isSelected: this.isBotRowSelected(row) || this.isBotRowFocused(row),
+                isSelected: this.isBotRowSelected(rowItem.item) || this.isBotRowFocused(rowItem.item),
                 breakpoint: this.effectiveBreakpoint(),
-                onSelect: () => this.onOpenBotRow(row)
+                onSelect: () => this.onOpenBotRow(rowItem.item)
               })
-                .bindContextMenu(this.botRowContextMenu(row), ResponseType.LongPress, orcaContextMenuOptions())
+                .bindContextMenu(this.botRowContextMenu(rowItem.item), ResponseType.LongPress, orcaContextMenuOptions())
             }
             .width('100%')
-          },
-          (row: HomeRow, idx: number) => `bot:${this.hostId}:${row.botId || `${row.workspace}:${row.pane}:${idx}`}:${row.offline ? 1 : 0}`
-        )
+          })
+          .key((row: HomeRow, idx: number) => `bot:${this.hostId}:${row.botId || `${row.workspace}:${row.pane}:${idx}`}`)
       }
       .width('100%')
       .backgroundColor($r('app.color.orca_card'))

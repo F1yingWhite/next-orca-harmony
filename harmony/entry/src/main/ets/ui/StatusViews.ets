@@ -64,23 +64,48 @@ export struct BotAvatarView {
   @Param avatarText: string = '';
   @Param avatarSize: number = 32;
 
+  @Local private uriFailed: boolean = false;
+
+  @Monitor('avatarUri')
+  private onAvatarUriChanged(): void {
+    this.uriFailed = false;
+  }
+
   private avatarCornerRadius(): number {
     return Math.max(10, Math.round(this.avatarSize * 0.34));
   }
 
+  private resolvedMascotResource(): Resource | null {
+    const raw = (this.mascot || '').trim();
+    if (!raw) {
+      return null;
+    }
+    const key = raw.startsWith('mascot:') ? raw.slice('mascot:'.length).trim() : raw;
+    if (!key) {
+      return null;
+    }
+    return BOT_MASCOTS[key] ?? BOT_MASCOTS[key.toUpperCase()] ?? null;
+  }
+
   build() {
-    if (this.avatarUri) {
+    if (this.avatarUri && !this.uriFailed) {
       Image(this.avatarUri)
         .width(this.avatarSize)
         .height(this.avatarSize)
         .borderRadius(this.avatarCornerRadius())
         .clip(true)
-    } else if (this.mascot && BOT_MASCOTS[this.mascot]) {
-      Image(BOT_MASCOTS[this.mascot])
+        .objectFit(ImageFit.Cover)
+        .backgroundColor(this.avatarColor || $r('app.color.orca_grouped'))
+        .onError(() => {
+          this.uriFailed = true;
+        })
+    } else if (this.resolvedMascotResource() !== null) {
+      Image(this.resolvedMascotResource() as Resource)
         .width(this.avatarSize)
         .height(this.avatarSize)
         .borderRadius(this.avatarCornerRadius())
         .clip(true)
+        .objectFit(ImageFit.Cover)
         .backgroundColor(this.avatarColor || $r('app.color.orca_accent'))
     } else {
       Text(this.avatarText || '🤖')

@@ -171,17 +171,20 @@ function enqueuePictureRead(client: DirectTransport, botId: string): Promise<str
   });
   const nextChain = previous.then(async (): Promise<void> => {
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (!client.isAuthenticated()) {
-        resolveResult(null);
-        return;
-      }
       try {
         const params: Record<string, Object> = { 'botId': botId };
         const result = readResult(await client.request('bots.avatar.read', params));
         const png = result['png'];
-        if (typeof png === 'string' && png.length > 0) {
-          resolveResult('data:image/png;base64,' + png);
-          return;
+        if (typeof png === 'string') {
+          const cleaned = png.trim();
+          if (cleaned.length > 0) {
+            resolveResult(
+              cleaned.startsWith('data:image/')
+                ? cleaned
+                : 'data:image/png;base64,' + cleaned.replace(/\s+/g, '')
+            );
+            return;
+          }
         }
         resolveResult(null);
         return;
@@ -202,6 +205,49 @@ function enqueuePictureRead(client: DirectTransport, botId: string): Promise<str
   });
   pictureReadChains.set(client, nextChain.catch(() => {}));
   return resultPromise;
+}
+
+export function cloneHomeRowWithAvatarUri(row: HomeRow, avatarUri: string): HomeRow {
+  return {
+    key: row.key,
+    title: row.title,
+    detail: row.detail,
+    workspace: row.workspace,
+    pane: row.pane,
+    age: row.age,
+    state: row.state,
+    botId: row.botId,
+    botSession: row.botSession,
+    uploadBotId: row.uploadBotId,
+    avatarVersion: row.avatarVersion,
+    avatarUri: avatarUri,
+    mascot: row.mascot,
+    avatarColor: row.avatarColor,
+    avatarText: row.avatarText,
+    paused: row.paused,
+    botAgent: row.botAgent,
+    needsYou: row.needsYou,
+    groupTitle: row.groupTitle,
+    group: row.group,
+    place: row.place,
+    hostId: row.hostId,
+    unread: row.unread,
+    agentType: row.agentType,
+    stateWord: row.stateWord,
+    forked: row.forked,
+    clearable: row.clearable,
+    parentId: row.parentId,
+    depth: row.depth,
+    workerCount: row.workerCount,
+    workers: row.workers,
+    desktopName: row.desktopName,
+    executionHost: row.executionHost,
+    asking: row.asking,
+    dot: row.dot,
+    stale: row.stale,
+    offline: row.offline,
+    activityAt: row.activityAt
+  };
 }
 
 export function applyCachedBotPictures(client: DirectTransport, rows: HomeRow[]): boolean {
@@ -246,7 +292,6 @@ export async function loadBotPictures(
     const cached = cache.get(id);
     if (cached && cached.version === version) {
       if (row.avatarUri !== cached.uri) {
-        row.avatarUri = cached.uri;
         onLoaded(id, version, cached.uri);
       }
       continue;
@@ -275,12 +320,6 @@ export async function loadBotPictures(
         return;
       }
       storePictureInCache(cache, target.botId, target.version, uri);
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.uploadBotId === target.botId && row.avatarVersion === target.version) {
-          row.avatarUri = uri;
-        }
-      }
       onLoaded(target.botId, target.version, uri);
     })
   );

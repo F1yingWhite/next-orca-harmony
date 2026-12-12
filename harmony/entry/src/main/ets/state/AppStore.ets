@@ -7,6 +7,7 @@ import {
   BotItemRespondExtra,
   BotSettingsData,
   BotSettingsPatch,
+  cloneHomeRowWithAvatarUri,
   CreateBotInput
 } from '../application/home-catalog';
 import { HostConnectionService } from '../application/host-connection-service';
@@ -1677,7 +1678,7 @@ export class AppStore {
     if (!matchesHost || !matchesBot || !matchesVersion || active.avatarUri === uri) {
       return;
     }
-    active.avatarUri = uri;
+    this.botDetailStore.activeBotRow = cloneHomeRowWithAvatarUri(active, uri);
     this.notify('all');
   }
 

@@ -11,7 +11,12 @@ import {
   setStripBusy,
   toggleQuestionOptionInStrip
 } from '../application/feed-action-service';
-import { applyCachedBotPictures, loadBotPictures, loadHostBots } from '../application/home-catalog';
+import {
+  applyCachedBotPictures,
+  cloneHomeRowWithAvatarUri,
+  loadBotPictures,
+  loadHostBots
+} from '../application/home-catalog';
 import { HostConnectionService } from '../application/host-connection-service';
 import { t } from '../i18n/harmony-i18n';
 import {
@@ -1180,11 +1185,17 @@ export class FeedStore {
         const currentRows = this.catalogStore.hostBotsByHost.get(hostId);
         let updatedAny = false;
         if (currentRows) {
+          const nextRows: HomeRow[] = [];
           for (const currentRow of currentRows) {
             if (currentRow.uploadBotId === botId && currentRow.avatarVersion === version && currentRow.avatarUri !== uri) {
-              currentRow.avatarUri = uri;
+              nextRows.push(cloneHomeRowWithAvatarUri(currentRow, uri));
               updatedAny = true;
+            } else {
+              nextRows.push(currentRow);
             }
+          }
+          if (updatedAny) {
+            this.catalogStore.hostBotsByHost.set(hostId, nextRows);
           }
         }
         this.hooks?.syncActiveBotAvatar(hostId, botId, version, uri);
@@ -1192,6 +1203,9 @@ export class FeedStore {
           this.rebuildFeedBots();
           if (this.catalogStore.activeTab === 1) {
             this.catalogStore.catalog = this.catalogStore.botsCatalog();
+          }
+          if (this.catalogStore.currentHost?.id === hostId) {
+            this.catalogStore.updateComputerCards();
           }
           this.bridge.notify(this.catalogStore.currentHost?.id === hostId ? 'all' : 'home');
         }
