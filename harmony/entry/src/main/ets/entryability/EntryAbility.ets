@@ -7,6 +7,7 @@ import { QUICK_REPLY_INPUT_KEY } from '../notifications/local-notification-contr
 import { notificationRoutes } from '../notifications/notification-route';
 import { diagnosticLogService } from '../platform/diagnostic-log-service';
 import { systemKits } from '../platform/system-kits-facade';
+import { botAvatarRegistry } from '../state/BotAvatarRegistry';
 import {
   setWindowBreakpointStorage,
   setWindowStorageBoolean,
@@ -85,6 +86,9 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     diagnosticLogService.info('OrcaLifecycle', `onCreate launchReason=${launchParam.launchReason}`);
+    if (this.context.cacheDir) {
+      botAvatarRegistry.init(this.context.cacheDir);
+    }
     this.currentColorMode = this.context.config?.colorMode ?? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
     this.currentSystemLanguage = (this.context.config?.language ?? '').trim();
     setWindowStorageBoolean(

@@ -23,6 +23,12 @@ import {
 import { EmptyStateView, OfflineBanner, SectionHeaderView } from '../../ui/StatusViews';
 import { FeedActionCard, FEED_SUBMIT_MULTI_OPTION_ID } from './FeedActionCard';
 
+function feedItemRenderKey(item: FeedItemModel, idx: number): string {
+  const stripBusy = item.actionStrip?.busy ? 1 : 0;
+  const stripOpts = item.actionStrip?.options.length ?? 0;
+  return `${item.id}:${idx}:${item.offline ? 1 : 0}:${item.paused ? 1 : 0}:${item.state}:${item.needsYou}:${item.unread ? 1 : 0}:${item.mascot}:${item.avatarUri ? 1 : 0}:${item.row.avatarVersion ?? ''}:${stripBusy}:${stripOpts}`;
+}
+
 function feedSectionTitle(section: string): string {
   if (section === 'needs-you') {
     return t('home.feed.needsYourAction');
@@ -372,35 +378,37 @@ export struct FeedTabView {
     ListItem() {
       Column() {
         OrcaGroupedCard() {
-          Repeat(this.sectionItems(section))
-            .each((itemWrap: RepeatItem<FeedItemModel>) => {
+          ForEach(
+            this.sectionItems(section),
+            (item: FeedItemModel, idx: number) => {
               Column() {
-                if (itemWrap.index > 0) {
+                if (idx > 0) {
                   Divider()
                     .color($r('app.color.orca_separator'))
                     .strokeWidth(0.5)
                     .margin({ left: 66 })
                 }
                 FeedActionCard({
-                  item: this.maskedFeedItem(itemWrap.item),
+                  item: this.maskedFeedItem(item),
                   embedded: true,
                   onOpenBody: () => {
-                    void this.store.openFeedItem(itemWrap.item);
+                    void this.store.openFeedItem(item);
                   },
                   onSelectOption: (option: FeedQuickActionOption) => {
-                    void this.runQuickAction(itemWrap.item, option);
+                    void this.runQuickAction(item, option);
                   },
                   onToggleOption: (optionId: string) => {
-                    this.store.toggleFeedQuestionOption(itemWrap.item, optionId);
+                    this.store.toggleFeedQuestionOption(item, optionId);
                   },
                   onOpenCustomReply: (_option: FeedQuickActionOption) => {
-                    this.openCustomReplyForItem(itemWrap.item);
+                    this.openCustomReplyForItem(item);
                   }
                 })
               }
               .width('100%')
-            })
-            .key((item: FeedItemModel) => item.id)
+            },
+            (item: FeedItemModel, idx: number) => feedItemRenderKey(item, idx)
+          )
         }
       }
       .width('100%')

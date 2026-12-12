@@ -34,14 +34,20 @@ export struct BotRowCard {
   @Param last: boolean = false;
   @Param embedded: boolean = false;
   @Param dimmed: boolean = false;
+  @Param useHostOffline: boolean = false;
+  @Param hostOffline: boolean = false;
   @Param isSelected: boolean = false;
   @Param breakpoint: BreakpointType = 'sm';
   @Event onSelect: () => void = () => {};
   @Event onLongPress: () => void = () => {};
   @Local private hovered: boolean = false;
 
+  private isRowOffline(): boolean {
+    return this.useHostOffline ? this.hostOffline : (this.dimmed || this.row.offline === true);
+  }
+
   private isRowDimmed(): boolean {
-    return this.dimmed || this.row.paused === true || this.row.offline === true;
+    return this.isRowOffline() || this.row.paused === true;
   }
 
   private resolvedDotState(): string {
@@ -53,7 +59,7 @@ export struct BotRowCard {
   }
 
   private isActiveRunning(): boolean {
-    if (this.row.offline || this.row.paused) {
+    if (this.isRowOffline() || this.row.paused) {
       return false;
     }
     const raw = (this.row.state || this.row.dot || '').toLowerCase();
@@ -89,7 +95,7 @@ export struct BotRowCard {
     if (!word) {
       return '';
     }
-    if (!this.row.offline && !this.dimmed &&
+    if (!this.isRowOffline() &&
       (word === 'Offline' || word === t('bots.harmony.row.offline'))) {
       return '';
     }
@@ -100,7 +106,7 @@ export struct BotRowCard {
     return !this.isActiveRunning() &&
       !(this.row.detail && this.row.detail.trim().length > 0) &&
       !this.row.paused &&
-      !this.row.offline &&
+      !this.isRowOffline() &&
       this.visibleStateWord().length === 0;
   }
 
@@ -109,6 +115,7 @@ export struct BotRowCard {
   }
 
   private previewText(): string {
+    const rowOffline = this.isRowOffline();
     const runningPillShown = this.isActiveRunning() && (this.row.needsYou ?? 0) <= 0;
     const pillLabel = runningPillShown ? (this.row.stateWord || t('common.status.working')) : '';
     const detail = sanitizeActivityDetail(this.row.detail, pillLabel, runningPillShown);
@@ -118,7 +125,7 @@ export struct BotRowCard {
     if (this.row.paused) {
       return t('bots.harmony.row.paused');
     }
-    if (this.row.offline) {
+    if (rowOffline) {
       return t('bots.harmony.row.offline');
     }
     if (runningPillShown) {
@@ -132,6 +139,7 @@ export struct BotRowCard {
   }
 
   private combinedAccessibilityText(): string {
+    const rowOffline = this.isRowOffline();
     const parts: string[] = [];
     if (this.row.title) {
       parts.push(this.row.title);
@@ -142,10 +150,10 @@ export struct BotRowCard {
     }
     if (this.row.paused) {
       parts.push(t('bots.harmony.row.paused'));
-    } else if (this.row.offline) {
+    } else if (rowOffline) {
       parts.push(t('bots.harmony.row.offline'));
     }
-    if ((this.row.needsYou ?? 0) > 0 && !this.row.offline) {
+    if ((this.row.needsYou ?? 0) > 0 && !rowOffline) {
       const p: I18nParams = {};
       p['count'] = this.row.needsYou ?? 0;
       parts.push(t('bots.harmony.row.needsYouCount', p));
@@ -168,6 +176,8 @@ export struct BotRowCard {
       Stack({ alignContent: Alignment.BottomEnd }) {
         BotAvatarView({
           avatarUri: this.row.avatarUri ?? '',
+          uploadBotId: this.row.uploadBotId ?? '',
+          avatarVersion: this.row.avatarVersion ?? '',
           mascot: this.row.mascot ?? '',
           avatarColor: this.row.avatarColor ?? '',
           avatarText: this.row.avatarText ?? '',
@@ -224,7 +234,7 @@ export struct BotRowCard {
               .opacity(this.isRowDimmed() ? 0.7 : 1)
           }
 
-          if ((this.row.needsYou ?? 0) > 0 && !this.row.offline) {
+          if ((this.row.needsYou ?? 0) > 0 && !this.isRowOffline()) {
             OrcaActivityPill({
               state: 'needs_you',
               label: String(this.row.needsYou),

@@ -28,6 +28,11 @@ import {
   resolveSelectedHostName
 } from './HomeTabControlStrip';
 
+function botRowRenderKey(hostId: string, connected: boolean, row: HomeRow, idx: number): string {
+  const idPart = row.botId || `${row.workspace}:${row.pane}`;
+  return `bot:${hostId}:${idPart}:${idx}:${connected ? 1 : 0}:${row.paused ? 1 : 0}:${row.state ?? ''}:${row.dot ?? ''}:${row.unread ? 1 : 0}:${row.needsYou ?? 0}:${row.mascot ?? ''}:${row.avatarVersion ?? ''}:${row.avatarUri ? 1 : 0}:${row.detail.length}`;
+}
+
 function filterBotsForHost(rawBots: HomeRow[], displayHost: string, store: AppStore): HomeRow[] {
   const words = store.catalogStore.botQuery.trim().toLowerCase();
   const filter = store.catalogStore.botsFilter;
@@ -199,29 +204,33 @@ struct BotHostCardList {
   build() {
     Column() {
       Column() {
-        Repeat(this.bots)
-          .each((rowItem: RepeatItem<HomeRow>) => {
+        ForEach(
+          this.bots,
+          (row: HomeRow, idx: number) => {
             Column() {
-              if (rowItem.index > 0) {
+              if (idx > 0) {
                 Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 56 })
               }
               BotRowCard({
-                row: rowItem.item,
-                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(rowItem.item.title.trim().toLowerCase()),
+                row: row,
+                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().toLowerCase()),
                 computerSubtitleOverride: this.resolvedHostName,
-                first: rowItem.index === 0,
-                last: rowItem.index === this.bots.length - 1,
+                first: idx === 0,
+                last: idx === this.bots.length - 1,
                 embedded: true,
                 dimmed: !this.isConnected,
-                isSelected: this.isBotRowSelected(rowItem.item) || this.isBotRowFocused(rowItem.item),
+                useHostOffline: true,
+                hostOffline: !this.isConnected,
+                isSelected: this.isBotRowSelected(row) || this.isBotRowFocused(row),
                 breakpoint: this.effectiveBreakpoint(),
-                onSelect: () => this.onOpenBotRow(rowItem.item)
+                onSelect: () => this.onOpenBotRow(row)
               })
-                .bindContextMenu(this.botRowContextMenu(rowItem.item), ResponseType.LongPress, orcaContextMenuOptions())
+                .bindContextMenu(this.botRowContextMenu(row), ResponseType.LongPress, orcaContextMenuOptions())
             }
             .width('100%')
-          })
-          .key((row: HomeRow, idx: number) => `bot:${this.hostId}:${row.botId || `${row.workspace}:${row.pane}:${idx}`}`)
+          },
+          (row: HomeRow, idx: number) => botRowRenderKey(this.hostId, this.isConnected, row, idx)
+        )
       }
       .width('100%')
       .backgroundColor($r('app.color.orca_card'))
@@ -447,16 +456,17 @@ export struct BotsTabView {
               }
               .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
             } else {
-              Repeat(this.botGroups)
-                .each((groupItem: RepeatItem<BotComputerGroup>) => {
+              ForEach(
+                this.botGroups,
+                (group: BotComputerGroup) => {
                   ListItemGroup({
-                    header: this.botGroupHeader(groupItem.item.hostId, groupItem.item.hostName)
+                    header: this.botGroupHeader(group.hostId, group.hostName)
                   }) {
                     ListItem() {
                       BotHostCardList({
                         store: this.store,
-                        hostId: groupItem.item.hostId,
-                        fallbackHostName: groupItem.item.hostName,
+                        hostId: group.hostId,
+                        fallbackHostName: group.hostName,
                         fallbackBreakpoint: this.breakpoint,
                         focusedIndex: this.focusedIndex,
                         flatBotRows: this.flatBotRows,
@@ -467,8 +477,9 @@ export struct BotsTabView {
                     }
                     .width('100%')
                   }
-                })
-                .key((group: BotComputerGroup) => `bot-group:${group.hostId}:${group.connected ? 1 : 0}:${this.store.catalogStore.catalogHost === '' ? 1 : 0}`)
+                },
+                (group: BotComputerGroup) => `bot-group:${group.hostId}:${group.connected ? 1 : 0}:${this.store.catalogStore.catalogHost === '' ? 1 : 0}`
+              )
             }
           }
           .cachedCount(6)

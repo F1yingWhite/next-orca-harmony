@@ -1739,7 +1739,7 @@ export class AppStore {
         void this.catalogStore.loadHostMetadata(hostId);
       }
       this.usageStore.onHostConnected(hostId, this.activeTab === 3);
-    } else {
+    } else if (state === 'disconnected' || state === 'auth-failed') {
       this.usageStore.onHostDisconnected(hostId);
       if (!this.hostOfflineSince.has(hostId)) {
         this.hostOfflineSince.set(hostId, Date.now());

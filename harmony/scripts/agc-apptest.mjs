@@ -298,6 +298,43 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     return out
   }
 
+  if (subcommand === 'cancel') {
+    const cancelUrl = `${AGC_BASE}/api/publish/v3/version/on-shelf/cancel`
+    let versionId = typeof flags['version-id'] === 'string' ? flags['version-id'] : ''
+    if (dryRun) {
+      console.log(
+        `[dry-run] PUT ${cancelUrl} (header appId=${cfg.appId}) body=${JSON.stringify({ versionId: versionId || '<TEST_REVIEW_VERSION_ID>' })}`
+      )
+      return { dryRun: true, url: cancelUrl, versionId }
+    }
+    const headers = { ...(await fetchAuthHeaders(cfg)), appId: cfg.appId }
+    if (!versionId) {
+      const listUrl = `${AGC_BASE}/api/publish/v3/version/brief-info/list`
+      const listRes = await agcRequest(listUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ releaseType: 6, pageNum: 1, pageSize: 20 })
+      })
+      const target = (listRes?.versionList ?? []).find(
+        (entry) => entry?.releaseType === 6 && entry?.state === 4
+      )
+      versionId = String(target?.versionId ?? '')
+      if (!versionId) {
+        throw new Error(
+          `No pending HarmonyOS test review (releaseType=6, state=4) found: ${JSON.stringify(listRes)}`
+        )
+      }
+    }
+    const res = await agcRequest(cancelUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ versionId })
+    })
+    const out = { cancelled: true, versionId, res }
+    console.log(JSON.stringify(out, null, 2))
+    return out
+  }
+
   if (subcommand === 'status') {
     const url = `${AGC_BASE}/api/publish/v2/app-info?appId=${encodeURIComponent(cfg.appId)}`
     if (dryRun) {
@@ -366,7 +403,7 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
   }
 
   throw new Error(
-    `Unknown agc subcommand "${subcommand}". Expected: doctor | upload | submit | status | invite-list | invite-refresh`
+    `Unknown agc subcommand "${subcommand}". Expected: doctor | upload | submit | cancel | status | invite-list | invite-refresh`
   )
 }
 

@@ -1,7 +1,9 @@
 import { t } from '../i18n/harmony-i18n';
 import { BOT_MASCOTS } from '../mobile/bot-mascots';
 import { BreakpointType } from '../navigation/Routes';
+import { appLog } from '../platform/diagnostic-log-service';
 import { systemKits } from '../platform/system-kits-facade';
+import { avatarCacheKey, botAvatarRegistry } from '../state/BotAvatarRegistry';
 import { getWindowMetrics } from '../state/WindowMetricsState';
 import { BANNER_TRANSITION, OrcaMotion, TOP_BANNER_TRANSITION } from './OrcaMotion';
 import {
@@ -59,6 +61,8 @@ export struct StatusDot {
 @ComponentV2
 export struct BotAvatarView {
   @Param avatarUri: string = '';
+  @Param uploadBotId: string = '';
+  @Param avatarVersion: string = '';
   @Param mascot: string = '';
   @Param avatarColor: string = '';
   @Param avatarText: string = '';
@@ -66,7 +70,20 @@ export struct BotAvatarView {
 
   @Local private uriFailed: boolean = false;
 
-  @Monitor('avatarUri')
+  @Computed
+  get effectiveAvatarUri(): string {
+    if (this.uploadBotId && this.avatarVersion) {
+      const key = avatarCacheKey(this.uploadBotId, this.avatarVersion);
+      const regUri = botAvatarRegistry.uriByKey.get(key) ??
+        botAvatarRegistry.getCachedUri(this.uploadBotId, this.avatarVersion);
+      if (regUri) {
+        return regUri;
+      }
+    }
+    return this.avatarUri;
+  }
+
+  @Monitor('effectiveAvatarUri')
   private onAvatarUriChanged(): void {
     this.uriFailed = false;
   }
@@ -88,15 +105,19 @@ export struct BotAvatarView {
   }
 
   build() {
-    if (this.avatarUri && !this.uriFailed) {
-      Image(this.avatarUri)
+    if (this.effectiveAvatarUri && !this.uriFailed) {
+      Image(this.effectiveAvatarUri)
         .width(this.avatarSize)
         .height(this.avatarSize)
         .borderRadius(this.avatarCornerRadius())
         .clip(true)
         .objectFit(ImageFit.Cover)
         .backgroundColor(this.avatarColor || $r('app.color.orca_grouped'))
-        .onError(() => {
+        .onError((err: ImageError) => {
+          appLog.warn(
+            'OrcaAvatar',
+            `image decode failed bot=${this.uploadBotId} uriPrefix=${this.effectiveAvatarUri.slice(0, 24)} msg=${err?.message ?? ''}`
+          );
           this.uriFailed = true;
         })
     } else if (this.resolvedMascotResource() !== null) {

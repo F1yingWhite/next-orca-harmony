@@ -360,6 +360,8 @@ export struct FeedActionCard {
       ) {
         BotAvatarView({
           avatarUri: this.item.avatarUri || this.item.row.avatarUri || '',
+          uploadBotId: this.item.row.uploadBotId ?? '',
+          avatarVersion: this.item.row.avatarVersion ?? '',
           mascot: this.item.mascot || this.item.row.mascot || '',
           avatarColor: this.item.avatarColor || this.item.row.avatarColor || '',
           avatarText: this.item.avatarText || this.item.row.avatarText || '',

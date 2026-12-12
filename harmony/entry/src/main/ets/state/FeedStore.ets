@@ -35,6 +35,7 @@ import {
   LiveViewPhase,
   SystemKitsFacade
 } from '../platform/contracts';
+import { appLog } from '../platform/diagnostic-log-service';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { CatalogStore } from './CatalogStore';
 import {
@@ -1165,6 +1166,24 @@ export class FeedStore {
         }
       }
       applyCachedBotPictures(client, rows);
+      let mascotCount = 0;
+      let uploadCount = 0;
+      let resolvedUriCount = 0;
+      for (const row of rows) {
+        if (row.mascot) {
+          mascotCount++;
+        }
+        if (row.uploadBotId) {
+          uploadCount++;
+        }
+        if (row.avatarUri) {
+          resolvedUriCount++;
+        }
+      }
+      appLog.info(
+        'OrcaAvatar',
+        `loadFeedBots host=${hostId} total=${rows.length} mascots=${mascotCount} uploads=${uploadCount} resolvedUris=${resolvedUriCount}`
+      );
       this.catalogStore.hostBotsByHost.set(hostId, rows);
       this.rebuildFeedBots();
       this.catalogStore.refreshWorkspacesTab();
@@ -1210,8 +1229,8 @@ export class FeedStore {
           this.bridge.notify(this.catalogStore.currentHost?.id === hostId ? 'all' : 'home');
         }
       });
-    } catch {
-      // Ignore background bot preview errors
+    } catch (err) {
+      appLog.warn('OrcaAvatar', `loadFeedBots failed host=${hostId} err=${(err as Error).message}`);
     }
   }
 

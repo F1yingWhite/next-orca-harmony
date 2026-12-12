@@ -5,6 +5,7 @@ import {
 } from '../mobile/orca-mobile';
 import { appLog } from '../platform/diagnostic-log-service';
 import { readResult } from '../protocol/reply-readers';
+import { botAvatarRegistry } from '../state/BotAvatarRegistry';
 import { DirectTransport } from '../transport/direct-transport';
 import {
   BotAutomationEntry,
@@ -163,7 +164,7 @@ function storePictureInCache(cache: Map<string, BotPicture>, botId: string, vers
   }
 }
 
-function enqueuePictureRead(client: DirectTransport, botId: string): Promise<string | null> {
+function enqueuePictureRead(client: DirectTransport, botId: string, version: string): Promise<string | null> {
   const previous = pictureReadChains.get(client) ?? Promise.resolve();
   let resolveResult: (uri: string | null) => void = () => {};
   const resultPromise = new Promise<string | null>((resolve) => {
@@ -178,11 +179,8 @@ function enqueuePictureRead(client: DirectTransport, botId: string): Promise<str
         if (typeof png === 'string') {
           const cleaned = png.trim();
           if (cleaned.length > 0) {
-            resolveResult(
-              cleaned.startsWith('data:image/')
-                ? cleaned
-                : 'data:image/png;base64,' + cleaned.replace(/\s+/g, '')
-            );
+            const uri = botAvatarRegistry.saveBase64Png(botId, version, cleaned);
+            resolveResult(uri || null);
             return;
           }
         }
@@ -252,15 +250,26 @@ export function cloneHomeRowWithAvatarUri(row: HomeRow, avatarUri: string): Home
 
 export function applyCachedBotPictures(client: DirectTransport, rows: HomeRow[]): boolean {
   const cache = pictures.get(client);
-  if (!cache || cache.size === 0) {
-    return false;
-  }
   let applied = false;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const id = row.uploadBotId;
     const version = row.avatarVersion;
     if (!id || !version) {
+      continue;
+    }
+    const diskUri = botAvatarRegistry.getCachedUri(id, version);
+    if (diskUri) {
+      if (cache) {
+        storePictureInCache(cache, id, version, diskUri);
+      }
+      if (row.avatarUri !== diskUri) {
+        row.avatarUri = diskUri;
+        applied = true;
+      }
+      continue;
+    }
+    if (!cache || cache.size === 0) {
       continue;
     }
     const cached = cache.get(id);
@@ -289,6 +298,14 @@ export async function loadBotPictures(
     if (!id || !version) {
       continue;
     }
+    const diskUri = botAvatarRegistry.getCachedUri(id, version);
+    if (diskUri) {
+      storePictureInCache(cache, id, version, diskUri);
+      if (row.avatarUri !== diskUri) {
+        onLoaded(id, version, diskUri);
+      }
+      continue;
+    }
     const cached = cache.get(id);
     if (cached && cached.version === version) {
       if (row.avatarUri !== cached.uri) {
@@ -308,7 +325,7 @@ export async function loadBotPictures(
       const key = `${target.botId}:${target.version}`;
       let req = inFlight.get(key);
       if (!req) {
-        req = enqueuePictureRead(client, target.botId).finally(() => {
+        req = enqueuePictureRead(client, target.botId, target.version).finally(() => {
           if (inFlight.get(key) === req) {
             inFlight.delete(key);
           }
