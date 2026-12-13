@@ -3,6 +3,35 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.10] - 2026-12-13
+
+### 中文更新说明
+
+#### 新增功能
+
+- Bot 待处理事项评论与 Needs-you 回复支持语音输入；优化问题预览、活动折叠、吸顶标题与步进切换。
+- 结构化会话支持 `/plan <prompt>` 确认切换并发送，`/` 菜单按当前智能体动态加载指令与技能。
+- 新增终端预测性本地回显与布局面板开关，对齐光标样式并减少高延迟下的输入卡顿。
+- 支持发现已配对中继主机及发送方权限卡片；设置新增聊天界面 / TUI 显式默认视图。
+
+#### 优化与修复
+
+- 修复窄屏输入框模型胶囊过长挤出发送按钮，默认折叠已完成的 Bot/Agent 轮次（点击展开），修复多条实况窗截断。
+- 优化 Relay 探测切回 LAN/Tailscale、断网重连图片上传重试、通知重复点击与 side chat 路由，以及用量 5h 优先排序。
+
+### English Release Notes
+
+#### New Features
+
+- Bot item voice dictation, question previews, activity folding, sticky headers & step arrows.
+- Confirmed `/plan <prompt>` switching, dynamic `/` commands & Chat UI / TUI default view setting.
+- Terminal predictive local echo, relayed paired-server agents & sender permission cards.
+
+#### Improvements & Fixes
+
+- Fixed long model pill hiding Send button (#1), collapsed settled bot turns (#2) & Live View clipping.
+- Improved Relay-to-LAN fallback, upload retries, tap routing & 5h Usage order.
+
 ## [0.1.9] - 2026-12-13
 
 ### 中文更新说明
