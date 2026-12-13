@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { PickedAttachment } from '../../platform/contracts';
@@ -576,6 +577,7 @@ export struct RichComposer {
           .width(38)
           .height(38)
           .padding(0)
+          .flexShrink(0)
           .backgroundColor($r('app.color.orca_composer_control'))
           .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
           .enabled(this.composerEnabled && !this.sending)
@@ -613,6 +615,7 @@ export struct RichComposer {
             .width(34)
             .height(34)
             .padding(0)
+            .flexShrink(0)
             .backgroundColor($r('app.color.orca_composer_control'))
             .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
             .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
@@ -634,10 +637,15 @@ export struct RichComposer {
 
           if (this.hasOptionsPill()) {
             Button({ type: ButtonType.Capsule }) {
-              Row({ space: OrcaSpacing.XS }) {
+              Flex({
+                direction: FlexDirection.Row,
+                alignItems: ItemAlign.Center,
+                space: { main: LengthMetrics.vp(OrcaSpacing.XS) }
+              }) {
                 SymbolGlyph(OrcaIcons.MODEL)
                   .fontSize(OrcaIconSize.SM)
                   .fontColor([$r('app.color.orca_muted')])
+                  .flexShrink(0)
                 Text(this.optionsPillLabel())
                   .fontSize($r('app.float.orca_meta_size'))
                   .fontWeight(FontWeight.Medium)
@@ -645,15 +653,19 @@ export struct RichComposer {
                   .maxLines(1)
                   .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .constraintSize({ maxWidth: 150 })
+                  .constraintSize({ minWidth: 0, maxWidth: 150 })
+                  .flexShrink(1)
               }
-              .alignItems(VerticalAlign.Center)
+              .width('auto')
+              .clip(true)
             }
             .height(34)
             .padding({ left: 10, right: 10 })
+            .constraintSize({ minWidth: 0 })
+            .flexShrink(1)
             .backgroundColor($r('app.color.orca_composer_control'))
             .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-            .responseRegion({ x: -2, y: -5, width: '104%', height: OrcaTouch.ICON_BUTTON })
+            .responseRegion({ x: 0, y: -5, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
               normal: { .backgroundColor($r('app.color.orca_composer_control')) },
@@ -693,6 +705,7 @@ export struct RichComposer {
             .width(34)
             .height(34)
             .padding(0)
+            .flexShrink(0)
             .backgroundColor($r('app.color.orca_composer_control'))
             .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
             .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
@@ -731,6 +744,7 @@ export struct RichComposer {
             }
             .height(34)
             .padding({ left: 10, right: 10 })
+            .flexShrink(0)
             .backgroundColor($r('app.color.orca_skill_token_bg'))
             .border({ width: 0.5, color: $r('app.color.orca_blue') })
             .responseRegion({ x: -2, y: -5, width: '108%', height: OrcaTouch.ICON_BUTTON })
@@ -749,6 +763,7 @@ export struct RichComposer {
             Button(t('session.composer.rawSend'), { type: ButtonType.Capsule })
               .height(36)
               .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+              .flexShrink(0)
               .fontSize($r('app.float.orca_meta_size'))
               .fontWeight(FontWeight.Medium)
               .backgroundColor($r('app.color.orca_composer_control'))
@@ -788,6 +803,7 @@ export struct RichComposer {
             .width(38)
             .height(38)
             .padding(0)
+            .flexShrink(0)
             .backgroundColor(
               this.isDictating
                 ? $r('app.color.orca_destructive')
@@ -845,6 +861,7 @@ export struct RichComposer {
           .width(38)
           .height(38)
           .padding(0)
+          .flexShrink(0)
           .backgroundColor($r('app.color.orca_button_primary_bg'))
           .enabled(this.canSend())
           .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
