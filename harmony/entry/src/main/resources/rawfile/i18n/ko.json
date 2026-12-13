@@ -336,6 +336,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "에이전트 중지",
+      "stoppingState": "중지하는 중…"
+    },
     "streamFrame": {
       "streamEnded": "대화 기록 스트리밍이 종료되었습니다.",
       "streamFailed": "대화 기록 스트리밍에 실패했습니다."
@@ -697,6 +701,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "터미널을 이 화면 크기에 맞추지 못했습니다."
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "중지 요청 전송 안 됨",
+      "stopUnconfirmed": "중지 여부가 확인되지 않았습니다. 다시 시도하기 전에 채팅을 확인하세요."
     },
     "writeNotice": {
       "agentRefused": "에이전트가 이를 거부했습니다.",

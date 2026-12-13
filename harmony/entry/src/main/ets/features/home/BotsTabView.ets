@@ -196,6 +196,19 @@ struct BotHostCardList {
 
       if (row.hostId && row.botId) {
         MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(
+            row.paused ? $r('sys.symbol.play_circle') : $r('sys.symbol.pause')
+          )
+            .fontSize(OrcaIconSize.LG)
+            .fontColor([$r('app.color.orca_foreground')]),
+          content: row.paused ? t('home.harmony.resumeBot') : t('home.harmony.pauseBot')
+        })
+          .enabled(!this.store.botDetailStore.botActionBusy)
+          .onClick(() => {
+            void this.store.updateBotSettings(row.hostId!, row.botId!, { paused: !row.paused });
+          })
+
+        MenuItem({
           symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.ITEMS)
             .fontSize(OrcaIconSize.LG)
             .fontColor([$r('app.color.orca_foreground')]),

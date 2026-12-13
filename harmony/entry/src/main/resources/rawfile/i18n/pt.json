@@ -339,6 +339,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "Parar o agente",
+      "stoppingState": "Parando…"
+    },
     "streamFrame": {
       "streamEnded": "Transmissão da transcrição encerrada",
       "streamFailed": "Falha na transmissão da transcrição"
@@ -709,6 +713,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "Não foi possível ajustar o terminal a esta tela"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "Comando de parada não enviado",
+      "stopUnconfirmed": "Parada não confirmada — confira o chat antes de tentar novamente"
     },
     "writeNotice": {
       "agentRefused": "O agente recusou esta ação.",

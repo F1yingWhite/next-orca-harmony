@@ -5,6 +5,8 @@ import {
   approvalCards,
   attachmentUploadChunks,
   base64DecodedByteLength,
+  cancelOutcome,
+  cancelRequest,
   createToolInputDisplay,
   isChatTaskListControlFrame,
   MessageAttachmentRef,
@@ -200,6 +202,7 @@ export interface ChatPage {
   approvals: ApprovalCard[];
   questions?: QuestionCard[];
   fence: number;
+  runningTurnId?: string;
 }
 
 const DEFAULT_QUESTIONS_CACHE_CAPACITY = 32;
@@ -1158,6 +1161,7 @@ export function projectChatPageFromEntries(
   const turnIdByUserItemId: Map<string, string> = new Map();
   const turnItemIdByRowId: Map<string, string> = new Map();
   const orderedRows: OrderedChatRow[] = [];
+  let runningTurnId: string = '';
   if (structured) {
     for (let idx = 0; idx < (entries as Object[]).length; idx++) {
       const rawEntry = (entries as Record<string, Object>[])[idx];
@@ -1166,6 +1170,9 @@ export function projectChatPageFromEntries(
       if (typeof itemId === 'string' && body) {
         rawBodyById.set(itemId, body);
         rawEntryById.set(itemId, rawEntry);
+        if (body['kind'] === 'context-clear') {
+          runningTurnId = '';
+        }
         const turnScope = rawEntry['turnScope'] as Record<string, Object> | undefined;
         if (turnScope && typeof turnScope === 'object' && turnScope['kind'] === 'turn') {
           const scopedId = turnScope['turnItemId'];
@@ -1178,6 +1185,8 @@ export function projectChatPageFromEntries(
           : (body['kind'] === 'status' ? (body['turnLifecycle'] as Record<string, Object> | undefined) : undefined);
         if (turnBody && typeof turnBody === 'object') {
           const turnState = typeof turnBody['state'] === 'string' ? (turnBody['state'] as string) : '';
+          const turnId = typeof turnBody['turnId'] === 'string' ? (turnBody['turnId'] as string) : '';
+          runningTurnId = turnState === 'running' ? turnId : '';
           let turnDuration = 0;
           if (
             typeof turnBody['durationMs'] === 'number' &&
@@ -1510,7 +1519,7 @@ export function projectChatPageFromEntries(
   if (session.providerId) {
     questionsCache.set(session.providerId, questions);
   }
-  return { rows, fence, approvals, questions };
+  return { rows, fence, approvals, questions, runningTurnId: runningTurnId || undefined };
 }
 
 export interface UploadedSessionAttachment {
@@ -1612,6 +1621,23 @@ export async function sendChat(
   try {
     const params = messageRequest(sessionId, fence, effectiveText, util.generateRandomUUID(), imageRefs);
     return messageOutcome(await client.request('agentSession.send', params));
+  } catch {
+    return 'unknown';
+  }
+}
+
+export async function cancelChatTurn(
+  client: DirectTransport,
+  sessionId: string,
+  fence: number,
+  turnId?: string
+): Promise<SendOutcome> {
+  if (fence < 0 || !sessionId) {
+    return 'rejected';
+  }
+  try {
+    const params = cancelRequest(sessionId, fence, util.generateRandomUUID(), turnId || undefined);
+    return cancelOutcome(await client.request('agentSession.cancel', params));
   } catch {
     return 'unknown';
   }

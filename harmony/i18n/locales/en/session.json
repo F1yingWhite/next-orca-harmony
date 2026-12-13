@@ -168,6 +168,7 @@
       "turnSummarySteps_one": "{{count}} intermediate step",
       "turnSummarySteps_other": "{{count}} intermediate steps",
       "alwaysShowFullMessages": "Always show full messages",
+      "stopTurn": "Stop turn",
       "approvalBadge": "Approval",
       "questionBadge": "Question",
       "questionFallbackPrompt": "Select or type an answer",

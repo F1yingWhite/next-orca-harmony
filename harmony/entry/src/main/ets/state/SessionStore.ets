@@ -2,6 +2,7 @@ import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { loadSessions, SessionTab, Workspace } from '../application/agent-catalog-service';
 import {
+  cancelChatTurn,
   ChatRow,
   projectChatPageFromEntries,
   readChat,
@@ -24,6 +25,7 @@ import { t } from '../i18n/harmony-i18n';
 import {
   activeSessionTabOf,
   AGENT_SESSION_ATTACHMENT_MAX_BYTES,
+  AGENT_SESSION_CONVERSATION_STOP_RUNTIME_CAPABILITY,
   ApprovalCard,
   ApprovalChoice,
   approvalRequest,
@@ -113,6 +115,8 @@ export class SessionStore {
   @Trace workerCards: ApprovalCard[] = [];
   @Trace draft: string = '';
   @Trace sending: boolean = false;
+  @Trace runningTurnId: string = '';
+  @Trace stoppingTurn: boolean = false;
   @Trace terminalEpoch: number = 0;
 
   private chatRevision: number = 0;
@@ -1390,6 +1394,7 @@ export class SessionStore {
       this.approvals = page.approvals;
       this.questions = page.questions ?? [];
       this.chatFence = page.fence;
+      this.runningTurnId = page.runningTurnId ?? '';
       this.chatHasOlder = false;
       this.sessionOpening = false;
       this.bridge.notifyChatStream();
@@ -1442,6 +1447,7 @@ export class SessionStore {
           this.approvals = page.approvals;
           this.questions = page.questions ?? [];
           this.chatFence = page.fence;
+          this.runningTurnId = snap.runningTurnId ?? '';
           this.chatHasOlder = snap.hasOlder;
           this.syncOpenSessionLiveViewState();
           this.bridge.notifyChatStream();
@@ -1489,6 +1495,7 @@ export class SessionStore {
           const page = projectChatPageFromEntries(false, snap.messages as Object[], -1, session, [], []);
           this.chat = this.mergePendingUserRows(session.providerId, page.rows);
           this.chatFence = -1;
+          this.runningTurnId = '';
           this.chatHasOlder = snap.hasMore;
           this.bridge.notifyChatStream();
         },
@@ -1535,6 +1542,8 @@ export class SessionStore {
     this.chatHasOlder = false;
     this.chatLoadingEarlier = false;
     this.chatFence = -1;
+    this.runningTurnId = '';
+    this.stoppingTurn = false;
     this.chatMode = false;
     this.stopWorkerCards();
     this.chat = [];
@@ -1581,6 +1590,7 @@ export class SessionStore {
       this.approvals = page.approvals;
       this.questions = page.questions ?? [];
       this.chatFence = page.fence;
+      this.runningTurnId = page.runningTurnId ?? '';
       this.syncOpenSessionLiveViewState();
       this.bridge.notifyChatStream();
       this.chatTimer = setTimeout(() => void this.refreshChat(revision), 4000);
@@ -1606,6 +1616,7 @@ export class SessionStore {
             this.bridge.setBanner(errMsg, true);
           }
           this.chatFence = -1;
+          this.runningTurnId = '';
           this.approvals = [];
           this.questions = [];
           this.bridge.notify();
@@ -1863,6 +1874,105 @@ export class SessionStore {
     } finally {
       this.sending = false;
       this.bridge.notifyImmediate('chat');
+    }
+  }
+
+  hostSupportsConversationStop(hostId?: string): boolean {
+    const resolvedHostId = hostId ?? this.catalogStore.currentHost?.id ?? '';
+    if (!resolvedHostId || !this.service) {
+      return false;
+    }
+    return Boolean(
+      this.service.capabilities
+        .get(resolvedHostId)
+        ?.includes(AGENT_SESSION_CONVERSATION_STOP_RUNTIME_CAPABILITY)
+    );
+  }
+
+  async cancelActiveTurn(): Promise<boolean> {
+    if (this.stoppingTurn) {
+      return false;
+    }
+    const host = this.catalogStore.currentHost;
+    const session = this.currentSession;
+    if (!host || !session) {
+      return false;
+    }
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
+      this.runningTurnId = '';
+      this.kits?.haptics.impact('light');
+      this.bridge.notifyChatStream();
+      return true;
+    }
+    if (!this.service) {
+      return false;
+    }
+    const revision = this.chatRevision;
+    if (session.terminal) {
+      const client = this.service.client(host.id);
+      if (!client.isAuthenticated()) {
+        this.showSendOutcome('disconnected');
+        return false;
+      }
+      this.stoppingTurn = true;
+      this.bridge.notifyImmediate('chat');
+      try {
+        await this.sendTerminalBytes('\x1b');
+        this.kits?.haptics.impact('light');
+        return true;
+      } finally {
+        if (revision === this.chatRevision) {
+          this.stoppingTurn = false;
+          this.bridge.notifyImmediate('chat');
+        }
+      }
+    }
+    if (!session.providerId || this.chatFence < 0) {
+      this.bridge.setBanner(t('session.useNativeChatStop.stopNotSent'), true);
+      return false;
+    }
+    const supportsConversationStop = this.hostSupportsConversationStop(host.id);
+    const turnId = this.runningTurnId;
+    if (!supportsConversationStop && !turnId) {
+      this.bridge.setBanner(t('session.useNativeChatStop.stopNotSent'), true);
+      return false;
+    }
+    const client = this.service.client(host.id);
+    if (!client.isAuthenticated()) {
+      this.showSendOutcome('disconnected');
+      return false;
+    }
+    const targetFence = this.chatFence;
+    this.stoppingTurn = true;
+    this.bridge.notifyImmediate('chat');
+    try {
+      const outcome = await cancelChatTurn(
+        client,
+        session.providerId,
+        targetFence,
+        supportsConversationStop ? undefined : turnId
+      );
+      if (revision !== this.chatRevision) {
+        return outcome === 'accepted';
+      }
+      if (outcome === 'accepted') {
+        this.kits?.haptics.impact('light');
+        if (this.chatPollingFallback) {
+          void this.refreshChat(revision);
+        }
+        return true;
+      }
+      if (outcome === 'unknown') {
+        this.bridge.setBanner(t('session.useNativeChatStop.stopUnconfirmed'), true);
+      } else {
+        this.bridge.setBanner(t('session.useNativeChatStop.stopNotSent'), true);
+      }
+      return false;
+    } finally {
+      if (revision === this.chatRevision) {
+        this.stoppingTurn = false;
+        this.bridge.notifyImmediate('chat');
+      }
     }
   }
 

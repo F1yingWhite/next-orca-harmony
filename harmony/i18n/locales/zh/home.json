@@ -71,6 +71,8 @@
       "openChat": "打开对话",
       "viewChat": "查看对话",
       "viewBotDetails": "查看 Bot 详情与待办",
+      "pauseBot": "暂停 Bot",
+      "resumeBot": "恢复 Bot",
       "goToWorkspace": "前往工作区",
       "markRead": "标为已读",
       "markAsRead": "标为已读",

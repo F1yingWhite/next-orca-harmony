@@ -676,6 +676,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "Stop the agent",
+      "stoppingState": "Stopping…"
+    },
     "streamFrame": {
       "streamEnded": "Transcript stream ended",
       "streamFailed": "Transcript stream failed"
@@ -994,10 +998,12 @@
       "openChat": "Open Chat",
       "openSession": "Open Session",
       "pairedOnline": "{{paired}} paired · {{online}} online",
+      "pauseBot": "Pause bot",
       "pullToRefreshBot": "Pull to refresh or tap + to create a bot",
       "pullToRefreshSession": "Pull to refresh or tap + to start a session",
       "read": "Read",
       "reset": "Reset",
+      "resumeBot": "Resume bot",
       "retry": "Retry",
       "scanFailed": "Scan incomplete; try scanning again or paste code",
       "search": "Search",
@@ -1777,6 +1783,7 @@
       "skipped": "Skipped",
       "smartKeyStateChanged": "Terminal state changed; pick again",
       "smartKeyUnconfirmed": "Smart key not confirmed",
+      "stopTurn": "Stop turn",
       "subagentBadge": "Subagent",
       "subagentWorking": "Subagent working...",
       "submitAnswer": "Submit Answer",
@@ -1862,6 +1869,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "Couldn't fit the terminal to this screen"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "Stop not sent",
+      "stopUnconfirmed": "Stop unconfirmed — check chat before retrying"
     },
     "writeNotice": {
       "agentRefused": "The agent turned this down.",

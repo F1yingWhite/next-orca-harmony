@@ -337,6 +337,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "Agenten stoppen",
+      "stoppingState": "Wird gestoppt…"
+    },
     "streamFrame": {
       "streamEnded": "Übertragung des Chatverlaufs beendet",
       "streamFailed": "Übertragung des Chatverlaufs fehlgeschlagen"
@@ -702,6 +706,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "Terminal konnte nicht an diesen Bildschirm angepasst werden"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "Stoppbefehl nicht gesendet",
+      "stopUnconfirmed": "Stoppbefehl nicht bestätigt – vor erneutem Versuch Chat prüfen"
     },
     "writeNotice": {
       "agentRefused": "Der Agent hat dies abgelehnt.",

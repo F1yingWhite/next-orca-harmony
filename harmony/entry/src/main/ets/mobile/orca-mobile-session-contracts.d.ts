@@ -51,6 +51,7 @@ export type MobileStructuredChatSnapshot = {
   items: Record<string, object>[]
   fence: number
   hasOlder: boolean
+  runningTurnId: string | null
   approvals: ApprovalCard[]
   questions: QuestionCard[]
   status: string

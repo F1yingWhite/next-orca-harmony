@@ -64,6 +64,8 @@
       "openChat": "Open Chat",
       "viewChat": "View Chat",
       "viewBotDetails": "View Bot Details & Items",
+      "pauseBot": "Pause bot",
+      "resumeBot": "Resume bot",
       "goToWorkspace": "Go to workspace",
       "markRead": "Mark Read",
       "markAsRead": "Mark as read",

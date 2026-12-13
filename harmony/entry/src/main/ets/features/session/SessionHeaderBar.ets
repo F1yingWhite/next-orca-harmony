@@ -38,6 +38,8 @@ export struct SessionHeaderBar {
   @Param hasOtherClosableTabs: boolean = false;
   @Param menuEnabled: boolean = true;
   @Param alwaysShowFullMessages: boolean = false;
+  @Param canStop: boolean = false;
+  @Param stoppingTurn: boolean = false;
 
   @Local private backBounceTrigger: number = 0;
 
@@ -63,6 +65,7 @@ export struct SessionHeaderBar {
   @Event onCloseCurrentTab: () => void = () => {};
   @Event onCloseOtherTabs: () => void = () => {};
   @Event onToggleAlwaysShowFullMessages: () => void = () => {};
+  @Event onStopTurn: () => void = () => {};
 
   @Builder
   private sessionMenu() {
@@ -159,6 +162,20 @@ export struct SessionHeaderBar {
 
       if (this.chatMode) {
         MenuItemGroup() {
+          if (this.canStop) {
+            MenuItem({
+              symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.VOICE_STOP)
+                .fontColor([$r('app.color.orca_destructive')]),
+              content: this.stoppingTurn ? t('chat.stopButton.stoppingState') : t('session.screen.stopTurn')
+            })
+              .contentFontColor($r('app.color.orca_destructive'))
+              .enabled(!this.stoppingTurn)
+              .onClick(() => {
+                if (!this.stoppingTurn) {
+                  this.onStopTurn();
+                }
+              })
+          }
           MenuItem({
             symbolStartIcon: new SymbolGlyphModifier(
               this.alwaysShowFullMessages ? $r('sys.symbol.checkmark_circle_fill') : OrcaIcons.PLAN
@@ -196,6 +213,20 @@ export struct SessionHeaderBar {
   @Builder
   private botSecondaryMenu() {
     Menu() {
+      if (this.canStop) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.VOICE_STOP)
+            .fontColor([$r('app.color.orca_destructive')]),
+          content: this.stoppingTurn ? t('chat.stopButton.stoppingState') : t('session.screen.stopTurn')
+        })
+          .contentFontColor($r('app.color.orca_destructive'))
+          .enabled(!this.stoppingTurn)
+          .onClick(() => {
+            if (!this.stoppingTurn) {
+              this.onStopTurn();
+            }
+          })
+      }
       MenuItem({
         symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
         content: t('session.screen.chatsHistory')
