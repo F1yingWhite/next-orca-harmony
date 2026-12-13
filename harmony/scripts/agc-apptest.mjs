@@ -181,7 +181,7 @@ async function resolveTestVersionLanguages(
   return languages
 }
 
-async function agcWriteWithRetry(stepLabel, fn, maxAttempts = 12) {
+async function agcWriteWithRetry(stepLabel, fn, maxAttempts = 24) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await fn()

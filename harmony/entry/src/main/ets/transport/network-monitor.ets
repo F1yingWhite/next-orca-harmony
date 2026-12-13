@@ -152,6 +152,13 @@ export class HarmonyNetworkMonitor {
     }
   }
 
+  notifyExternalHandover(): void {
+    if (!this.started) {
+      return;
+    }
+    this.scheduleRefresh();
+  }
+
   private scheduleRefresh(): void {
     if (this.debounceTimer >= 0) {
       clearTimeout(this.debounceTimer);

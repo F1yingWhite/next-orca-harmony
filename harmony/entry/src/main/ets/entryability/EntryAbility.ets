@@ -1,5 +1,6 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { computeBreakpoint } from '../navigation/Routes';
 import { registerFallbackUIContext } from '../ui/Feedback';
@@ -18,6 +19,7 @@ import {
 import { embeddedTailscaleBridge } from '../tailscale/embedded-tailscale-bridge';
 import { embeddedTailscaleService } from '../tailscale/embedded-tailscale-service';
 import { appLifecycleBus, networkMonitor } from '../transport/network-monitor';
+import { networkBoostObserver } from '../transport/network-boost-observer';
 import { registerTailscaleBridge } from '../transport/tailscale-bridge';
 
 const CONTINUE_VERSION = 1;
@@ -86,6 +88,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     diagnosticLogService.info('OrcaLifecycle', `onCreate launchReason=${launchParam.launchReason}`);
+    this.configureArkWebEngine();
     if (this.context.cacheDir) {
       botAvatarRegistry.init(this.context.cacheDir);
     }
@@ -228,7 +231,22 @@ export default class EntryAbility extends UIAbility {
       this.deferredServicesStarted = true;
       embeddedTailscaleService.init(this.context);
       networkMonitor.start();
+      networkBoostObserver.start(() => {
+        networkMonitor.notifyExternalHandover();
+      });
     }, 0);
+  }
+
+  private configureArkWebEngine(): void {
+    if (!deviceInfo.apiAvailable(23) || !canIUse('SystemCapability.Web.Webview.Core')) {
+      return;
+    }
+    try {
+      webview.WebviewController.setActiveWebEngineVersion(webview.ArkWebEngineVersion.ARKWEB_EVERGREEN);
+      diagnosticLogService.info('OrcaWeb', 'ArkWeb active engine set to ARKWEB_EVERGREEN');
+    } catch {
+      // Ignore if Evergreen engine is unavailable on this device
+    }
   }
 
   private is2in1Device(): boolean {
@@ -379,12 +397,14 @@ export default class EntryAbility extends UIAbility {
     diagnosticLogService.info('OrcaLifecycle', 'onForeground');
     setWindowStorageBoolean(WINDOW_STORAGE_KEYS.APP_FOREGROUND, true);
     networkMonitor.start();
+    networkBoostObserver.setLowPowerMode(false);
     appLifecycleBus.notifyForeground();
   }
 
   onBackground(): void {
     diagnosticLogService.info('OrcaLifecycle', 'onBackground');
     setWindowStorageBoolean(WINDOW_STORAGE_KEYS.APP_FOREGROUND, false);
+    networkBoostObserver.setLowPowerMode(true);
     appLifecycleBus.notifyBackground();
     void systemKits.dictation.stopListening().catch(() => {});
   }
@@ -418,6 +438,7 @@ export default class EntryAbility extends UIAbility {
       this.mainWin = null;
     }
     networkMonitor.stop();
+    networkBoostObserver.stop();
     void systemKits.liveView.stopAll();
     diagnosticLogService.dispose();
   }

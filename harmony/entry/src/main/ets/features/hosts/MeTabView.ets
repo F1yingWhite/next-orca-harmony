@@ -13,6 +13,7 @@ import {
   ROUTE_SETTINGS_WORKSPACES
 } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
+import { DefaultAgentViewPreference } from '../../persistence/settings-store';
 import { APP_VERSION, DEMO_MODE_AVAILABLE } from '../../protocol/build-info';
 import { AppStore } from '../../state/AppStore';
 import { isDemoModeEffective } from '../../state/demo-mode-mask';
@@ -46,6 +47,7 @@ import {
 } from '../../ui/OrcaTheme';
 import { StatusDot } from '../../ui/StatusViews';
 import { SettingsRowItem } from '../../ui/SwipeRows';
+import { DefaultAgentViewCard } from '../settings/DefaultAgentViewCard';
 import { countConnectedHosts } from './host-device-actions';
 
 @ComponentV2
@@ -398,6 +400,17 @@ export struct MeTabView {
                 }
               }
               .width('100%')
+
+              // Default agent view (explicit Chat UI vs TUI choice)
+              OrcaGroupedCard() {
+                DefaultAgentViewCard({
+                  selected: this.store.settingsState.defaultAgentView,
+                  language: this.store.language,
+                  onSelect: (next: DefaultAgentViewPreference) => {
+                    this.store.settingsState.setDefaultAgentView(next);
+                  }
+                })
+              }
 
               // General settings grouped card
               Column() {

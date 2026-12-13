@@ -1,4 +1,6 @@
 import { common } from '@kit.AbilityKit';
+import { LengthMetrics } from '@kit.ArkUI';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
@@ -18,6 +20,13 @@ import {
 import { PageHeaderBar } from '../../ui/StatusViews';
 import { SettingsRowItem } from '../../ui/SwipeRows';
 
+interface SystemNotificationChannelState {
+  notificationEnabled?: boolean;
+  bannerEnabled?: boolean;
+  lockScreenEnabled?: boolean;
+  badgeNumberEnabled?: boolean;
+}
+
 @ComponentV2
 export struct NotificationSettings {
   @Param store: AppStore = new AppStore();
@@ -26,6 +35,7 @@ export struct NotificationSettings {
   @Event onBack: () => void = () => {};
 
   @Local private pushNote: string = '';
+  @Local private systemSettingResult: SystemNotificationChannelState | null = null;
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
 
@@ -58,12 +68,60 @@ export struct NotificationSettings {
     );
   }
 
+  private isZh(): boolean {
+    return this.store.language.toLowerCase().startsWith('zh');
+  }
+
   private openSystemNotificationSettings(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (deviceInfo.apiAvailable('26.0.0') && canIUse('SystemCapability.Notification.NotificationSettings')) {
+      void this.openSystemNotificationSettingsApi26(ctx);
+      return;
+    }
     notificationManager.openNotificationSettings(ctx)
       .catch((error: Error) => {
         showHarmonySnackBar(this.getUIContext(), error.message, true);
       });
+  }
+
+  private async openSystemNotificationSettingsApi26(ctx: common.UIAbilityContext): Promise<void> {
+    if (!deviceInfo.apiAvailable('26.0.0')) {
+      return;
+    }
+    try {
+      const res = await notificationManager.openNotificationSettingsWithResult(ctx);
+      this.systemSettingResult = {
+        notificationEnabled: res.notificationEnabled,
+        bannerEnabled: res.bannerEnabled,
+        lockScreenEnabled: res.lockScreenEnabled,
+        badgeNumberEnabled: res.badgeNumberEnabled
+      };
+      if (res.notificationEnabled === false) {
+        showToastMessage(
+          t('settings.harmony.notifications.permissionDenied'),
+          2400,
+          this.getUIContext()
+        );
+      } else if (res.bannerEnabled === false || res.lockScreenEnabled === false) {
+        showToastMessage(
+          this.isZh()
+            ? '部分系统通知展示通道已关闭，可能收不到横幅或锁屏提醒。'
+            : 'Some system alert channels are disabled; banner or lock-screen alerts may be hidden.',
+          2400,
+          this.getUIContext()
+        );
+      }
+    } catch (error) {
+      showHarmonySnackBar(this.getUIContext(), (error as Error).message, true);
+    }
+  }
+
+  private channelStateLabel(nameZh: string, nameEn: string, enabled?: boolean): string {
+    const label = this.isZh() ? nameZh : nameEn;
+    const state = enabled === false
+      ? (this.isZh() ? '已关闭' : 'Off')
+      : (this.isZh() ? '已开启' : 'On');
+    return `${label}: ${state}`;
   }
 
   build() {
@@ -104,6 +162,59 @@ export struct NotificationSettings {
                   grouped: true,
                   onTap: () => this.openSystemNotificationSettings()
                 })
+
+                if (this.systemSettingResult !== null) {
+                  Divider()
+                    .color($r('app.color.orca_separator'))
+                    .strokeWidth(0.5)
+                    .margin({ left: 60, right: OrcaSpacing.LG })
+                  Column({ space: OrcaSpacing.SM }) {
+                    Flex({
+                      wrap: FlexWrap.Wrap,
+                      space: { main: LengthMetrics.vp(OrcaSpacing.XS), cross: LengthMetrics.vp(OrcaSpacing.XS) }
+                    }) {
+                      OrcaStatusPill({
+                        label: this.channelStateLabel('总开关', 'Master', this.systemSettingResult.notificationEnabled),
+                        tone: this.systemSettingResult.notificationEnabled === false ? 'question' : 'done'
+                      })
+                      OrcaStatusPill({
+                        label: this.channelStateLabel('横幅', 'Banner', this.systemSettingResult.bannerEnabled),
+                        tone: this.systemSettingResult.bannerEnabled === false ? 'question' : 'done'
+                      })
+                      OrcaStatusPill({
+                        label: this.channelStateLabel('锁屏', 'Lock screen', this.systemSettingResult.lockScreenEnabled),
+                        tone: this.systemSettingResult.lockScreenEnabled === false ? 'question' : 'done'
+                      })
+                      OrcaStatusPill({
+                        label: this.channelStateLabel('角标', 'Badge', this.systemSettingResult.badgeNumberEnabled),
+                        tone: this.systemSettingResult.badgeNumberEnabled === false ? 'muted' : 'done'
+                      })
+                    }
+                    .width('100%')
+
+                    if (
+                      this.systemSettingResult.notificationEnabled === false ||
+                      this.systemSettingResult.bannerEnabled === false ||
+                      this.systemSettingResult.lockScreenEnabled === false
+                    ) {
+                      Text(
+                        this.isZh()
+                          ? '建议开启“横幅”与“锁屏”通知，以确保后台审批与任务完成提醒及时触达。'
+                          : 'Enable Banner and Lock screen notifications so approval and completion alerts surface reliably.'
+                      )
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .fontColor($r('app.color.orca_question'))
+                        .width('100%')
+                    }
+                  }
+                  .width('100%')
+                  .padding({
+                    left: OrcaSpacing.LG,
+                    right: OrcaSpacing.LG,
+                    top: OrcaSpacing.SM,
+                    bottom: OrcaSpacing.MD
+                  })
+                }
               }
             }
             .width('100%')

@@ -1,3 +1,5 @@
+import { uniformTypeDescriptor } from '@kit.ArkData';
+import { harmonyShare, systemShare } from '@kit.ShareKit';
 import { getHarmonyLocale, t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import {
@@ -47,6 +49,44 @@ export struct AboutSettings {
   @Local private legalDocKind: LegalDocumentKind = 'privacy';
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
+  private knockShareRegistered: boolean = false;
+  private readonly knockShareHandler = (target: harmonyShare.SharableTarget): void => {
+    try {
+      const shareData = new systemShare.SharedData({
+        utd: uniformTypeDescriptor.UniformDataType.HYPERLINK,
+        content: 'https://github.com/warecast/next-orca-harmony',
+        title: 'PodPilot (HarmonyOS)',
+        description: 'HarmonyOS companion for Orca — remote AI agents & terminals'
+      });
+      void target.share(shareData).catch(() => {});
+    } catch {
+      // Ignore knock-share failure on unsupported devices
+    }
+  };
+
+  aboutToAppear(): void {
+    if (!canIUse('SystemCapability.Collaboration.HarmonyShare')) {
+      return;
+    }
+    try {
+      harmonyShare.on('knockShare', this.knockShareHandler);
+      this.knockShareRegistered = true;
+    } catch {
+      this.knockShareRegistered = false;
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (!this.knockShareRegistered) {
+      return;
+    }
+    this.knockShareRegistered = false;
+    try {
+      harmonyShare.off('knockShare', this.knockShareHandler);
+    } catch {
+      // Ignore cleanup failure
+    }
+  }
 
   private effectiveBreakpoint(): BreakpointType {
     return this.windowMetrics.windowBreakpoint || this.breakpoint;
