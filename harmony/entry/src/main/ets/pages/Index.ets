@@ -14,12 +14,13 @@ import { buildI18nParams } from '../state/SettingsState';
 import { PairedHost } from '../persistence/host-store';
 import { systemKits } from '../platform/system-kits-facade';
 import { dismissHarmonySnackBar, showHarmonySnackBar, showToastMessage } from '../ui/Feedback';
-import { OrcaGroupedCard, OrcaPrimaryButton, OrcaSecondaryButton } from '../ui/OrcaPrimitives';
+import { OrcaGroupedCard, OrcaIconButton, OrcaPrimaryButton, OrcaSecondaryButton } from '../ui/OrcaPrimitives';
 import { orcaSheetOptions } from '../ui/OrcaSheet';
 import {
   OrcaIconSize,
   OrcaRadius,
   OrcaSpacing,
+  OrcaTouch,
   orcaScrollBarState,
   orcaScrollBarWidth
 } from '../ui/OrcaTheme';
@@ -72,6 +73,7 @@ struct Index {
   @Local private legalDocKind: LegalDocumentKind = 'privacy';
   @Local private showOnboarding: boolean = false;
   @Local private navDepth: number = 0;
+  @Local private sidebarBounce: number = 0;
 
   private storeInitialized: boolean = false;
   private syncingSplitDetailRoot: boolean = false;
@@ -124,6 +126,12 @@ struct Index {
   @Computed
   private get deviceSidebarOpen(): boolean {
     return this.store.catalogStore.deviceSidebarOpen;
+  }
+
+  private shouldShowFloatingSidebarButton(): boolean {
+    return this.breakpoint !== 'xl' &&
+      this.store.isSidebarVisibleTab(this.activeTab) &&
+      (this.navDepth === 0 || this.deviceSidebarOpen || this.breakpoint !== 'sm');
   }
 
   @Computed
@@ -1059,6 +1067,27 @@ struct Index {
             .width(this.breakpoint === 'lg' ? 280 : 268)
             .height('100%')
             .transition(TransitionEffect.move(TransitionEdge.START).animation({ duration: 220, curve: Curve.EaseOut }))
+          }
+
+          if (this.shouldShowFloatingSidebarButton()) {
+            OrcaIconButton({
+              symbol: this.deviceSidebarOpen ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.close_sidebar'),
+              iconSize: OrcaIconSize.XL,
+              buttonSize: OrcaTouch.ICON_BUTTON,
+              active: this.deviceSidebarOpen,
+              glass: true,
+              bounceTrigger: this.sidebarBounce,
+              a11yLabel: this.deviceSidebarOpen ? t('home.sidebar.closeSidebar') : t('home.harmony.toggleSidebar'),
+              onTap: () => {
+                this.sidebarBounce++;
+                this.store.toggleDeviceSidebar();
+              }
+            })
+              .margin({
+                top: this.statusBarHeightVp + Math.floor((56 - OrcaTouch.ICON_BUTTON) / 2),
+                left: OrcaSpacing.MD + this.cutoutLeftVp
+              })
+              .zIndex(20)
           }
         }
         .width('100%')

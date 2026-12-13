@@ -8,7 +8,7 @@ import {
   TerminalPredictiveEchoSettings,
   terminalPredictiveEchoStore
 } from '../../application/terminal-predictive-echo-store';
-import { I18nParams, t } from '../../i18n/harmony-i18n';
+import { I18nParams, getHarmonyLocale, t } from '../../i18n/harmony-i18n';
 import { getQuickCommandDisplayPreview, windowFitsSideBySide } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { systemKits } from '../../platform/system-kits-facade';
@@ -112,6 +112,10 @@ export struct TerminalPanels {
       this.unsubPredictiveEcho();
       this.unsubPredictiveEcho = null;
     }
+  }
+
+  private isZh(): boolean {
+    return getHarmonyLocale().toLowerCase().startsWith('zh');
   }
 
   private selectPredictiveEchoMode(mode: PredictiveEchoMode): void {
@@ -288,8 +292,8 @@ export struct TerminalPanels {
             })
           }
 
-          Text('Predictive Local Echo')
-            .fontSize($r('app.float.orca_meta_size'))
+          Text(this.isZh() ? '预测性本地回显' : 'Predictive Local Echo')
+            .fontSize($r('app.float.orca_sectionheader_size'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_muted'))
             .width('100%')
@@ -298,21 +302,21 @@ export struct TerminalPanels {
 
           OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group') }) {
             OrcaSelectRow({
-              title: 'Off',
+              title: this.isZh() ? '关闭' : 'Off',
               selected: this.predictiveEchoMode === 'off',
               grouped: true,
               showDivider: true,
               onTap: () => this.selectPredictiveEchoMode('off')
             })
             OrcaSelectRow({
-              title: 'Auto (High Latency)',
+              title: this.isZh() ? '自动（高延迟时启用）' : 'Auto (High Latency)',
               selected: this.predictiveEchoMode === 'auto',
               grouped: true,
               showDivider: true,
               onTap: () => this.selectPredictiveEchoMode('auto')
             })
             OrcaSelectRow({
-              title: 'Always',
+              title: this.isZh() ? '始终开启' : 'Always',
               selected: this.predictiveEchoMode === 'always',
               grouped: true,
               showDivider: false,
@@ -321,8 +325,8 @@ export struct TerminalPanels {
           }
 
           if (this.predictiveEchoMode !== 'off') {
-            Text('Unconfirmed Text Style')
-              .fontSize($r('app.float.orca_meta_size'))
+            Text(this.isZh() ? '未确认文本样式' : 'Unconfirmed Text Style')
+              .fontSize($r('app.float.orca_sectionheader_size'))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_muted'))
               .width('100%')
@@ -331,21 +335,21 @@ export struct TerminalPanels {
 
             OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group') }) {
               OrcaSelectRow({
-                title: 'Underline',
+                title: this.isZh() ? '下划线' : 'Underline',
                 selected: this.predictiveEchoStyle === 'underline',
                 grouped: true,
                 showDivider: true,
                 onTap: () => this.selectPredictiveEchoStyle('underline')
               })
               OrcaSelectRow({
-                title: 'Dim',
+                title: this.isZh() ? '变暗' : 'Dim',
                 selected: this.predictiveEchoStyle === 'dim',
                 grouped: true,
                 showDivider: true,
                 onTap: () => this.selectPredictiveEchoStyle('dim')
               })
               OrcaSelectRow({
-                title: 'None',
+                title: this.isZh() ? '无样式' : 'None',
                 selected: this.predictiveEchoStyle === 'none',
                 grouped: true,
                 showDivider: false,

@@ -25,6 +25,10 @@ export struct DefaultAgentViewCard {
     return 'TUI';
   }
 
+  private selectedOptionLabel(): string {
+    return this.selected === 'chat' ? this.chatLabel() : this.tuiLabel();
+  }
+
   private descriptionText(): string {
     if (this.selected === 'chat') {
       return this.isZh()
@@ -38,43 +42,37 @@ export struct DefaultAgentViewCard {
 
   @Builder
   private segmentOption(value: DefaultAgentViewPreference, label: string, icon: Resource) {
-    Button({ type: ButtonType.Normal }) {
-      Row({ space: OrcaSpacing.SM }) {
-        SymbolGlyph(icon)
-          .fontSize(OrcaIconSize.MD)
-          .fontColor([
-            this.selected === value
-              ? $r('app.color.orca_foreground')
-              : $r('app.color.orca_muted')
-          ])
-        Text(label)
-          .fontSize($r('app.float.orca_buttoncompact_size'))
-          .fontWeight(this.selected === value ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(
-            this.selected === value
-              ? $r('app.color.orca_foreground')
-              : $r('app.color.orca_muted')
-          )
-          .maxLines(1)
-          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-      }
-      .alignItems(VerticalAlign.Center)
-      .justifyContent(FlexAlign.Center)
+    Row({ space: OrcaSpacing.XS }) {
+      SymbolGlyph(icon)
+        .fontSize(OrcaIconSize.MD)
+        .fontColor([
+          this.selected === value
+            ? $r('app.color.orca_button_primary_fg')
+            : $r('app.color.orca_muted')
+        ])
+      Text(label)
+        .fontSize($r('app.float.orca_buttoncompact_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(
+          this.selected === value
+            ? $r('app.color.orca_button_primary_fg')
+            : $r('app.color.orca_muted')
+        )
+        .maxLines(1)
+        .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .layoutWeight(1)
-    .height(40)
-    .borderRadius(OrcaRadius.CONTROL)
+    .height(36)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(OrcaRadius.PILL)
     .backgroundColor(
       this.selected === value
-        ? $r('app.color.orca_card')
+        ? $r('app.color.orca_button_primary_bg')
         : Color.Transparent
     )
-    .border(
-      this.selected === value
-        ? { width: 0.5, color: $r('app.color.orca_border') }
-        : { width: 0, color: Color.Transparent }
-    )
-    .stateEffect(false)
+    .hoverEffect(HoverEffect.Highlight)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .accessibilityText(label)
     .accessibilitySelected(this.selected === value)
@@ -87,21 +85,28 @@ export struct DefaultAgentViewCard {
   }
 
   build() {
-    Column({ space: OrcaSpacing.SM }) {
-      Text(this.titleText())
-        .fontSize($r('app.float.orca_rowtitle_size'))
-        .lineHeight($r('app.float.orca_rowtitle_line'))
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.orca_foreground'))
-        .width('100%')
+    Column({ space: 10 }) {
+      Row() {
+        Text(this.titleText())
+          .fontSize($r('app.float.orca_rowtitle_size'))
+          .lineHeight($r('app.float.orca_rowtitle_line'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.orca_foreground'))
+          .layoutWeight(1)
+        Text(this.selectedOptionLabel())
+          .fontSize($r('app.float.orca_rowsubtitle_size'))
+          .fontColor($r('app.color.orca_muted'))
+          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+      }
+      .width('100%')
 
-      Row({ space: 4 }) {
+      Row({ space: 2 }) {
         this.segmentOption('chat', this.chatLabel(), OrcaIcons.CHAT)
         this.segmentOption('terminal', this.tuiLabel(), OrcaIcons.TUI)
       }
       .width('100%')
-      .padding(4)
-      .borderRadius(OrcaRadius.SURFACE)
+      .padding(3)
+      .borderRadius(OrcaRadius.PILL)
       .backgroundColor($r('app.color.orca_panel'))
       .border({ width: 0.5, color: $r('app.color.orca_border') })
 
@@ -112,12 +117,7 @@ export struct DefaultAgentViewCard {
         .width('100%')
     }
     .width('100%')
-    .padding({
-      left: OrcaSpacing.LG,
-      right: OrcaSpacing.LG,
-      top: OrcaSpacing.MD,
-      bottom: OrcaSpacing.MD
-    })
+    .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 14, bottom: 14 })
     .alignItems(HorizontalAlign.Start)
   }
 }

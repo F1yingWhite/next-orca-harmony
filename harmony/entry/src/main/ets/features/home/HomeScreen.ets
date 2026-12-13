@@ -272,6 +272,7 @@ export struct HomeScreen {
       showSidebarButton: this.metrics.windowBreakpoint !== 'xl' &&
         this.store.isSidebarVisibleTab(tabIndex) &&
         (this.navDepth === 0 || this.store.deviceSidebarOpen || this.metrics.windowBreakpoint !== 'sm'),
+      sidebarButtonOverlay: true,
       sidebarActive: this.store.deviceSidebarOpen,
       searchTrigger: this.activeTab === tabIndex ? this.searchTrigger : 0,
       onOpenFilter: () => this.openFilterSheetForTab(tabIndex),

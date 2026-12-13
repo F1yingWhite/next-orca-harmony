@@ -474,6 +474,7 @@ export struct OrcaSearchHeader {
   @Param inlineSearchWidth: number = 196;
   @Param leftPaddingExtra: number = 0;
   @Param showSidebarButton: boolean = false;
+  @Param sidebarButtonOverlay: boolean = false;
   @Param sidebarActive: boolean = false;
   @Param sidebarA11yLabel: string = '';
   @Param includeStatusBarInset: boolean = false;
@@ -611,19 +612,25 @@ export struct OrcaSearchHeader {
     Column() {
       Row({ space: this.showSidebarButton ? OrcaSpacing.SM : OrcaSpacing.XSM }) {
         if (this.showSidebarButton) {
-          OrcaIconButton({
-            symbol: this.sidebarActive ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.close_sidebar'),
-            iconSize: OrcaIconSize.XL,
-            buttonSize: OrcaTouch.ICON_BUTTON,
-            active: this.sidebarActive,
-            glass: true,
-            bounceTrigger: this.sidebarBounce,
-            a11yLabel: this.sidebarA11yLabel || t('home.harmony.toggleSidebar'),
-            onTap: () => {
-              this.sidebarBounce++;
-              this.onToggleSidebar();
-            }
-          })
+          if (this.sidebarButtonOverlay) {
+            Blank()
+              .width(OrcaTouch.ICON_BUTTON)
+              .height(OrcaTouch.ICON_BUTTON)
+          } else {
+            OrcaIconButton({
+              symbol: this.sidebarActive ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.close_sidebar'),
+              iconSize: OrcaIconSize.XL,
+              buttonSize: OrcaTouch.ICON_BUTTON,
+              active: this.sidebarActive,
+              glass: true,
+              bounceTrigger: this.sidebarBounce,
+              a11yLabel: this.sidebarA11yLabel || t('home.harmony.toggleSidebar'),
+              onTap: () => {
+                this.sidebarBounce++;
+                this.onToggleSidebar();
+              }
+            })
+          }
         }
 
         if (this.title) {

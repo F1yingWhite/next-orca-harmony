@@ -786,7 +786,7 @@ export struct AgentsTabView {
                       .width('100%')
                       .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
                       .backgroundColor($r('app.color.orca_card'))
-                      .borderRadius(OrcaRadius.CONTROL)
+                      .borderRadius(OrcaRadius.SURFACE)
                       .border({ width: 0.5, color: $r('app.color.orca_border') })
                       .onClick(() => {
                         void this.store.catalogStore.retryTooLargeRelayedServers(entry.desktopHostId);

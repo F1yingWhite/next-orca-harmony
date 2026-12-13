@@ -20,6 +20,7 @@ export struct HomeTopBar {
   @Param hostCount: number = 0;
   @Param connectedCount: number = 0;
   @Param showSidebarButton: boolean = false;
+  @Param sidebarButtonOverlay: boolean = false;
   @Param sidebarActive: boolean = false;
   @Param searchTrigger: number = 0;
   @Event onOpenFilter: () => void = () => {};
@@ -61,6 +62,7 @@ export struct HomeTopBar {
       filterCount: this.store.activeFilterCountForTab(this.activeTab),
       leftPaddingExtra: 0,
       showSidebarButton: this.showSidebarButton,
+      sidebarButtonOverlay: this.sidebarButtonOverlay,
       sidebarActive: this.sidebarActive,
       sidebarA11yLabel: t('home.harmony.toggleSidebar'),
       includeStatusBarInset: true,

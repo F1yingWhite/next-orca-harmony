@@ -122,15 +122,25 @@ export struct SettingsScreen {
             .width('100%')
 
             // Default agent view (explicit Chat UI vs TUI choice)
-            OrcaGroupedCard() {
-              DefaultAgentViewCard({
-                selected: this.store.settingsState.defaultAgentView,
-                language: this.store.language,
-                onSelect: (next) => {
-                  this.store.settingsState.setDefaultAgentView(next);
-                }
-              })
+            Column() {
+              Text(t('home.tabs.agents'))
+                .fontSize($r('app.float.orca_sectionheader_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_muted'))
+                .width('100%')
+                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
+
+              OrcaGroupedCard() {
+                DefaultAgentViewCard({
+                  selected: this.store.settingsState.defaultAgentView,
+                  language: this.store.language,
+                  onSelect: (next) => {
+                    this.store.settingsState.setDefaultAgentView(next);
+                  }
+                })
+              }
             }
+            .width('100%')
 
             // General group
             Column() {

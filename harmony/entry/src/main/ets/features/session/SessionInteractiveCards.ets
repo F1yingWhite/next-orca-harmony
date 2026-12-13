@@ -219,10 +219,9 @@ export struct InlineApprovalCardsView {
 
       if (split !== null) {
         Row({ space: OrcaSpacing.SM }) {
-          Button(split.deny.label, { type: ButtonType.Normal })
+          Button(split.deny.label, { type: ButtonType.Capsule })
             .layoutWeight(1)
             .constraintSize({ minHeight: 44 })
-            .borderRadius(OrcaRadius.CONTROL)
             .fontSize($r('app.float.orca_buttoncompact_size'))
             .fontWeight(FontWeight.Medium)
             .backgroundColor($r('app.color.orca_answer_card_row'))
@@ -239,10 +238,9 @@ export struct InlineApprovalCardsView {
               this.onAnswer(card, split.deny);
             })
 
-          Button(split.allow.label, { type: ButtonType.Normal })
+          Button(split.allow.label, { type: ButtonType.Capsule })
             .layoutWeight(1)
             .constraintSize({ minHeight: 44 })
-            .borderRadius(OrcaRadius.CONTROL)
             .fontSize($r('app.float.orca_buttoncompact_size'))
             .fontWeight(FontWeight.Bold)
             .backgroundColor($r('app.color.orca_primary'))
@@ -264,10 +262,9 @@ export struct InlineApprovalCardsView {
       } else {
         Column({ space: OrcaSpacing.SM }) {
           ForEach(card.options, (choice: ApprovalChoice, idx: number) => {
-            Button(choice.label, { type: ButtonType.Normal })
+            Button(choice.label, { type: ButtonType.Capsule })
               .width('100%')
               .constraintSize({ minHeight: 44 })
-              .borderRadius(OrcaRadius.CONTROL)
               .fontSize($r('app.float.orca_buttoncompact_size'))
               .fontWeight(!isDenyChoice(choice) && idx === 0 ? FontWeight.Bold : FontWeight.Medium)
               .backgroundColor(
@@ -632,8 +629,8 @@ export struct InlineQuestionCardsView {
           }
           .width('100%')
           .padding(14)
-          .backgroundColor($r('app.color.orca_composer_surface'))
-          .border({ width: 1, color: $r('app.color.orca_floating_border') })
+          .backgroundColor($r('app.color.orca_answer_card_surface'))
+          .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
           .borderRadius(OrcaRadius.CARD)
           .shadow(OrcaShadow.FLOATING)
           .alignItems(HorizontalAlign.Start)
@@ -746,10 +743,9 @@ export struct InlinePairedServerAsksView {
 
               Row({ space: OrcaSpacing.SM }) {
                 ForEach(buildPairedServerAskOptions(entry.card), (opt: PairedServerAskOption) => {
-                  Button(this.optionLabel(opt), { type: ButtonType.Normal })
+                  Button(this.optionLabel(opt), { type: ButtonType.Capsule })
                     .layoutWeight(1)
                     .constraintSize({ minHeight: 40 })
-                    .borderRadius(OrcaRadius.CONTROL)
                     .fontSize($r('app.float.orca_buttoncompact_size'))
                     .fontWeight(opt.tone === 'primary' ? FontWeight.Bold : FontWeight.Medium)
                     .backgroundColor(
@@ -802,8 +798,8 @@ export struct InlinePairedServerAsksView {
           }
           .width('100%')
           .padding(14)
-          .backgroundColor($r('app.color.orca_composer_surface'))
-          .border({ width: 1, color: $r('app.color.orca_floating_border') })
+          .backgroundColor($r('app.color.orca_answer_card_surface'))
+          .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
           .borderRadius(OrcaRadius.CARD)
           .shadow(OrcaShadow.FLOATING)
           .alignItems(HorizontalAlign.Start)

@@ -186,6 +186,10 @@ export struct MeTabView {
     }
   }
 
+  private isZh(): boolean {
+    return this.store.language.toLowerCase().startsWith('zh');
+  }
+
   @Builder
   private sectionLabel(title: string) {
     Text(title)
@@ -311,7 +315,7 @@ export struct MeTabView {
             })
           }
           .width('100%')
-          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.LG })
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
         } else {
           Row({ space: OrcaSpacing.SM }) {
             Column() {
@@ -340,7 +344,7 @@ export struct MeTabView {
             .layoutWeight(1)
           }
           .width('100%')
-          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.LG })
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
         }
       }
       .width('100%')
@@ -355,9 +359,9 @@ export struct MeTabView {
             Column({ space: responsiveSectionGap(this.effectiveBreakpoint()) }) {
               this.deviceOverviewCard()
 
-              // Workspaces grouped card
+              // Group 1: Workspaces, paired devices, and Tailscale
               Column() {
-                this.sectionLabel(t('home.tabs.workspaces'))
+                this.sectionLabel(this.isZh() ? '工作区与连接' : 'Workspaces & Network')
                 OrcaGroupedCard() {
                   SettingsRowItem({
                     title: t('home.tabs.workspaces'),
@@ -368,14 +372,7 @@ export struct MeTabView {
                     grouped: true,
                     onTap: () => this.openSettingsRoute(ROUTE_SETTINGS_WORKSPACES)
                   })
-                }
-              }
-              .width('100%')
-
-              // Devices & Network grouped card
-              Column() {
-                this.sectionLabel(t('settings.harmony.menu.network'))
-                OrcaGroupedCard() {
+                  this.rowDivider()
                   SettingsRowItem({
                     title: t('hosts.tab.myDevices'),
                     subtitle: t('hosts.tab.subtitle'),
@@ -401,21 +398,21 @@ export struct MeTabView {
               }
               .width('100%')
 
-              // Default agent view (explicit Chat UI vs TUI choice)
-              OrcaGroupedCard() {
-                DefaultAgentViewCard({
-                  selected: this.store.settingsState.defaultAgentView,
-                  language: this.store.language,
-                  onSelect: (next: DefaultAgentViewPreference) => {
-                    this.store.settingsState.setDefaultAgentView(next);
-                  }
-                })
-              }
-
-              // General settings grouped card
+              // Group 2: General preferences (Default agent view + Appearance, Notifications, Terminal)
               Column() {
                 this.sectionLabel(t('settings.harmony.menu.general'))
                 OrcaGroupedCard() {
+                  DefaultAgentViewCard({
+                    selected: this.store.settingsState.defaultAgentView,
+                    language: this.store.language,
+                    onSelect: (next: DefaultAgentViewPreference) => {
+                      this.store.settingsState.setDefaultAgentView(next);
+                    }
+                  })
+                  Divider()
+                    .color($r('app.color.orca_separator'))
+                    .strokeWidth(0.5)
+                    .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
                   SettingsRowItem({
                     title: t('settings.menuItems.appearance'),
                     leadingSymbol: $r('sys.symbol.paintpalette'),
@@ -444,9 +441,9 @@ export struct MeTabView {
               }
               .width('100%')
 
-              // Security & Diagnostics grouped card
+              // Group 3: Security, diagnostics, and About
               Column() {
-                this.sectionLabel(t('settings.harmony.menu.securityAndDiagnostics'))
+                this.sectionLabel(this.isZh() ? '安全与支持' : 'Security & Support')
                 OrcaGroupedCard() {
                   SettingsRowItem({
                     title: t('settings.harmony.menu.securityTitle'),
@@ -482,14 +479,7 @@ export struct MeTabView {
                     grouped: true,
                     onTap: () => this.openSettingsRoute(ROUTE_SETTINGS_DIAGNOSTICS)
                   })
-                }
-              }
-              .width('100%')
-
-              // About grouped card
-              Column() {
-                this.sectionLabel(t('settings.harmony.menu.about'))
-                OrcaGroupedCard() {
+                  this.rowDivider()
                   SettingsRowItem({
                     title: t('settings.menuItems.about'),
                     trailingValue: `v${APP_VERSION}`,

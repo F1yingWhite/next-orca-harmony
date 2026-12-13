@@ -792,9 +792,9 @@ export struct BotItemDetailPane {
                         })
                     }
                     .width('100%')
-                    .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
-                    .backgroundColor($r('app.color.orca_chat_panel'))
-                    .borderRadius(OrcaRadius.CONTROL)
+                    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+                    .backgroundColor($r('app.color.orca_panel'))
+                    .borderRadius(OrcaRadius.SURFACE)
                     .alignItems(VerticalAlign.Center)
                   } else if (this.isMultiStepSkipped(stepIdx) && this.activeMultiStepIndex() !== stepIdx) {
                     Row({ space: OrcaSpacing.SM }) {
@@ -814,9 +814,9 @@ export struct BotItemDetailPane {
                         .onClick(() => this.skipMultiStep(stepIdx, false))
                     }
                     .width('100%')
-                    .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
-                    .backgroundColor($r('app.color.orca_chat_panel'))
-                    .borderRadius(OrcaRadius.CONTROL)
+                    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+                    .backgroundColor($r('app.color.orca_panel'))
+                    .borderRadius(OrcaRadius.SURFACE)
                     .alignItems(VerticalAlign.Center)
                   } else if (this.activeMultiStepIndex() === stepIdx) {
                     Column({ space: OrcaSpacing.SM }) {
@@ -861,7 +861,7 @@ export struct BotItemDetailPane {
                                 ? $r('app.color.orca_blue')
                                 : $r('app.color.orca_accent')
                             )
-                            .borderRadius(OrcaRadius.MARK)
+                            .borderRadius(OrcaRadius.PILL)
 
                           Text(reply.label)
                             .layoutWeight(1)
@@ -995,7 +995,7 @@ export struct BotItemDetailPane {
                               ? $r('app.color.orca_blue')
                               : $r('app.color.orca_accent')
                           )
-                          .borderRadius(OrcaRadius.MARK)
+                          .borderRadius(OrcaRadius.PILL)
 
                         Text(reply.label)
                           .layoutWeight(1)
@@ -1044,7 +1044,7 @@ export struct BotItemDetailPane {
                         .fontWeight(FontWeight.Bold)
                         .fontColor($r('app.color.orca_muted'))
                         .backgroundColor($r('app.color.orca_accent'))
-                        .borderRadius(OrcaRadius.MARK)
+                        .borderRadius(OrcaRadius.PILL)
 
                       Text(t('bots.harmony.itemDetail.other'))
                         .layoutWeight(1)

@@ -6,7 +6,7 @@ import { AppStore, HostSummary, connectionStateLabel } from '../../state/AppStor
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { ActionSheetOption, showAlertMessage, showConfirmDialog, showNativeActionSheet } from '../../ui/Feedback';
-import { OrcaIconButton, OrcaSecondaryButton, OrcaStatusPill } from '../../ui/OrcaPrimitives';
+import { OrcaSecondaryButton, OrcaStatusPill } from '../../ui/OrcaPrimitives';
 import {
   OrcaIconSize,
   OrcaRadius,
@@ -281,18 +281,9 @@ export struct DeviceSidebar {
       Column() {
         Row({ space: OrcaSpacing.SM }) {
           if (!this.embedded) {
-            OrcaIconButton({
-              symbol: $r('sys.symbol.open_sidebar'),
-              iconSize: OrcaIconSize.XL,
-              buttonSize: OrcaTouch.ICON_BUTTON,
-              active: true,
-              glass: true,
-              a11yLabel: t('home.sidebar.closeSidebar'),
-              onTap: () => {
-                this.store.kits?.haptics.impact('light');
-                this.store.setDeviceSidebarOpen(false);
-              }
-            })
+            Blank()
+              .width(OrcaTouch.ICON_BUTTON)
+              .height(OrcaTouch.ICON_BUTTON)
           }
 
           Column({ space: OrcaSpacing.XXS }) {
