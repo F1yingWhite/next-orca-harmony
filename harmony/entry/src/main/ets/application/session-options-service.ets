@@ -4,6 +4,7 @@ import { t } from '../i18n/harmony-i18n';
 import {
   buildMobileQuickCommandLaunch,
   continueTerminalChat,
+  conversationCommandRequest,
   createChatParams,
   deriveMobileAiVaultScopePaths,
   draftToQuickCommand,
@@ -799,14 +800,19 @@ export async function compactSessionOnClient(
   sessionId: string,
   fence: number
 ): Promise<boolean> {
-  try {
-    const params: Record<string, Object> = { 'sessionId': sessionId };
-    const res = readResult(await client.request('agentSession.compact', params));
-    return res['accepted'] !== false;
-  } catch {
-    const outcome = await sendChat(client, sessionId, fence, '/compact');
-    return outcome === 'accepted';
+  if (fence >= 0) {
+    try {
+      const params = conversationCommandRequest(sessionId, fence, 'compact', util.generateRandomUUID());
+      const res = readResult(await client.request('agentSession.conversationCommand', params));
+      if (res['accepted'] !== false && res['state'] !== 'unknown') {
+        return true;
+      }
+    } catch {
+      // Fall back to /compact slash message on older hosts
+    }
   }
+  const outcome = await sendChat(client, sessionId, fence, '/compact');
+  return outcome === 'accepted';
 }
 
 export async function createStandaloneChatSession(
@@ -920,21 +926,24 @@ export async function closeWorkspaceTabWithFallback(
 
 export async function closeBotSessionOnClient(
   client: DirectTransport,
-  botId: string,
-  chatId: string
+  _botId: string,
+  chatId: string,
+  worktreeId: string = ''
 ): Promise<void> {
   try {
-    const params: Record<string, Object> = { 'botId': botId, 'sessionId': chatId };
-    const res = readResult(await client.request('bots.session.close', params));
-    if (res['closed'] === false || res['accepted'] === false) {
-      throw new Error('bots.session.close rejected');
-    }
+    const params: Record<string, Object> = { 'sessionId': chatId };
+    readResult(await client.request('agentSession.close', params));
   } catch {
-    try {
-      const fallbackParams: Record<string, Object> = { 'tabId': chatId };
-      readResult(await client.request('session.tabs.close', fallbackParams));
-    } catch {
-      // Best-effort close
+    if (worktreeId) {
+      try {
+        const fallbackParams: Record<string, Object> = {
+          'worktree': worktreeId.startsWith('id:') ? worktreeId : ('id:' + worktreeId),
+          'tabId': chatId
+        };
+        readResult(await client.request('session.tabs.close', fallbackParams));
+      } catch {
+        // Best-effort close
+      }
     }
   }
 }

@@ -55,6 +55,12 @@ export function setOptionRequest(
   value: string,
   uuid: string
 ): object
+export function conversationCommandRequest(
+  sessionId: string,
+  fence: number,
+  command: 'clear' | 'compact',
+  uuid: string
+): object
 
 export function messageOutcome(result: object): 'accepted' | 'rejected' | 'unknown'
 
