@@ -740,9 +740,8 @@ export class HarmonyLiveViewService implements LiveViewService {
       typeof payload.progress === 'number' && !isNaN(payload.progress) && isFinite(payload.progress);
     const sessions = payload.sessions ?? [];
     const totalCount = Math.max(sessions.length, payload.totalSessionCount ?? (sessions.length > 0 ? sessions.length : 1));
-    const maxVisible = totalCount > 4 ? 3 : 4;
-    const visibleSessions = sessions.slice(0, maxVisible);
-    const overflowCount = Math.max(0, totalCount - visibleSessions.length);
+    const visibleSessions = sessions.slice(0, 3);
+    const overflowCount = Math.max(0, totalCount - Math.min(2, visibleSessions.length));
     const compactSessions: CompactCustomSessionItem[] = visibleSessions.map((item: LiveViewSessionItem): CompactCustomSessionItem => ({
       t: this.sanitizeText(item.title, item.agentName || 'PodPilot', 36),
       s: this.capsuleLabelFor(item.phase),

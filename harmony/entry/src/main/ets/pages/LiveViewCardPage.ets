@@ -21,13 +21,16 @@ struct LiveViewCardPage {
   @LocalStorageProp('progress') private progressRaw: string = '';
   @LocalStorageProp('accentColor') private accentColor: string = '#FF225BE3';
   @LocalStorageProp('sessionsJson') private sessionsJson: string = '';
+  @LocalStorageProp('totalCount') private totalCountRaw: string = '0';
   @LocalStorageProp('overflowCount') private overflowCountRaw: string = '0';
 
   @State private sharedColorMode: string = '';
   @State private sharedFontColor: string = '';
   @State private sharedContentWidth: string = '';
   @State private sharedSessionsJson: string = '';
+  @State private sharedTotalCount: string = '';
   @State private sharedOverflowCount: string = '';
+  @State private availableHeightVp: number = 0;
 
   aboutToAppear(): void {
     try {
@@ -50,6 +53,10 @@ struct LiveViewCardPage {
       const sessionsVal = storage.get<string>('sessionsJson');
       if (sessionsVal && sessionsVal.trim().length > 0) {
         this.sharedSessionsJson = sessionsVal;
+      }
+      const totalVal = storage.get<string>('totalCount');
+      if (totalVal && totalVal.trim().length > 0) {
+        this.sharedTotalCount = totalVal;
       }
       const overflowVal = storage.get<string>('overflowCount');
       if (overflowVal && overflowVal.trim().length > 0) {
@@ -232,7 +239,17 @@ struct LiveViewCardPage {
     return !isNaN(parsed) && parsed > 0 ? parsed : 0;
   }
 
-  private parsedSessionRows(): LiveViewCardSessionRow[] {
+  private parsedTotalCount(): number {
+    const raw = (this.sharedTotalCount || this.totalCountRaw || '0').trim();
+    const parsed = Number.parseInt(raw, 10);
+    return !isNaN(parsed) && parsed > 0 ? parsed : 0;
+  }
+
+  private maxVisibleRows(): number {
+    return this.availableHeightVp >= 72 ? 3 : 2;
+  }
+
+  private decodedSessionRows(): LiveViewCardSessionRow[] {
     const raw = (this.sharedSessionsJson || this.sessionsJson || '').trim();
     if (!raw) {
       return [];
@@ -243,9 +260,7 @@ struct LiveViewCardPage {
         return [];
       }
       const rows: LiveViewCardSessionRow[] = [];
-      const overflow = this.parsedOverflowCount();
-      const limit = overflow > 0 ? 3 : 4;
-      for (let i = 0; i < decoded.length && rows.length < limit; i++) {
+      for (let i = 0; i < decoded.length && rows.length < 3; i++) {
         const entry = decoded[i] as Record<string, Object>;
         if (!entry || typeof entry !== 'object') {
           continue;
@@ -272,12 +287,31 @@ struct LiveViewCardPage {
     }
   }
 
+  private parsedSessionRows(): LiveViewCardSessionRow[] {
+    return this.decodedSessionRows().slice(0, this.maxVisibleRows());
+  }
+
+  private effectiveOverflowCount(): number {
+    const visibleLen = this.parsedSessionRows().length;
+    const total = this.parsedTotalCount();
+    if (total > 0) {
+      return Math.max(0, total - visibleLen);
+    }
+    const decodedLen = this.decodedSessionRows().length;
+    const fallbackTotal = decodedLen + this.parsedOverflowCount();
+    return Math.max(0, fallbackTotal - visibleLen);
+  }
+
+  private shouldShowInlineOverflow(idx: number): boolean {
+    return idx === this.parsedSessionRows().length - 1 && this.effectiveOverflowCount() > 0;
+  }
+
   build() {
     if (this.parsedSessionRows().length > 1) {
-      Column({ space: 4 }) {
+      Column({ space: 3 }) {
         ForEach(
           this.parsedSessionRows(),
-          (row: LiveViewCardSessionRow) => {
+          (row: LiveViewCardSessionRow, idx: number) => {
             Row({ space: 6 }) {
               Row()
                 .width(6)
@@ -313,10 +347,23 @@ struct LiveViewCardPage {
                 .maxFontScale(1.15)
                 .fontColor(this.badgeTextColorForPhase(row.p))
                 .backgroundColor(this.badgeBgForPhase(row.p))
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .padding({ left: 6, right: 6, top: 1, bottom: 1 })
                 .borderRadius(999)
                 .maxLines(1)
                 .flexShrink(0)
+
+              if (this.shouldShowInlineOverflow(idx)) {
+                Text(`+${this.effectiveOverflowCount()}`)
+                  .fontSize(10)
+                  .fontWeight(FontWeight.Medium)
+                  .maxFontScale(1.15)
+                  .fontColor(this.resolvedMutedColor())
+                  .backgroundColor(this.resolvedTrackColor())
+                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                  .borderRadius(999)
+                  .maxLines(1)
+                  .flexShrink(0)
+              }
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -328,29 +375,23 @@ struct LiveViewCardPage {
             .borderRadius(row.p === 'approval' ? 8 : 0)
             .padding(
               row.p === 'approval'
-                ? { left: 6, right: 6, top: 3, bottom: 3 }
+                ? { left: 6, right: 6, top: 2, bottom: 2 }
                 : { left: 2, right: 2, top: 1, bottom: 1 }
             )
           },
-          (row: LiveViewCardSessionRow, idx: number) => `${idx}:${row.t}:${row.p}:${row.s}:${row.a}:${row.h}`
+          (row: LiveViewCardSessionRow, idx: number) => `${idx}:${row.t}:${row.p}:${row.s}:${row.a}:${row.h}:${this.shouldShowInlineOverflow(idx) ? this.effectiveOverflowCount() : 0}`
         )
-
-        if (this.parsedOverflowCount() > 0) {
-          Row() {
-            Text(`+${this.parsedOverflowCount()}`)
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .maxFontScale(1.15)
-              .fontColor(this.resolvedMutedColor())
-              .maxLines(1)
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.End)
-        }
       }
       .width('100%')
-      .padding({ top: 2, bottom: 2 })
+      .padding({ top: 1, bottom: 1 })
       .alignItems(HorizontalAlign.Start)
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        if (typeof newArea.height === 'number' && isFinite(newArea.height) && newArea.height > 0) {
+          if (Math.abs(this.availableHeightVp - newArea.height) >= 1) {
+            this.availableHeightVp = newArea.height;
+          }
+        }
+      })
     } else {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
