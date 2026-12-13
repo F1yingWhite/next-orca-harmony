@@ -1390,6 +1390,7 @@ export type HarmonyI18nKey =
   | "session.markdown.shareMessage"
   | "session.screen.agentHistory"
   | "session.screen.allowAutoClose"
+  | "session.screen.alwaysShowFullMessages"
   | "session.screen.approvalBadge"
   | "session.screen.automations"
   | "session.screen.back"
@@ -1478,6 +1479,14 @@ export type HarmonyI18nKey =
   | "session.screen.toolInput"
   | "session.screen.toolOutput"
   | "session.screen.triggerAndEvent"
+  | "session.screen.turnSummarySteps_one"
+  | "session.screen.turnSummarySteps_other"
+  | "session.screen.turnSummaryTools_one"
+  | "session.screen.turnSummaryTools_other"
+  | "session.screen.turnSummaryWorkedSteps_one"
+  | "session.screen.turnSummaryWorkedSteps_other"
+  | "session.screen.turnSummaryWorkedTools_one"
+  | "session.screen.turnSummaryWorkedTools_other"
   | "session.screen.workedFor"
   | "session.screen.workspaceTools"
   | "session.slashCommands.clearDescription"
@@ -3543,6 +3552,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.markdown.shareMessage": "Share message",
   "session.screen.agentHistory": "Agent history",
   "session.screen.allowAutoClose": "Allow auto-close",
+  "session.screen.alwaysShowFullMessages": "Always show full messages",
   "session.screen.approvalBadge": "Approval",
   "session.screen.automations": "Automations",
   "session.screen.back": "Back",
@@ -3631,6 +3641,14 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.screen.toolInput": "Input",
   "session.screen.toolOutput": "Output",
   "session.screen.triggerAndEvent": "Trigger & Event",
+  "session.screen.turnSummarySteps_one": "{{count}} intermediate step",
+  "session.screen.turnSummarySteps_other": "{{count}} intermediate steps",
+  "session.screen.turnSummaryTools_one": "{{count}} tool call",
+  "session.screen.turnSummaryTools_other": "{{count}} tool calls",
+  "session.screen.turnSummaryWorkedSteps_one": "Worked for {{duration}} · {{count}} step",
+  "session.screen.turnSummaryWorkedSteps_other": "Worked for {{duration}} · {{count}} steps",
+  "session.screen.turnSummaryWorkedTools_one": "Worked for {{duration}} · {{count}} tool call",
+  "session.screen.turnSummaryWorkedTools_other": "Worked for {{duration}} · {{count}} tool calls",
   "session.screen.workedFor": "Worked for {{duration}}",
   "session.screen.workspaceTools": "Workspace Tools",
   "session.slashCommands.clearDescription": "Clear current conversation context",

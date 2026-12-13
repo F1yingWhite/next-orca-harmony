@@ -76,7 +76,17 @@ import {
   TerminalPanelKind,
   TerminalPanels
 } from '../terminal/TerminalPanels';
-import { ChatEmptyStateView, ChatTimelineRowView } from './ChatTimelineRows';
+import { ChatEmptyStateView, ChatTimelineRowView, ChatTurnSummaryRowView } from './ChatTimelineRows';
+import {
+  buildCollapsedChatTimeline,
+  ChatTimelineEntry,
+  getAlwaysShowFullMessages,
+  getExpandedTurnKeys,
+  setAlwaysShowFullMessages,
+  timelineEntryEquals,
+  timelineEntryKey,
+  toggleExpandedTurnKey
+} from './chat-turn-collapse';
 import { SessionHeaderBar } from './SessionHeaderBar';
 import { InlineApprovalCardsView, InlineQuestionCardsView } from './SessionInteractiveCards';
 import { NewAgentChatSheetView, UnifiedPanelSheetView } from './SessionPanelSheets';
@@ -93,9 +103,11 @@ export struct SessionScreen {
 
   private readonly chatScroll: Scroller = new Scroller();
   private readonly panelSwiper: SwiperController = new SwiperController();
-  private chatSource: BasicDataSource<ChatRow> = new BasicDataSource<ChatRow>();
+  private chatSource: BasicDataSource<ChatTimelineEntry> = new BasicDataSource<ChatTimelineEntry>();
   @Local private followChat: boolean = true;
   private lastChatCount: number = 0;
+  @Local private expandedTurnKeys: string[] = [];
+  @Local private alwaysShowFullMessages: boolean = false;
 
   @Local private terminalMode: string = 'auto';
   @Local private chatAction: string = '';
@@ -163,6 +175,12 @@ export struct SessionScreen {
     }
     const sid = this.store.currentSession?.providerId ?? '';
     return sid ? getCachedSessionQuestions(sid) : [];
+  }
+
+  @Computed
+  private get trackedTurnCollapseSignal(): string {
+    const live = this.activeLiveState();
+    return `${live}|${this.store.sending ? 1 : 0}|${this.alwaysShowFullMessages ? 1 : 0}|${this.expandedTurnKeys.join(',')}`;
   }
 
   private subscriberId: string = '';
@@ -266,7 +284,11 @@ export struct SessionScreen {
       a.pending !== b.pending ||
       a.messageCategory !== b.messageCategory ||
       a.categoryDetail !== b.categoryDetail ||
-      a.botItemNote?.noteId !== b.botItemNote?.noteId
+      a.botItemNote?.noteId !== b.botItemNote?.noteId ||
+      a.turnDurationMs !== b.turnDurationMs ||
+      a.turnKey !== b.turnKey ||
+      a.turnIsRunning !== b.turnIsRunning ||
+      a.turnRecordDurationMs !== b.turnRecordDurationMs
     ) {
       return false;
     }
@@ -441,7 +463,53 @@ export struct SessionScreen {
     return this.runningToolName() || this.runningSubagentLabel() || this.activeStreamingPreview();
   }
 
-  @Monitor('trackedChat', 'trackedSessionKey', 'rev')
+  private currentChatKey(): string {
+    const hostId = this.store.currentHost?.id ?? '';
+    const sid = this.store.currentSession?.providerId || this.store.currentSession?.id || '';
+    if (hostId && sid) {
+      return `${hostId}|${sid}`;
+    }
+    return this.trackedSessionKey;
+  }
+
+  private isSessionWorkingForTurns(): boolean {
+    const live = this.activeLiveState();
+    return (
+      live === 'working' ||
+      live === 'monitoring' ||
+      this.store.sending ||
+      this.activeStreamingPreview().length > 0
+    );
+  }
+
+  private toggleTurnExpanded(turnKey: string): void {
+    const chatKey = this.currentChatKey();
+    this.expandedTurnKeys = toggleExpandedTurnKey(chatKey, turnKey);
+    try {
+      this.getUIContext().animateTo({ curve: SPRING_SMOOTH }, () => {
+        this.syncChatSource();
+      });
+    } catch {
+      this.syncChatSource();
+    }
+  }
+
+  private toggleAlwaysShowFullMessages(): void {
+    systemKits.haptics.impact('selection');
+    const chatKey = this.currentChatKey();
+    const next = !this.alwaysShowFullMessages;
+    setAlwaysShowFullMessages(chatKey, next);
+    this.alwaysShowFullMessages = next;
+    try {
+      this.getUIContext().animateTo({ curve: SPRING_SMOOTH }, () => {
+        this.syncChatSource();
+      });
+    } catch {
+      this.syncChatSource();
+    }
+  }
+
+  @Monitor('trackedChat', 'trackedSessionKey', 'rev', 'trackedTurnCollapseSignal')
   private onChatStoreChanged(): void {
     this.syncChatSource();
   }
@@ -449,11 +517,19 @@ export struct SessionScreen {
   private syncChatSource(): void {
     const activeBot = this.resolvedActiveBot();
     const sessionKey = `${this.store.currentHost?.id ?? ''}|${this.store.selectedWorkspace}|${this.store.currentSession?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}|${activeBot?.botId ?? ''}`;
-    if (this.lastSessionKey && this.lastSessionKey !== sessionKey) {
-      this.panelSheetOpen = false;
-      this.newAgentSheetOpen = false;
-      this.terminalPanelVisible = false;
-      this.firstUnreadRowId = '';
+    if (!this.lastSessionKey || this.lastSessionKey !== sessionKey) {
+      if (this.lastSessionKey) {
+        this.panelSheetOpen = false;
+        this.newAgentSheetOpen = false;
+        this.terminalPanelVisible = false;
+        this.firstUnreadRowId = '';
+      }
+      const chatKey = this.currentChatKey();
+      const nextFull = getAlwaysShowFullMessages(chatKey);
+      if (this.alwaysShowFullMessages !== nextFull) {
+        this.alwaysShowFullMessages = nextFull;
+      }
+      this.expandedTurnKeys = getExpandedTurnKeys(chatKey);
     }
     if (!this.firstUnreadRowId && activeBot?.unread && this.store.chat.length > 0) {
       for (let i = this.store.chat.length - 1; i >= 0; i--) {
@@ -471,10 +547,18 @@ export struct SessionScreen {
       this.lastOptionsSessionKey = optKey;
       void this.refreshSessionOptions(hostId, sessionProviderId);
     }
+    const timelineEntries = buildCollapsedChatTimeline(this.store.chat, {
+      isBotSession: activeBot !== null,
+      isSessionWorking: this.isSessionWorkingForTurns(),
+      expandedTurnKeys: new Set<string>(this.expandedTurnKeys),
+      alwaysShowFullMessages: this.alwaysShowFullMessages,
+      firstUnreadRowId: this.firstUnreadRowId
+    });
     this.chatSource.syncItems(
-      this.store.chat,
-      (row: ChatRow, idx: number) => row.id || `${idx}:${row.role}`,
-      (a: ChatRow, b: ChatRow) => this.chatRowEquals(a, b)
+      timelineEntries,
+      (entry: ChatTimelineEntry, idx: number) => timelineEntryKey(entry, idx),
+      (a: ChatTimelineEntry, b: ChatTimelineEntry) =>
+        timelineEntryEquals(a, b, (ra: ChatRow, rb: ChatRow) => this.chatRowEquals(ra, rb))
     );
     if (this.followChat && this.store.chatMode && this.store.chat.length > this.lastChatCount) {
       setTimeout(() => {
@@ -883,7 +967,7 @@ export struct SessionScreen {
     if (!session) {
       return false;
     }
-    if (session.terminal) {
+    if (session.terminal || this.store.chatMode) {
       return true;
     }
     if (this.canContinueInTerminal() || this.canRenameChatSession()) {
@@ -1738,6 +1822,8 @@ export struct SessionScreen {
             this.store.currentSession && selectBulkCloseTabs(this.store.sessions, this.store.currentSession.id).length > 0
           ),
           menuEnabled: !this.terminalPanelBusy && this.store.connectedIds.includes(this.store.currentHost?.id ?? ''),
+          alwaysShowFullMessages: this.alwaysShowFullMessages,
+          onToggleAlwaysShowFullMessages: () => this.toggleAlwaysShowFullMessages(),
           onBackTap: () => {
             this.store.kits?.haptics.impact('selection');
             this.requestLeave();
@@ -1829,27 +1915,46 @@ export struct SessionScreen {
                       .padding({ top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
                     }
                   }
-                  LazyForEach(this.chatSource, (row: ChatRow) => {
+                  LazyForEach(this.chatSource, (entry: ChatTimelineEntry) => {
                     ListItem() {
-                      ChatTimelineRowView({
-                        row: row,
-                        isDark: this.isDarkTheme(),
-                        activeBot: this.resolvedActiveBot(),
-                        sessionAgent: this.store.currentSession?.agent ?? '',
-                        breakpoint: this.currentBreakpoint(),
-                        isFirstUnread: Boolean(this.firstUnreadRowId && row.id === this.firstUnreadRowId),
-                        demoMode: this.store.demoModeEnabled,
-                        maskText: (text: string) => this.store.maskText(text),
-                        onOpenLink: (url: string) => this.handleChatOpenLink(url, false),
-                        onCopyText: (text: string, bannerMsg: string) => {
-                          void this.store.kits?.pasteboard.copyText(text);
-                          this.store.setBanner(bannerMsg, false);
-                        },
-                        onShareCode: (code: string, lang: string) => this.shareCodeText(code, lang),
-                        onOpenBotItems: () => this.openPanelSheet(0)
-                      })
+                      if (entry.kind === 'turnSummary') {
+                        ChatTurnSummaryRowView({
+                          expanded: entry.expanded,
+                          durationMs: entry.durationMs,
+                          toolCount: entry.toolCount,
+                          intermediateStepCount: entry.intermediateStepCount,
+                          breakpoint: this.currentBreakpoint(),
+                          isFirstUnread: entry.isFirstUnread,
+                          onToggle: () => this.toggleTurnExpanded(entry.turnKey)
+                        })
+                      } else if (entry.row) {
+                        ChatTimelineRowView({
+                          row: entry.row,
+                          isDark: this.isDarkTheme(),
+                          activeBot: this.resolvedActiveBot(),
+                          sessionAgent: this.store.currentSession?.agent ?? '',
+                          breakpoint: this.currentBreakpoint(),
+                          isFirstUnread: entry.isFirstUnread,
+                          demoMode: this.store.demoModeEnabled,
+                          hideInlineWorkParts: entry.hideInlineWorkParts,
+                          suppressInlineWorkSummary: entry.suppressInlineWorkSummary,
+                          maskText: (text: string) => this.store.maskText(text),
+                          onOpenLink: (url: string) => this.handleChatOpenLink(url, false),
+                          onCopyText: (text: string, bannerMsg: string) => {
+                            void this.store.kits?.pasteboard.copyText(text);
+                            this.store.setBanner(bannerMsg, false);
+                          },
+                          onShareCode: (code: string, lang: string) => this.shareCodeText(code, lang),
+                          onOpenBotItems: () => this.openPanelSheet(0)
+                        })
+                      }
                     }
-                  }, (row: ChatRow, idx: number) => `${row.id || `${idx}:${row.role}`}:${this.store.demoModeEnabled ? 1 : 0}`)
+                  }, (entry: ChatTimelineEntry, idx: number) => {
+                    if (entry.kind === 'turnSummary') {
+                      return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}`;
+                    }
+                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}`;
+                  })
                 }
                 .width('100%')
                 .height('100%')

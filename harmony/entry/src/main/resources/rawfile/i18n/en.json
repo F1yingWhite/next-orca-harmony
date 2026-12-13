@@ -1697,6 +1697,7 @@
     "screen": {
       "agentHistory": "Agent history",
       "allowAutoClose": "Allow auto-close",
+      "alwaysShowFullMessages": "Always show full messages",
       "approvalBadge": "Approval",
       "automations": "Automations",
       "back": "Back",
@@ -1785,6 +1786,14 @@
       "toolInput": "Input",
       "toolOutput": "Output",
       "triggerAndEvent": "Trigger & Event",
+      "turnSummarySteps_one": "{{count}} intermediate step",
+      "turnSummarySteps_other": "{{count}} intermediate steps",
+      "turnSummaryTools_one": "{{count}} tool call",
+      "turnSummaryTools_other": "{{count}} tool calls",
+      "turnSummaryWorkedSteps_one": "Worked for {{duration}} · {{count}} step",
+      "turnSummaryWorkedSteps_other": "Worked for {{duration}} · {{count}} steps",
+      "turnSummaryWorkedTools_one": "Worked for {{duration}} · {{count}} tool call",
+      "turnSummaryWorkedTools_other": "Worked for {{duration}} · {{count}} tool calls",
       "workedFor": "Worked for {{duration}}",
       "workspaceTools": "Workspace Tools"
     },
