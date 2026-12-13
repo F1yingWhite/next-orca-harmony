@@ -3,6 +3,18 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.14] - 2026-12-14
+
+### 中文更新说明
+
+- 新增运行中 Bot / 智能体会话的中断与暂停控制（#8）：当会话正在运行且输入框为空时，发送按钮自动切换为停止按钮，支持调用 `agentSession.cancel`（兼容 `agent-session.conversation-stop.v1` 能力检测与旧版主机 `turnId` 回退）以及终端会话 `\x1b` 中断。
+- 会话顶部菜单新增运行态「停止当前回合」入口，Bot 列表卡片长按菜单新增「暂停 / 恢复 Bot」快捷操作，并补齐 11 种语言文案。
+
+### English Release Notes
+
+- Added turn interrupt and bot pause controls for running bot & agent sessions (#8): the composer Send button swaps to a Stop button while a turn is running with an empty draft, invoking `agentSession.cancel` (with `agent-session.conversation-stop.v1` capability gating and legacy `turnId` fallback) or `\x1b` for terminal-backed sessions.
+- Added a "Stop turn" action in session header menus when a turn is active, plus a "Pause bot / Resume bot" shortcut in Bots tab card context menus across all 11 locales.
+
 ## [0.1.13] - 2026-12-14
 
 ### 中文更新说明
