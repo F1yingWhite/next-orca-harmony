@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { AGC_BASE, agcRequest, fetchAuthHeaders } from './agc-auth.mjs'
+import { handleStopOldTestVersions, resolveActiveTaskId } from './agc-test-versions.mjs'
 import {
   ROOT_DIR,
   loadAgcConfig,
@@ -16,10 +17,8 @@ const README_PATH = resolve(ROOT_DIR, 'README.md')
 export function syncInviteLinkInReadme({ taskId, code, expireDate }) {
   const raw = readFileSync(README_PATH, 'utf8')
   const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${taskId}&invitationCode=${code}`
-  const linkPattern = new RegExp(
-    `https://appgallery\\.huawei\\.com/link/invite-test-wap\\?taskId=${taskId}(?:&invitationCode=[A-Za-z0-9_-]+)?`,
-    'g'
-  )
+  const linkPattern =
+    /https:\/\/appgallery\.huawei\.com\/link\/invite-test-wap\?taskId=[^&)\s"'`]+(?:&invitationCode=[^&)\s"'`]+)?/g
   let next = raw.replace(linkPattern, inviteUrl)
   next = next.replace(/（邀请码 `[^`]+`/g, `（邀请码 \`${code}\``)
   if (expireDate) {
@@ -438,6 +437,68 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     return out
   }
 
+  if (subcommand === 'stop-old') {
+    return handleStopOldTestVersions(cfg, flags, dryRun)
+  }
+
+  if (subcommand === 'invite-sync') {
+    const syncReadme = Boolean(flags['sync-readme'])
+    const listUrl = `${AGC_BASE}/api/app-test/v1/test-group/invitation-code?groupId=${encodeURIComponent(cfg.testGroupId)}`
+    if (dryRun) {
+      const taskIdPreview =
+        typeof flags['task-id'] === 'string' && flags['task-id'].trim()
+          ? flags['task-id'].trim()
+          : `<LATEST_ACTIVE_TASK_ID (fallback: ${cfg.taskId})>`
+      console.log(
+        `[dry-run] GET ${AGC_BASE}/api/publish/v3/app-info?appId=${cfg.appId}&releaseType=6&versionId=<LATEST_ACTIVE_VERSION_ID>`
+      )
+      console.log(`[dry-run] GET ${listUrl} (header appId=${cfg.appId})`)
+      console.log(
+        `[dry-run] resulting share URL pattern: https://appgallery.huawei.com/link/invite-test-wap?taskId=${taskIdPreview}&invitationCode=<ACTIVE_CODE>`
+      )
+      if (syncReadme) {
+        console.log(`[dry-run] would update invite URLs in ${README_PATH}`)
+      }
+      return { dryRun: true, listUrl, syncReadme }
+    }
+    const baseHeaders = await fetchAuthHeaders(cfg)
+    const resolvedTask = await resolveActiveTaskId(cfg, baseHeaders, flags)
+    const inviteRes = await agcRequest(listUrl, {
+      method: 'GET',
+      headers: { ...baseHeaders, appId: cfg.appId }
+    })
+    const codes =
+      inviteRes?.invitationCodes ??
+      inviteRes?.invitationCodeList ??
+      inviteRes?.data?.invitationCodes ??
+      inviteRes?.data?.invitationCodeList ??
+      []
+    const activeCode = codes.find((entry) => entry?.status === 1) ?? codes[0]
+    const code = activeCode?.invitationCode ?? activeCode?.code
+    if (!code) {
+      throw new Error(`No invitation code found in AGC invite-list: ${JSON.stringify(inviteRes)}`)
+    }
+    const expireDate = activeCode?.endTime
+      ? new Date(Number(activeCode.endTime)).toISOString().slice(0, 10)
+      : undefined
+    const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${resolvedTask.taskId}&invitationCode=${code}`
+    const readmeSync = syncReadme
+      ? syncInviteLinkInReadme({ taskId: resolvedTask.taskId, code, expireDate })
+      : null
+    const summary = {
+      code,
+      taskId: resolvedTask.taskId,
+      taskIdSource: resolvedTask.source,
+      versionId: resolvedTask.versionId,
+      versionName: resolvedTask.versionName,
+      inviteUrl,
+      expireDate,
+      readmeSync
+    }
+    console.log(JSON.stringify(summary, null, 2))
+    return summary
+  }
+
   if (subcommand === 'invite-refresh') {
     const invitationCodeInviteLimit = flags.max ? Number(flags.max) : 10000
     const invitationCodeValidDays = flags.days ? Number(flags.days) : 30
@@ -449,7 +510,11 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
       invitationCodeInviteLimit
     }
     if (dryRun) {
-      const sampleUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${cfg.taskId}&invitationCode=<NEW_CODE>`
+      const taskIdPreview =
+        typeof flags['task-id'] === 'string' && flags['task-id'].trim()
+          ? flags['task-id'].trim()
+          : cfg.taskId
+      const sampleUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${taskIdPreview}&invitationCode=<NEW_CODE>`
       console.log(
         `[dry-run] POST ${url} (header appId=${cfg.appId}) body=${JSON.stringify(payload)}`
       )
@@ -459,7 +524,9 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
       }
       return { dryRun: true, payload, sampleUrl, syncReadme }
     }
-    const headers = { ...(await fetchAuthHeaders(cfg)), appId: cfg.appId }
+    const baseHeaders = await fetchAuthHeaders(cfg)
+    const resolvedTask = await resolveActiveTaskId(cfg, baseHeaders, flags)
+    const headers = { ...baseHeaders, appId: cfg.appId }
     const out = await agcRequest(url, {
       method: 'POST',
       headers,
@@ -472,17 +539,26 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     const expireDate = out?.endTime
       ? new Date(Number(out.endTime)).toISOString().slice(0, 10)
       : undefined
-    const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${cfg.taskId}&invitationCode=${code}`
+    const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${resolvedTask.taskId}&invitationCode=${code}`
     const readmeSync = syncReadme
-      ? syncInviteLinkInReadme({ taskId: cfg.taskId, code, expireDate })
+      ? syncInviteLinkInReadme({ taskId: resolvedTask.taskId, code, expireDate })
       : null
-    const summary = { code, inviteUrl, expireDate, readmeSync }
+    const summary = {
+      code,
+      taskId: resolvedTask.taskId,
+      taskIdSource: resolvedTask.source,
+      versionId: resolvedTask.versionId,
+      versionName: resolvedTask.versionName,
+      inviteUrl,
+      expireDate,
+      readmeSync
+    }
     console.log(JSON.stringify(summary, null, 2))
     return summary
   }
 
   throw new Error(
-    `Unknown agc subcommand "${subcommand}". Expected: doctor | upload | submit | cancel | status | invite-list | invite-refresh`
+    `Unknown agc subcommand "${subcommand}". Expected: doctor | upload | submit | cancel | stop-old | status | invite-list | invite-sync | invite-refresh`
   )
 }
 
