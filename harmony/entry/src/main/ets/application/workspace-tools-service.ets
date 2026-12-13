@@ -217,8 +217,8 @@ export async function listWorkspaceFilesAndSkills(
   }
 
   try {
-    const skillParams: Record<string, Object> = worktreeId ? { 'worktree': worktreeId } : {};
-    const res = readResult(await client.request('skills.list', skillParams));
+    const skillParams: Record<string, Object> = worktreeId ? { 'worktreeId': worktreeId } : {};
+    const res = readResult(await client.request('skills.discover', skillParams));
     const skills = (res['skills'] ?? res['items']) as Object[] | undefined;
     if (Array.isArray(skills)) {
       for (let i = 0; i < skills.length; i++) {
@@ -331,7 +331,8 @@ export async function commitGitChanges(
 export async function loadMcpServers(client: DirectTransport): Promise<McpServerItem[]> {
   let rawList: Object[] = [];
   try {
-    const res = readResult(await client.request('mcp.listServers'));
+    const emptyParams: Record<string, Object> = {};
+    const res = readResult(await client.request('mcpServers.list', emptyParams));
     if (Array.isArray(res['servers'])) {
       rawList = res['servers'] as Object[];
     }
@@ -363,12 +364,23 @@ export async function loadMcpServers(client: DirectTransport): Promise<McpServer
       if (!id) {
         continue;
       }
+      const signInObj = rec['signIn'] && typeof rec['signIn'] === 'object'
+        ? (rec['signIn'] as Record<string, Object>)
+        : null;
+      const signInState = signInObj && typeof signInObj['state'] === 'string'
+        ? (signInObj['state'] as string)
+        : '';
+      const rawStatus = typeof rec['status'] === 'string' ? (rec['status'] as string) : '';
+      const status = rawStatus || (signInState === 'required' ? 'idle' : 'connected');
+      const command = typeof rec['command'] === 'string'
+        ? (rec['command'] as string)
+        : (typeof rec['detail'] === 'string' ? (rec['detail'] as string) : '');
       parsed.push({
         id: id,
         name: typeof rec['name'] === 'string' ? rec['name'] as string : id,
-        status: typeof rec['status'] === 'string' ? rec['status'] as string : 'connected',
+        status: status,
         transport: typeof rec['transport'] === 'string' ? rec['transport'] as string : 'stdio',
-        command: typeof rec['command'] === 'string' ? rec['command'] as string : '',
+        command: command,
         toolCount: typeof rec['toolCount'] === 'number' ? rec['toolCount'] as number : 0
       });
     }

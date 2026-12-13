@@ -29,6 +29,7 @@ import {
   approvalRequest,
   BotChatEntry,
   chatAgents,
+  conversationCommandRequest,
   createChatParams,
   createMobileNativeChatController,
   createMobileStructuredChatController,
@@ -811,14 +812,20 @@ export class SessionStore {
     if (this.service && this.catalogStore.connectedIds.includes(targetHostId)) {
       const client = this.service.client(targetHostId);
       try {
-        const params: Record<string, Object> = { 'botId': targetBotId, 'sessionId': chatId };
-        await client.request('bots.session.close', params);
+        const params: Record<string, Object> = { 'sessionId': chatId };
+        await client.request('agentSession.close', params);
       } catch {
-        try {
-          const fallbackParams: Record<string, Object> = { 'tabId': chatId };
-          await client.request('session.tabs.close', fallbackParams);
-        } catch {
-          // Best-effort close
+        const botWorktree = targetBotId ? `bot:${targetBotId}` : '';
+        if (botWorktree) {
+          try {
+            const fallbackParams: Record<string, Object> = {
+              'worktree': botWorktree,
+              'tabId': chatId
+            };
+            await client.request('session.tabs.close', fallbackParams);
+          } catch {
+            // Best-effort close
+          }
         }
       }
       if (targetBotId) {
@@ -1194,20 +1201,25 @@ export class SessionStore {
       return false;
     }
     const client = this.service.client(targetHostId);
-    try {
-      const params: Record<string, Object> = { 'sessionId': sessionId };
-      await client.request('agentSession.compact', params);
-      this.kits?.haptics.notify('success');
-      this.bridge.notifyImmediate('chat');
-      return true;
-    } catch {
-      const outcome = await sendChat(client, sessionId, this.chatFence, '/compact');
-      if (outcome === 'accepted') {
-        this.kits?.haptics.notify('success');
-        return true;
+    if (this.chatFence >= 0) {
+      try {
+        const params = conversationCommandRequest(sessionId, this.chatFence, 'compact', util.generateRandomUUID());
+        const res = readResult(await client.request('agentSession.conversationCommand', params));
+        if (res['accepted'] !== false && res['state'] !== 'unknown') {
+          this.kits?.haptics.notify('success');
+          this.bridge.notifyImmediate('chat');
+          return true;
+        }
+      } catch {
+        // Fall back to /compact slash message on older hosts
       }
-      return false;
     }
+    const outcome = await sendChat(client, sessionId, this.chatFence, '/compact');
+    if (outcome === 'accepted') {
+      this.kits?.haptics.notify('success');
+      return true;
+    }
+    return false;
   }
 
   async listWorkspaceFilesAndSkills(hostId: string, worktreeId: string): Promise<string[]> {
@@ -1263,8 +1275,8 @@ export class SessionStore {
     }
 
     try {
-      const skillParams: Record<string, Object> = worktreeId ? { 'worktree': worktreeId } : {};
-      const res = readResult(await client.request('skills.list', skillParams));
+      const skillParams: Record<string, Object> = worktreeId ? { 'worktreeId': worktreeId } : {};
+      const res = readResult(await client.request('skills.discover', skillParams));
       const skills = (res['skills'] ?? res['items']) as Object[] | undefined;
       if (Array.isArray(skills)) {
         for (let i = 0; i < skills.length; i++) {
