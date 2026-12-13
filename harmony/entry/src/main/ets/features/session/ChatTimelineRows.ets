@@ -71,6 +71,53 @@ function formatTurnDuration(ms: number): string {
   return t('session.screen.durationSec', p);
 }
 
+function formatTurnSummaryLabel(durationMs: number, toolCount: number, intermediateStepCount: number): string {
+  const durationText = formatTurnDuration(durationMs);
+  if (toolCount > 0) {
+    const p: I18nParams = {};
+    p['count'] = toolCount;
+    if (durationText) {
+      p['duration'] = durationText;
+      return t('session.screen.turnSummaryWorkedTools_one', p);
+    }
+    return t('session.screen.turnSummaryTools_one', p);
+  }
+  const stepCount = Math.max(1, intermediateStepCount);
+  const p: I18nParams = {};
+  p['count'] = stepCount;
+  if (durationText) {
+    p['duration'] = durationText;
+    return t('session.screen.turnSummaryWorkedSteps_one', p);
+  }
+  return t('session.screen.turnSummarySteps_one', p);
+}
+
+@Builder
+function chatUnreadBadgeDivider(breakpoint: BreakpointType) {
+  Row({ space: OrcaSpacing.SM }) {
+    Divider()
+      .layoutWeight(1)
+      .color($r('app.color.orca_blue'))
+      .opacity(0.45)
+    Text(t('common.newBadge'))
+      .fontSize($r('app.float.orca_badge_size'))
+      .fontWeight(FontWeight.Bold)
+      .fontColor($r('app.color.orca_button_primary_fg'))
+      .backgroundColor($r('app.color.orca_blue'))
+      .borderRadius(OrcaRadius.PILL)
+      .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
+      .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+    Divider()
+      .layoutWeight(1)
+      .color($r('app.color.orca_blue'))
+      .opacity(0.45)
+  }
+  .width('100%')
+  .constraintSize({ maxWidth: contentMaxWidth(breakpoint) })
+  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XS, bottom: OrcaSpacing.SM })
+  .alignItems(VerticalAlign.Center)
+}
+
 function toolCategorySymbol(category: ChatToolCategory): Resource {
   if (category === 'read') {
     return $r('sys.symbol.eye');
@@ -250,6 +297,76 @@ export struct ChatEmptyStateView {
 }
 
 @ComponentV2
+export struct ChatTurnSummaryRowView {
+  @Param expanded: boolean = false;
+  @Param durationMs: number = 0;
+  @Param toolCount: number = 0;
+  @Param intermediateStepCount: number = 0;
+  @Param breakpoint: BreakpointType = 'sm';
+  @Param isFirstUnread: boolean = false;
+  @Event onToggle: () => void = () => {};
+
+  private summaryText(): string {
+    return formatTurnSummaryLabel(this.durationMs, this.toolCount, this.intermediateStepCount);
+  }
+
+  build() {
+    Column() {
+      if (this.isFirstUnread) {
+        chatUnreadBadgeDivider(this.breakpoint)
+      }
+
+      Row() {
+        Row({ space: OrcaSpacing.XSM }) {
+          SymbolGlyph(this.durationMs > 0 ? OrcaIcons.CLOCK : $r('sys.symbol.wrench_and_screwdriver'))
+            .fontSize(OrcaIconSize.SM)
+            .fontColor([this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+          Text(this.summaryText())
+            .fontSize($r('app.float.orca_meta_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.expanded ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+            .constraintSize({ maxWidth: '82%' })
+          SymbolGlyph(this.expanded ? OrcaIcons.CHEVRON_DOWN : OrcaIcons.CHEVRON_RIGHT)
+            .fontSize(OrcaIconSize.XS)
+            .fontColor([this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+        }
+        .constraintSize({ minHeight: 34 })
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 6, bottom: 6 })
+        .backgroundColor(this.expanded ? $r('app.color.orca_accent') : $r('app.color.orca_panel'))
+        .borderRadius(OrcaRadius.PILL)
+        .border({
+          width: 0.5,
+          color: this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_border')
+        })
+        .alignItems(VerticalAlign.Center)
+        .responseRegion({ x: 0, y: -5, width: '100%', height: 44 })
+        .stateStyles({
+          normal: { .opacity(1) },
+          pressed: { .opacity(0.76) }
+        })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+        .hoverEffect(HoverEffect.Highlight)
+        .accessibilityGroup(true)
+        .accessibilityText(this.summaryText())
+        .onClick(() => {
+          systemKits.haptics.impact('selection');
+          this.onToggle();
+        })
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
+      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+      .justifyContent(FlexAlign.Start)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+}
+
+@ComponentV2
 export struct ChatTimelineRowView {
   @Require @Param row: ChatRow;
   @Param isDark: boolean = false;
@@ -258,6 +375,8 @@ export struct ChatTimelineRowView {
   @Param breakpoint: BreakpointType = 'sm';
   @Param isFirstUnread: boolean = false;
   @Param demoMode: boolean = false;
+  @Param hideInlineWorkParts: boolean = false;
+  @Param suppressInlineWorkSummary: boolean = false;
 
   @Param maskText: (text: string) => string = (text: string) => text;
   @Event onOpenLink: (url: string) => void = () => {};
@@ -1438,8 +1557,8 @@ export struct ChatTimelineRowView {
           this.botItemNoteCardView(row.botItemNote)
         }
 
-        if (row.tools && row.tools.length > 0) {
-          if (!this.hasRunningTool(row.tools) && (this.activeBot !== null || row.tools.length > 1 || (row.turnDurationMs ?? 0) > 0)) {
+        if (!this.hideInlineWorkParts && row.tools && row.tools.length > 0) {
+          if (!this.suppressInlineWorkSummary && !this.hasRunningTool(row.tools) && (this.activeBot !== null || row.tools.length > 1 || (row.turnDurationMs ?? 0) > 0)) {
             Column({ space: 0 }) {
               Row({ space: OrcaSpacing.XSM }) {
                 Text(
@@ -1496,11 +1615,11 @@ export struct ChatTimelineRowView {
           }
         }
 
-        if (row.subagents && row.subagents.length > 0) {
+        if (!this.hideInlineWorkParts && row.subagents && row.subagents.length > 0) {
           this.subagentGroupView(row.subagents, row.id)
         }
 
-        if (row.backgroundTasks && row.backgroundTasks.length > 0) {
+        if (!this.hideInlineWorkParts && row.backgroundTasks && row.backgroundTasks.length > 0) {
           this.backgroundTaskListView(row.backgroundTasks)
         }
 
@@ -1568,28 +1687,7 @@ export struct ChatTimelineRowView {
   build() {
     Column() {
       if (this.isFirstUnread) {
-        Row({ space: OrcaSpacing.SM }) {
-          Divider()
-            .layoutWeight(1)
-            .color($r('app.color.orca_blue'))
-            .opacity(0.45)
-          Text(t('common.newBadge'))
-            .fontSize($r('app.float.orca_badge_size'))
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.orca_button_primary_fg'))
-            .backgroundColor($r('app.color.orca_blue'))
-            .borderRadius(OrcaRadius.PILL)
-            .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
-            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-          Divider()
-            .layoutWeight(1)
-            .color($r('app.color.orca_blue'))
-            .opacity(0.45)
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
-        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XS, bottom: OrcaSpacing.SM })
-        .alignItems(VerticalAlign.Center)
+        chatUnreadBadgeDivider(this.breakpoint)
       }
 
       Column() {

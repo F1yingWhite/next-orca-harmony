@@ -37,6 +37,7 @@ export struct SessionHeaderBar {
   @Param canCloseCurrentTab: boolean = false;
   @Param hasOtherClosableTabs: boolean = false;
   @Param menuEnabled: boolean = true;
+  @Param alwaysShowFullMessages: boolean = false;
 
   @Local private backBounceTrigger: number = 0;
 
@@ -61,6 +62,7 @@ export struct SessionHeaderBar {
   @Event onOpenLayout: () => void = () => {};
   @Event onCloseCurrentTab: () => void = () => {};
   @Event onCloseOtherTabs: () => void = () => {};
+  @Event onToggleAlwaysShowFullMessages: () => void = () => {};
 
   @Builder
   private sessionMenu() {
@@ -155,6 +157,20 @@ export struct SessionHeaderBar {
         }
       }
 
+      if (this.chatMode) {
+        MenuItemGroup() {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier(
+              this.alwaysShowFullMessages ? $r('sys.symbol.checkmark_circle_fill') : OrcaIcons.PLAN
+            ).fontColor([
+              this.alwaysShowFullMessages ? $r('app.color.orca_blue') : $r('app.color.orca_foreground')
+            ]),
+            content: t('session.screen.alwaysShowFullMessages')
+          })
+            .onClick(() => this.onToggleAlwaysShowFullMessages())
+        }
+      }
+
       if (this.canCloseCurrentTab) {
         MenuItemGroup() {
           MenuItem({
@@ -195,6 +211,17 @@ export struct SessionHeaderBar {
         content: t('session.screen.automations')
       })
         .onClick(() => this.onOpenBotAutomations())
+      if (this.chatMode) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(
+            this.alwaysShowFullMessages ? $r('sys.symbol.checkmark_circle_fill') : OrcaIcons.PLAN
+          ).fontColor([
+            this.alwaysShowFullMessages ? $r('app.color.orca_blue') : $r('app.color.orca_foreground')
+          ]),
+          content: t('session.screen.alwaysShowFullMessages')
+        })
+          .onClick(() => this.onToggleAlwaysShowFullMessages())
+      }
     }
   }
 

@@ -7,6 +7,8 @@ import { evaluateCompat } from '../main/ets/protocol/protocol-version';
 import { readResult, readTerminalAccepted, readWorktrees, RpcFailure, RpcRefusal, RpcResponse } from '../main/ets/protocol/reply-readers';
 import { DirectTransport, StreamListener } from '../main/ets/transport/direct-transport';
 import { SendOutcome, SessionCommandService } from '../main/ets/application/session-command-service';
+import { ChatRow, ChatToolItem } from '../main/ets/application/chat-transcript';
+import { buildCollapsedChatTimeline } from '../main/ets/features/session/chat-turn-collapse';
 
 interface TabChoice { id:string; isActive:boolean; }
 
@@ -268,6 +270,94 @@ export default function localUnitTest(): void {
       const outcome: SendOutcome = await service.sendApproval(transport, 'term-1', 'n');
       expect(outcome).assertEqual('unknown');
       expect(transport.calls.length).assertEqual(1);
+    });
+
+    it('Issue #2 turn collapse hides settled intermediate steps while preserving conclusion, active turns, and attention rows', 0, () => {
+      const doneTool: ChatToolItem = {
+        callId: 'c1',
+        name: 'Read',
+        category: 'read',
+        summary: 'a.ts',
+        inputDetail: 'a.ts',
+        output: 'ok',
+        state: 'completed',
+        endedAs: 'completed',
+        isError: false,
+        durationMs: 400
+      };
+      const runningTool: ChatToolItem = {
+        callId: 'c2',
+        name: 'Terminal',
+        category: 'terminal',
+        summary: 'test',
+        inputDetail: 'test',
+        output: '',
+        state: 'running',
+        endedAs: '',
+        isError: false,
+        durationMs: 0
+      };
+
+      const rows: ChatRow[] = [
+        { id: 'u1', role: 'user', text: 'Fix bug' },
+        { id: 'r1', role: 'reasoning', text: 'Thinking' },
+        { id: 'a1', role: 'assistant', text: 'Checking file', tools: [doneTool] },
+        { id: 'err1', role: 'system', text: 'Lint failed', messageCategory: 'error' },
+        { id: 'a2', role: 'assistant', text: 'Done.', turnRecordDurationMs: 12000 },
+        { id: 'u2', role: 'user', text: 'Simple?' },
+        { id: 'a3', role: 'assistant', text: 'Yes.' },
+        { id: 'u3', role: 'user', text: 'Run test' },
+        { id: 'a4', role: 'assistant', text: 'Running', tools: [runningTool] }
+      ];
+
+      const collapsed = buildCollapsedChatTimeline(rows, {
+        isBotSession: false,
+        isSessionWorking: true,
+        expandedTurnKeys: new Set<string>(),
+        alwaysShowFullMessages: false
+      });
+
+      const keys = collapsed.map((e) => e.entryKey);
+      // Turn 1: u1, turnSummary:u1, err1 (error never hidden), a2 (final conclusion). r1 & a1 are collapsed.
+      // Turn 2: u2, a3 (no intermediate steps -> no summary bar).
+      // Turn 3: u3, a4 (running tool + working session -> kept expanded, no summary bar).
+      expect(keys.join(',')).assertEqual('u1,turnSummary:u1,err1,a2,u2,a3,u3,a4');
+      expect(collapsed[1].toolCount).assertEqual(1);
+      expect(collapsed[1].durationMs).assertEqual(12000);
+      expect(collapsed[1].expanded).assertFalse();
+
+      const settledRows: ChatRow[] = [
+        { id: 'u1', role: 'user', text: 'Fix bug' },
+        { id: 'r1', role: 'reasoning', text: 'Thinking' },
+        { id: 'a1', role: 'assistant', text: 'Checking file', tools: [doneTool] },
+        { id: 'err1', role: 'system', text: 'Lint failed', messageCategory: 'error' },
+        { id: 'a2', role: 'assistant', text: 'Done.', turnRecordDurationMs: 12000 },
+        { id: 'u2', role: 'user', text: 'Simple?' },
+        { id: 'a3', role: 'assistant', text: 'Yes.' },
+        { id: 'u3', role: 'user', text: 'Run test' },
+        { id: 'a4', role: 'assistant', text: 'Finished', tools: [doneTool] }
+      ];
+
+      const expanded = buildCollapsedChatTimeline(settledRows, {
+        isBotSession: false,
+        isSessionWorking: false,
+        expandedTurnKeys: new Set<string>(['u1']),
+        alwaysShowFullMessages: false
+      });
+      expect(expanded.map((e) => e.entryKey).join(',')).assertEqual('u1,turnSummary:u1,r1,a1,err1,a2,u2,a3,u3,turnSummary:u3,a4');
+      expect(expanded[1].expanded).assertTrue();
+      // Settled turn 3 has a single row with a tool + prose -> summary bar + hidden inline tools on a4.
+      expect(expanded[expanded.length - 1].hideInlineWorkParts).assertTrue();
+
+      const full = buildCollapsedChatTimeline(settledRows, {
+        isBotSession: false,
+        isSessionWorking: false,
+        expandedTurnKeys: new Set<string>(),
+        alwaysShowFullMessages: true
+      });
+      expect(full.map((e) => e.entryKey).join(',')).assertEqual('u1,r1,a1,err1,a2,u2,a3,u3,a4');
+      expect(full[full.length - 1].hideInlineWorkParts).assertFalse();
+      expect(full[full.length - 1].suppressInlineWorkSummary).assertTrue();
     });
   });
 }

@@ -1668,6 +1668,7 @@
     "screen": {
       "agentHistory": "智能体历史",
       "allowAutoClose": "允许自动关闭",
+      "alwaysShowFullMessages": "始终显示完整消息",
       "approvalBadge": "需要审批",
       "automations": "自动化",
       "back": "返回",
@@ -1756,6 +1757,14 @@
       "toolInput": "参数",
       "toolOutput": "输出",
       "triggerAndEvent": "触发详情",
+      "turnSummarySteps_one": "{{count}} 个中间步骤",
+      "turnSummarySteps_other": "{{count}} 个中间步骤",
+      "turnSummaryTools_one": "{{count}} 次工具调用",
+      "turnSummaryTools_other": "{{count}} 次工具调用",
+      "turnSummaryWorkedSteps_one": "已工作 {{duration}} · {{count}} 个步骤",
+      "turnSummaryWorkedSteps_other": "已工作 {{duration}} · {{count}} 个步骤",
+      "turnSummaryWorkedTools_one": "已工作 {{duration}} · {{count}} 次工具调用",
+      "turnSummaryWorkedTools_other": "已工作 {{duration}} · {{count}} 次工具调用",
       "workedFor": "已工作 {{duration}}",
       "workspaceTools": "工作区工具"
     },

@@ -190,6 +190,9 @@ export interface ChatRow {
   taskHeading?: string;
   pending?: boolean;
   pendingClientId?: string;
+  turnKey?: string;
+  turnIsRunning?: boolean;
+  turnRecordDurationMs?: number;
 }
 
 export interface ChatPage {
@@ -434,6 +437,11 @@ function readBlockStringField(blocks: Record<string, Object>[], key: string): st
 interface OrderedChatRow {
   order: number;
   row: ChatRow;
+}
+
+interface TurnRecordMeta {
+  isRunning: boolean;
+  durationMs: number;
 }
 
 function extractAgentSender(
@@ -1146,6 +1154,9 @@ export function projectChatPageFromEntries(
   const rows: ChatRow[] = [];
   const rawBodyById: Map<string, Record<string, Object>> = new Map();
   const rawEntryById: Map<string, Record<string, Object>> = new Map();
+  const turnMetaByItemId: Map<string, TurnRecordMeta> = new Map();
+  const turnIdByUserItemId: Map<string, string> = new Map();
+  const turnItemIdByRowId: Map<string, string> = new Map();
   const orderedRows: OrderedChatRow[] = [];
   if (structured) {
     for (let idx = 0; idx < (entries as Object[]).length; idx++) {
@@ -1155,6 +1166,41 @@ export function projectChatPageFromEntries(
       if (typeof itemId === 'string' && body) {
         rawBodyById.set(itemId, body);
         rawEntryById.set(itemId, rawEntry);
+        const turnScope = rawEntry['turnScope'] as Record<string, Object> | undefined;
+        if (turnScope && typeof turnScope === 'object' && turnScope['kind'] === 'turn') {
+          const scopedId = turnScope['turnItemId'];
+          if (typeof scopedId === 'string' && scopedId.length > 0) {
+            turnItemIdByRowId.set(itemId, scopedId);
+          }
+        }
+        const turnBody = body['kind'] === 'turn'
+          ? body
+          : (body['kind'] === 'status' ? (body['turnLifecycle'] as Record<string, Object> | undefined) : undefined);
+        if (turnBody && typeof turnBody === 'object') {
+          const turnState = typeof turnBody['state'] === 'string' ? (turnBody['state'] as string) : '';
+          let turnDuration = 0;
+          if (
+            typeof turnBody['durationMs'] === 'number' &&
+            Number.isFinite(turnBody['durationMs']) &&
+            (turnBody['durationMs'] as number) > 0
+          ) {
+            turnDuration = turnBody['durationMs'] as number;
+          } else if (
+            typeof turnBody['completedAt'] === 'number' &&
+            typeof turnBody['startedAt'] === 'number' &&
+            (turnBody['completedAt'] as number) > (turnBody['startedAt'] as number)
+          ) {
+            turnDuration = (turnBody['completedAt'] as number) - (turnBody['startedAt'] as number);
+          }
+          turnMetaByItemId.set(itemId, {
+            isRunning: turnState === 'running',
+            durationMs: turnDuration
+          });
+          const userItemId = turnBody['userItemId'];
+          if (typeof userItemId === 'string' && userItemId.length > 0) {
+            turnIdByUserItemId.set(userItemId, itemId);
+          }
+        }
         const seq = typeof rawEntry['sequence'] === 'number' ? (rawEntry['sequence'] as number) : idx;
         const seqIdx = typeof rawEntry['sequenceIndex'] === 'number' ? (rawEntry['sequenceIndex'] as number) : 0;
         const extra = projectUncoveredJournalEntry(rawEntry, seq * 1000 + seqIdx, richMarkdownCheck);
@@ -1433,14 +1479,33 @@ export function projectChatPageFromEntries(
           deliveryFailed: deliveryFailed ? true : undefined,
           deliveryFailureReason: deliveryFailureReason || undefined,
           mergedUpdateCount: mergedUpdateCount > 0 ? mergedUpdateCount : undefined,
-          taskHeading: taskHeading || undefined
+          taskHeading: taskHeading || undefined,
+          turnIsRunning: role === 'reasoning' && rawBody?.['state'] === 'running' ? true : undefined
         }
       });
     }
   }
   orderedRows.sort((a: OrderedChatRow, b: OrderedChatRow) => a.order - b.order);
   for (const item of orderedRows) {
-    rows.push(item.row);
+    const row = item.row;
+    const baseId = row.id.endsWith(':reasoning') ? row.id.slice(0, -':reasoning'.length) : row.id;
+    const scopedTurnId =
+      turnItemIdByRowId.get(row.id) ??
+      turnItemIdByRowId.get(baseId) ??
+      turnIdByUserItemId.get(row.id);
+    if (scopedTurnId) {
+      row.turnKey = scopedTurnId;
+      const meta = turnMetaByItemId.get(scopedTurnId);
+      if (meta) {
+        if (meta.isRunning) {
+          row.turnIsRunning = true;
+        }
+        if (meta.durationMs > 0) {
+          row.turnRecordDurationMs = meta.durationMs;
+        }
+      }
+    }
+    rows.push(row);
   }
   if (session.providerId) {
     questionsCache.set(session.providerId, questions);
