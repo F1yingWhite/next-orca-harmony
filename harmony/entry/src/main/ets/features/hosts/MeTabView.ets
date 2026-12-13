@@ -163,7 +163,6 @@ export struct MeTabView {
   }
 
   private openSettingsRoute(route: string): void {
-    this.store.kits?.haptics.impact('selection');
     this.store.openRoute({ kind: 'settings', route: route });
   }
 
@@ -290,10 +289,10 @@ export struct MeTabView {
         })
         .accessibilityGroup(true)
         .onClick(() => {
+          this.store.kits?.haptics.impact('selection');
           if (this.store.hosts.length > 0) {
             this.openSettingsRoute(ROUTE_SETTINGS_DEVICES);
           } else {
-            this.store.kits?.haptics.impact('selection');
             this.onOpenPairSheet();
           }
         })

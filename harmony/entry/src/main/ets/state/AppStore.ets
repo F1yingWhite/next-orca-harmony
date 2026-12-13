@@ -1875,8 +1875,8 @@ export class AppStore {
           ]);
         })
       );
-      if (this.activeTab === 0 && !this.feedLoading) {
-        await this.refreshFeed();
+      if (this.activeTab === 0 && !this.feedStore.isFeedRefreshInFlight()) {
+        await this.refreshFeed(false, true);
       }
     } finally {
       this.liveSyncInFlight = false;
@@ -1896,8 +1896,8 @@ export class AppStore {
         this.service.refresh(hostId),
         this.feedStore.loadFeedBots(hostId, true)
       ]);
-      if (this.activeTab === 0 && !this.feedLoading) {
-        await this.refreshFeed();
+      if (this.activeTab === 0 && !this.feedStore.isFeedRefreshInFlight()) {
+        await this.refreshFeed(false, true);
       }
       this.scheduleLiveSync();
     } finally {
@@ -2279,8 +2279,12 @@ export class AppStore {
     this.feedStore.refreshActiveFeed();
   }
 
-  async refreshFeed(refreshHosts: boolean = false): Promise<void> {
-    await this.feedStore.refreshFeed(refreshHosts);
+  isFeedRefreshInFlight(): boolean {
+    return this.feedStore.isFeedRefreshInFlight();
+  }
+
+  async refreshFeed(refreshHosts: boolean = false, silent: boolean = false): Promise<void> {
+    await this.feedStore.refreshFeed(refreshHosts, silent);
   }
 
   toggleFeedQuestionOption(item: FeedItemModel, optionId: string): void {

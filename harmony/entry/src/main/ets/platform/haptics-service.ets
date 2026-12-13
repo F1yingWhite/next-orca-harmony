@@ -1,8 +1,11 @@
 import { vibrator } from '@kit.SensorServiceKit';
 import { HapticNotificationKind, HapticsService, HapticStyle } from './contracts';
 
+const IMPACT_COOLDOWN_MS = 50;
+
 export class HarmonyHapticsService implements HapticsService {
   private enabled: boolean = true;
+  private lastImpactAtMs: number = 0;
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -16,6 +19,11 @@ export class HarmonyHapticsService implements HapticsService {
     if (!this.enabled) {
       return;
     }
+    const now = Date.now();
+    if (now >= this.lastImpactAtMs && now - this.lastImpactAtMs < IMPACT_COOLDOWN_MS) {
+      return;
+    }
+    this.lastImpactAtMs = now;
     let duration = 12;
     if (style === 'selection') {
       duration = 8;

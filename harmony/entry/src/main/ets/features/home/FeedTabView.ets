@@ -109,6 +109,11 @@ export struct FeedTabView {
   }
 
   @Computed
+  get hasFeedItems(): boolean {
+    return this.needsYouItems.length > 0 || this.runningItems.length > 0 || this.unreadItems.length > 0;
+  }
+
+  @Computed
   get hasActiveFilterOrSearch(): boolean {
     return this.store.activeFeedFilterCount() > 0
       || this.store.feedFilterState.searchQuery.trim().length > 0;
@@ -453,7 +458,7 @@ export struct FeedTabView {
       } else {
         Refresh({ refreshing: this.refreshing!! }) {
           List({ space: OrcaSpacing.MD, scroller: this.listScroller }) {
-            if (this.needsYouItems.length === 0 && this.runningItems.length === 0 && this.unreadItems.length === 0) {
+            if (!this.hasFeedItems) {
               if (this.store.feedLoading) {
                 ListItem() {
                   Column({ space: OrcaSpacing.MD }) {
@@ -524,7 +529,7 @@ export struct FeedTabView {
             }
           }
           .cachedCount(6)
-          .contentEndOffset(floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp))
+          .contentEndOffset(this.hasFeedItems ? floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) : 0)
           .alignListItem(ListItemAlign.Center)
           .chainAnimation(true)
           .width('100%')

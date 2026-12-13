@@ -139,6 +139,8 @@ export class FeedStore {
   private feedStripActivityCache: Map<string, string> = new Map();
   private feedMultiSelectCache: Map<string, boolean> = new Map();
   private feedHydrationRevision: number = 0;
+  private feedRefreshInFlight: boolean = false;
+  private feedHasLoadedOnce: boolean = false;
 
   private liveViewTask: LiveViewAgentPayload | null = null;
   private activeLiveViewAnchor: LiveViewAgentPayload | null = null;
@@ -175,6 +177,10 @@ export class FeedStore {
     this.service = service;
     this.kits = kits;
     this.hooks = hooks;
+  }
+
+  isFeedRefreshInFlight(): boolean {
+    return this.feedRefreshInFlight;
   }
 
   applySavedFilter(filter: FeedFilterPreference): void {
@@ -927,6 +933,9 @@ export class FeedStore {
         }
       }
     }
+    if (this.feedItems.length === 0 && filtered.length === 0) {
+      return;
+    }
     this.feedItems = filtered;
   }
 
@@ -952,12 +961,12 @@ export class FeedStore {
       this.catalogStore.catalog = this.catalogStore.botsCatalog();
     }
     void this.syncLiveViewStatus();
-    if (this.catalogStore.activeTab === 0 && this.catalogStore.connectedIds.length > 0 && !this.feedLoading) {
-      void this.refreshFeed();
+    if (this.catalogStore.activeTab === 0 && this.catalogStore.connectedIds.length > 0 && !this.feedRefreshInFlight) {
+      void this.refreshFeed(false, true);
     }
   }
 
-  async refreshFeed(refreshHosts: boolean = false): Promise<void> {
+  async refreshFeed(refreshHosts: boolean = false, silent: boolean = false): Promise<void> {
     if (isDemoModeEffective(this.settingsState.demoModeEnabled)) {
       this.showcaseStripCache.forEach((strip: FeedCardActionStrip, key: string) => {
         if (!this.resolvedShowcaseFeedIds.has(key) && !this.feedStripCache.has(key)) {
@@ -975,7 +984,10 @@ export class FeedStore {
       return;
     }
     const rev = ++this.feedHydrationRevision;
-    this.feedLoading = true;
+    this.feedRefreshInFlight = true;
+    if (!silent && !this.feedHasLoadedOnce && this.feedItems.length === 0) {
+      this.feedLoading = true;
+    }
     this.refreshActiveFeed();
     this.bridge.notify();
 
@@ -1056,7 +1068,11 @@ export class FeedStore {
       }
     } finally {
       if (rev === this.feedHydrationRevision) {
-        this.feedLoading = false;
+        this.feedRefreshInFlight = false;
+        this.feedHasLoadedOnce = true;
+        if (this.feedLoading) {
+          this.feedLoading = false;
+        }
         this.bridge.notify();
       }
     }
@@ -1160,7 +1176,7 @@ export class FeedStore {
       void Promise.allSettled([
         this.service.refresh(targetHostId),
         this.loadFeedBots(targetHostId, true)
-      ]).then(() => this.refreshFeed());
+      ]).then(() => this.refreshFeed(false, true));
       return true;
     } catch (error) {
       const msg = (error as Error).message || t('platform.state.actionFailed');
@@ -1355,8 +1371,8 @@ export class FeedStore {
       this.hooks?.scheduleLiveSync();
       if (this.catalogStore.activeTab === 1) {
         this.catalogStore.catalog = this.catalogStore.botsCatalog();
-      } else if (this.catalogStore.activeTab === 0 && !this.feedLoading) {
-        void this.refreshFeed();
+      } else if (this.catalogStore.activeTab === 0 && !this.feedRefreshInFlight) {
+        void this.refreshFeed(false, true);
       }
       if (this.catalogStore.currentHost?.id === hostId) {
         this.catalogStore.updateComputerCards();
