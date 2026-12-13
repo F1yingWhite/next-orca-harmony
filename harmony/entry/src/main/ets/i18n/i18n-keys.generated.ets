@@ -532,6 +532,8 @@ export type HarmonyI18nKey =
   | "bots.usageLimit.continues"
   | "bots.usageLimit.continuesAt"
   | "bots.usageLimit.hitLimit"
+  | "chat.stopButton.stopAgent"
+  | "chat.stopButton.stoppingState"
   | "chat.streamFrame.streamEnded"
   | "chat.streamFrame.streamFailed"
   | "chats.delete.failed"
@@ -783,10 +785,12 @@ export type HarmonyI18nKey =
   | "home.harmony.openChat"
   | "home.harmony.openSession"
   | "home.harmony.pairedOnline"
+  | "home.harmony.pauseBot"
   | "home.harmony.pullToRefreshBot"
   | "home.harmony.pullToRefreshSession"
   | "home.harmony.read"
   | "home.harmony.reset"
+  | "home.harmony.resumeBot"
   | "home.harmony.retry"
   | "home.harmony.scanFailed"
   | "home.harmony.search"
@@ -1470,6 +1474,7 @@ export type HarmonyI18nKey =
   | "session.screen.skipped"
   | "session.screen.smartKeyStateChanged"
   | "session.screen.smartKeyUnconfirmed"
+  | "session.screen.stopTurn"
   | "session.screen.subagentBadge"
   | "session.screen.subagentWorking"
   | "session.screen.submitAnswer"
@@ -1545,6 +1550,8 @@ export type HarmonyI18nKey =
   | "session.terminalTabAgent.newBrowser"
   | "session.terminalTabAgent.terminal"
   | "session.terminalViewportResubscribe.fitFailed"
+  | "session.useNativeChatStop.stopNotSent"
+  | "session.useNativeChatStop.stopUnconfirmed"
   | "session.writeNotice.agentRefused"
   | "session.writeNotice.agentStarting"
   | "session.writeNotice.agentStillWorking"
@@ -2706,6 +2713,8 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.usageLimit.continues": "Continues {{time}}",
   "bots.usageLimit.continuesAt": "Continues at {{time}}",
   "bots.usageLimit.hitLimit": "Hit limit · resets {{time}}",
+  "chat.stopButton.stopAgent": "Stop the agent",
+  "chat.stopButton.stoppingState": "Stopping…",
   "chat.streamFrame.streamEnded": "Transcript stream ended",
   "chat.streamFrame.streamFailed": "Transcript stream failed",
   "chats.delete.failed": "Couldn't delete the chat",
@@ -2957,10 +2966,12 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.harmony.openChat": "Open Chat",
   "home.harmony.openSession": "Open Session",
   "home.harmony.pairedOnline": "{{paired}} paired · {{online}} online",
+  "home.harmony.pauseBot": "Pause bot",
   "home.harmony.pullToRefreshBot": "Pull to refresh or tap + to create a bot",
   "home.harmony.pullToRefreshSession": "Pull to refresh or tap + to start a session",
   "home.harmony.read": "Read",
   "home.harmony.reset": "Reset",
+  "home.harmony.resumeBot": "Resume bot",
   "home.harmony.retry": "Retry",
   "home.harmony.scanFailed": "Scan incomplete; try scanning again or paste code",
   "home.harmony.search": "Search",
@@ -3644,6 +3655,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.screen.skipped": "Skipped",
   "session.screen.smartKeyStateChanged": "Terminal state changed; pick again",
   "session.screen.smartKeyUnconfirmed": "Smart key not confirmed",
+  "session.screen.stopTurn": "Stop turn",
   "session.screen.subagentBadge": "Subagent",
   "session.screen.subagentWorking": "Subagent working...",
   "session.screen.submitAnswer": "Submit Answer",
@@ -3719,6 +3731,8 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.terminalTabAgent.newBrowser": "New Browser",
   "session.terminalTabAgent.terminal": "Terminal",
   "session.terminalViewportResubscribe.fitFailed": "Couldn't fit the terminal to this screen",
+  "session.useNativeChatStop.stopNotSent": "Stop not sent",
+  "session.useNativeChatStop.stopUnconfirmed": "Stop unconfirmed — check chat before retrying",
   "session.writeNotice.agentRefused": "The agent turned this down.",
   "session.writeNotice.agentStarting": "The agent is still starting.",
   "session.writeNotice.agentStillWorking": "The agent is still working.",

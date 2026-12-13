@@ -341,6 +341,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "Agent を停止",
+      "stoppingState": "停止中…"
+    },
     "streamFrame": {
       "streamEnded": "チャット履歴の受信が終了しました",
       "streamFailed": "チャット履歴の受信に失敗しました"
@@ -702,6 +706,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "ターミナルをこの画面に合わせられませんでした。"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "停止要求を送信できませんでした。",
+      "stopUnconfirmed": "停止を確認できませんでした。再試行前にチャットを確認してください。"
     },
     "writeNotice": {
       "agentRefused": "Agent がこれを拒否しました。",

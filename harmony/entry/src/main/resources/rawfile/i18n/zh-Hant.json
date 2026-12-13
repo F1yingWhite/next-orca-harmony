@@ -335,6 +335,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "停止代理程式",
+      "stoppingState": "正在停止…"
+    },
     "streamFrame": {
       "streamEnded": "對話記錄串流已結束",
       "streamFailed": "對話記錄串流失敗"
@@ -696,6 +700,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "無法將終端機調整為符合此螢幕的大小"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "未送出停止命令",
+      "stopUnconfirmed": "尚未確認是否已停止，請先查看聊天再重試"
     },
     "writeNotice": {
       "agentRefused": "代理程式拒絕了此請求。",

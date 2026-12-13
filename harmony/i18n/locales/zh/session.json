@@ -205,6 +205,7 @@
       "turnSummarySteps_one": "{{count}} 个中间步骤",
       "turnSummarySteps_other": "{{count}} 个中间步骤",
       "alwaysShowFullMessages": "始终显示完整消息",
+      "stopTurn": "停止当前回复",
       "approvalBadge": "需要审批",
       "questionBadge": "等待回答",
       "questionFallbackPrompt": "请选择或输入回答",

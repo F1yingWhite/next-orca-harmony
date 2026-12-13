@@ -434,6 +434,24 @@ export struct SessionScreen {
     return normalizeOrcaLiveState(botState || sessionState);
   }
 
+  private canStopActiveTurn(): boolean {
+    const session = this.store.currentSession;
+    if (!session || !this.store.chatMode) {
+      return false;
+    }
+    const isRunning = this.store.runningTurnId.length > 0 || this.activeLiveState() === 'working';
+    if (!isRunning) {
+      return false;
+    }
+    if (session.terminal) {
+      return true;
+    }
+    if (this.store.chatFence < 0) {
+      return false;
+    }
+    return this.store.runningTurnId.length > 0 || this.store.hostSupportsConversationStop();
+  }
+
   private activeStreamingPreview(): string {
     const raw = this.store.currentSession?.raw;
     if (!raw) {
@@ -2050,7 +2068,12 @@ export struct SessionScreen {
           ),
           menuEnabled: !this.terminalPanelBusy && this.store.connectedIds.includes(this.store.currentHost?.id ?? ''),
           alwaysShowFullMessages: this.alwaysShowFullMessages,
+          canStop: this.canStopActiveTurn(),
+          stoppingTurn: this.store.stoppingTurn,
           onToggleAlwaysShowFullMessages: () => this.toggleAlwaysShowFullMessages(),
+          onStopTurn: () => {
+            void this.store.cancelActiveTurn();
+          },
           onBackTap: () => {
             this.store.kits?.haptics.impact('selection');
             this.requestLeave();
@@ -2342,6 +2365,8 @@ export struct SessionScreen {
                   value: this.store.draft,
                   attachments: this.attachments,
                   sending: this.store.sending,
+                  canStop: this.canStopActiveTurn(),
+                  stopping: this.store.stoppingTurn,
                   composerEnabled: !!this.store.currentSession?.terminal || this.store.chatFence >= 0,
                   isDictating: this.isDictating,
                   supportsDictation: this.store.kits?.dictation.isAvailable() ?? false,
@@ -2356,6 +2381,9 @@ export struct SessionScreen {
                   resolvedThumbnails: this.resolvedThumbnails,
                   loadingThumbnailKeys: this.loadingThumbnailKeys,
                   onChange: (text: string) => this.store.updateDraft(text),
+                  onStop: () => {
+                    void this.store.cancelActiveTurn();
+                  },
                   onSelectModel: (modelId: string, effort?: string) => {
                     const hostId = this.store.currentHost?.id ?? '';
                     const sid = this.store.currentSession?.providerId ?? '';

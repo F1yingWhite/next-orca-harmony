@@ -62,6 +62,17 @@ export function conversationCommandRequest(
   uuid: string
 ): object
 
+export const AGENT_SESSION_CONVERSATION_STOP_RUNTIME_CAPABILITY: string
+
+export function cancelRequest(
+  sessionId: string,
+  fence: number,
+  uuid: string,
+  turnId?: string
+): object
+
+export function cancelOutcome(result: object): 'accepted' | 'rejected' | 'unknown'
+
 export function messageOutcome(result: object): 'accepted' | 'rejected' | 'unknown'
 
 export function repoOptions(result: object): RepoOption[]

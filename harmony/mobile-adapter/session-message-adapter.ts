@@ -1,4 +1,5 @@
 import type {
+  AgentSessionCancelResult,
   AgentSessionMutationResult,
   AgentSessionSendResult
 } from '../../src/shared/agent-session/agent-session-wire'
@@ -7,7 +8,10 @@ import {
   agentSessionAttachmentAppends,
   base64DecodedByteLength
 } from '../../src/shared/agent-session/agent-session-attachments'
-import { createStructuredAgentSessionOperationId } from '../../src/shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
+import {
+  createStructuredAgentSessionOperationId,
+  structuredAgentSessionPayloadFingerprint
+} from '../../src/shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
 import {
   type StructuredAgentSessionAttachment,
   structuredAgentSessionMessageSendMutation,
@@ -16,6 +20,7 @@ import {
 import { structuredAgentSessionSendEvidence } from '../../src/shared/agent-session/requests/structured-agent-session-send-evidence'
 
 export { AGENT_SESSION_ATTACHMENT_MAX_BYTES, base64DecodedByteLength }
+export { AGENT_SESSION_CONVERSATION_STOP_RUNTIME_CAPABILITY } from '../../src/shared/agent-session/lifecycle/stopping/agent-session-stop-capabilities'
 
 export function attachmentUploadChunks(
   contentBase64: string
@@ -57,4 +62,44 @@ export function messageOutcome(
     : evidence.kind === 'not-recorded'
       ? 'rejected'
       : 'unknown'
+}
+
+const CANCEL_REJECTED_RPC_CODES: ReadonlySet<string> = new Set([
+  'method_not_found',
+  'method_not_supported',
+  'invalid_argument',
+  'unauthorized'
+])
+
+export function cancelRequest(sessionId: string, fence: number, uuid: string, turnId?: string) {
+  const fields: Record<string, unknown> = turnId ? { turnId } : {}
+  return {
+    envelope: {
+      sessionId,
+      clientOperationId: createStructuredAgentSessionOperationId(() => uuid),
+      expectedRuntimeFence: fence,
+      payloadFingerprint: structuredAgentSessionPayloadFingerprint({
+        method: 'agentSession.cancel',
+        sessionId,
+        fields
+      })
+    },
+    ...fields
+  }
+}
+
+export function cancelOutcome(
+  response:
+    | { ok: true; result: AgentSessionMutationResult<AgentSessionCancelResult> }
+    | { ok: false; error?: { code?: string } }
+): 'accepted' | 'rejected' | 'unknown' {
+  if (!response.ok) {
+    const code = response.error?.code
+    return code !== undefined && CANCEL_REJECTED_RPC_CODES.has(code) ? 'rejected' : 'unknown'
+  }
+  const { result } = response
+  if (result.ok) {
+    return 'accepted'
+  }
+  return result.refusal.code === 'agent_session_operation_unknown' ? 'unknown' : 'rejected'
 }

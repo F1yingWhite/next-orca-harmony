@@ -79,6 +79,8 @@ export struct RichComposer {
   @Param placeholder: string = '';
   @Param attachments: PickedAttachment[] = [];
   @Param sending: boolean = false;
+  @Param canStop: boolean = false;
+  @Param stopping: boolean = false;
   @Param composerEnabled: boolean = true;
   @Param isDictating: boolean = false;
   @Param supportsDictation: boolean = true;
@@ -96,6 +98,7 @@ export struct RichComposer {
 
   @Event onChange: (text: string) => void = () => {};
   @Event onSend: (text: string, attachments: PickedAttachment[], enter: boolean) => void = () => {};
+  @Event onStop: () => void = () => {};
   @Event onPickFile: () => void = () => {};
   @Event onPickImage: () => void = () => {};
   @Event onRemoveAttachment: (uri: string) => void = () => {};
@@ -162,6 +165,10 @@ export struct RichComposer {
 
   private canSend(): boolean {
     return this.composerEnabled && !this.sending && (this.value.trim().length > 0 || this.attachments.length > 0);
+  }
+
+  private showsStopButton(): boolean {
+    return this.canStop && !this.sending && !this.canSend();
   }
 
   private setSlashMenu(open: boolean): void {
@@ -858,49 +865,95 @@ export struct RichComposer {
             })
           }
 
-          Button({ type: ButtonType.Circle }) {
-            Stack({ alignContent: Alignment.Center }) {
-              if (this.sending) {
-                OrcaActivityGlyph({
-                  state: 'working',
-                  glyphSize: OrcaIconSize.MD,
-                  accentColor: $r('app.color.orca_button_primary_fg')
-                })
-                  .transition(CONTROL_SWAP_TRANSITION)
-              } else {
-                SymbolGlyph($r('sys.symbol.arrow_up'))
-                  .fontSize(OrcaIconSize.LG)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor([$r('app.color.orca_button_primary_fg')])
-                  .symbolEffect(new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP), this.sendBounceTrigger)
-                  .transition(CONTROL_SWAP_TRANSITION)
+          if (this.showsStopButton()) {
+            Button({ type: ButtonType.Circle }) {
+              Stack({ alignContent: Alignment.Center }) {
+                if (this.stopping) {
+                  OrcaActivityGlyph({
+                    state: 'working',
+                    glyphSize: OrcaIconSize.MD,
+                    accentColor: $r('app.color.orca_button_primary_fg')
+                  })
+                    .transition(CONTROL_SWAP_TRANSITION)
+                } else {
+                  SymbolGlyph(OrcaIcons.VOICE_STOP)
+                    .fontSize(OrcaIconSize.MD)
+                    .fontColor([$r('app.color.orca_button_primary_fg')])
+                    .transition(CONTROL_SWAP_TRANSITION)
+                }
               }
+              .width('100%')
+              .height('100%')
             }
-            .width('100%')
-            .height('100%')
+            .width(38)
+            .height(38)
+            .padding(0)
+            .flexShrink(0)
+            .backgroundColor($r('app.color.orca_button_primary_bg'))
+            .enabled(!this.stopping)
+            .opacity(this.stopping ? OrcaFeedback.DISABLED_OPACITY : 1)
+            .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .opacity(this.stopping ? OrcaFeedback.DISABLED_OPACITY : 1) },
+              pressed: { .opacity(0.84) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .hoverEffect(HoverEffect.Scale)
+            .accessibilityText(
+              this.stopping ? t('chat.stopButton.stoppingState') : t('chat.stopButton.stopAgent')
+            )
+            .onClick(() => {
+              if (!this.stopping) {
+                systemKits.haptics.impact('light');
+                this.onStop();
+              }
+            })
+          } else {
+            Button({ type: ButtonType.Circle }) {
+              Stack({ alignContent: Alignment.Center }) {
+                if (this.sending) {
+                  OrcaActivityGlyph({
+                    state: 'working',
+                    glyphSize: OrcaIconSize.MD,
+                    accentColor: $r('app.color.orca_button_primary_fg')
+                  })
+                    .transition(CONTROL_SWAP_TRANSITION)
+                } else {
+                  SymbolGlyph($r('sys.symbol.arrow_up'))
+                    .fontSize(OrcaIconSize.LG)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor([$r('app.color.orca_button_primary_fg')])
+                    .symbolEffect(new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP), this.sendBounceTrigger)
+                    .transition(CONTROL_SWAP_TRANSITION)
+                }
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .width(38)
+            .height(38)
+            .padding(0)
+            .flexShrink(0)
+            .backgroundColor($r('app.color.orca_button_primary_bg'))
+            .enabled(this.canSend())
+            .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
+            .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY) },
+              pressed: { .opacity(0.84) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .hoverEffect(HoverEffect.Scale)
+            .accessibilityText(this.sending ? t('session.composer.sending') : t('session.composer.sendMessage'))
+            .onClick(() => {
+              systemKits.haptics.impact('light');
+              this.sendBounceTrigger++;
+              this.setSlashMenu(false);
+              this.onSend(this.value, this.attachments, true);
+            })
           }
-          .width(38)
-          .height(38)
-          .padding(0)
-          .flexShrink(0)
-          .backgroundColor($r('app.color.orca_button_primary_bg'))
-          .enabled(this.canSend())
-          .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
-          .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
-          .stateEffect(false)
-          .stateStyles({
-            normal: { .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY) },
-            pressed: { .opacity(0.84) }
-          })
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-          .hoverEffect(HoverEffect.Scale)
-          .accessibilityText(this.sending ? t('session.composer.sending') : t('session.composer.sendMessage'))
-          .onClick(() => {
-            systemKits.haptics.impact('light');
-            this.sendBounceTrigger++;
-            this.setSlashMenu(false);
-            this.onSend(this.value, this.attachments, true);
-          })
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)

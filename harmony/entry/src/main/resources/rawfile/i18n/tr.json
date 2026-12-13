@@ -344,6 +344,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "Ajanı durdur",
+      "stoppingState": "Durduruluyor…"
+    },
     "streamFrame": {
       "streamEnded": "Sohbet dökümü akışı sona erdi",
       "streamFailed": "Sohbet dökümü akışı sürdürülemedi"
@@ -709,6 +713,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "Terminal bu ekrana sığdırılamadı"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "Durdurma isteği gönderilemedi",
+      "stopUnconfirmed": "Durdurma doğrulanamadı — tekrar denemeden önce sohbeti kontrol edin"
     },
     "writeNotice": {
       "agentRefused": "Ajan bunu reddetti.",

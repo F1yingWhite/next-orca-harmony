@@ -348,6 +348,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "Остановить агента",
+      "stoppingState": "Останавливается…"
+    },
     "streamFrame": {
       "streamEnded": "Поток сообщений завершён",
       "streamFailed": "Ошибка потока сообщений"
@@ -723,6 +727,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "Не удалось подогнать терминал под размер экрана"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "Команда остановки не отправлена",
+      "stopUnconfirmed": "Остановка не подтверждена — проверьте чат перед повторной попыткой"
     },
     "writeNotice": {
       "agentRefused": "Агент отклонил запрос.",

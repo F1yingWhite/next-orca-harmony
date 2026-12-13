@@ -666,6 +666,10 @@
     }
   },
   "chat": {
+    "stopButton": {
+      "stopAgent": "停止智能体",
+      "stoppingState": "正在停止…"
+    },
     "streamFrame": {
       "streamEnded": "对话记录流传输已结束",
       "streamFailed": "对话记录流传输失败"
@@ -981,10 +985,12 @@
       "openChat": "打开对话",
       "openSession": "打开会话",
       "pairedOnline": "已配对 {{paired}} 台设备 · {{online}} 台在线",
+      "pauseBot": "暂停 Bot",
       "pullToRefreshBot": "下拉刷新或点击右下角 + 新建 Bot",
       "pullToRefreshSession": "下拉刷新或点击右下角 + 新建会话",
       "read": "已读",
       "reset": "重置",
+      "resumeBot": "恢复 Bot",
       "retry": "重连",
       "scanFailed": "扫码未完成，可重新扫描或粘贴配对码",
       "search": "搜索",
@@ -1748,6 +1754,7 @@
       "skipped": "已跳过",
       "smartKeyStateChanged": "终端状态已改变，请重新选择快捷键",
       "smartKeyUnconfirmed": "快捷按键未确认",
+      "stopTurn": "停止当前回复",
       "subagentBadge": "子智能体",
       "subagentWorking": "子智能体正在执行...",
       "submitAnswer": "提交回答",
@@ -1833,6 +1840,10 @@
     },
     "terminalViewportResubscribe": {
       "fitFailed": "无法调整终端大小以适应此屏幕"
+    },
+    "useNativeChatStop": {
+      "stopNotSent": "停止指令未发送",
+      "stopUnconfirmed": "停止操作尚未确认，重试前请查看聊天"
     },
     "writeNotice": {
       "agentRefused": "智能体拒绝了此请求",

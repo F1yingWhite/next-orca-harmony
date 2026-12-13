@@ -1294,6 +1294,20 @@ export class AppStore {
     this.sessionStore.sending = value;
   }
 
+  get runningTurnId(): string {
+    return this.sessionStore.runningTurnId;
+  }
+  set runningTurnId(value: string) {
+    this.sessionStore.runningTurnId = value;
+  }
+
+  get stoppingTurn(): boolean {
+    return this.sessionStore.stoppingTurn;
+  }
+  set stoppingTurn(value: boolean) {
+    this.sessionStore.stoppingTurn = value;
+  }
+
   get terminalEpoch(): number {
     return this.sessionStore.terminalEpoch;
   }
@@ -2736,6 +2750,14 @@ export class AppStore {
     attachments: PickedAttachment[] = []
   ): Promise<SendOutcome | null> {
     return await this.sessionStore.sendText(text, enter, attachments);
+  }
+
+  hostSupportsConversationStop(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsConversationStop(hostId);
+  }
+
+  async cancelActiveTurn(): Promise<boolean> {
+    return await this.sessionStore.cancelActiveTurn();
   }
 
   async sendTerminalBytes(sequence: string): Promise<void> {

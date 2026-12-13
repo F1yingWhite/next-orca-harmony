@@ -8,6 +8,7 @@ import {
   type StructuredAgentSessionState
 } from '../../src/shared/agent-session/view/live-read/structured-agent-session-reducer'
 import { structuredAgentSessionHolderId } from '../../src/shared/agent-session/view/structured-agent-session-holder'
+import { runningStructuredAgentSessionTurnId } from '../../src/shared/agent-session/view/structured-agent-session-live-turn'
 import {
   agentSessionHasOlderTranscript,
   agentSessionTranscriptRows
@@ -90,6 +91,7 @@ export type MobileStructuredChatSnapshot = {
   items: Record<string, object>[]
   fence: number
   hasOlder: boolean
+  runningTurnId: string | null
   approvals: ApprovalCard[]
   questions: QuestionCard[]
   status: string
@@ -147,6 +149,7 @@ export function createMobileStructuredChatController(args: {
       items: visibleItems as unknown as Record<string, object>[],
       fence: state.fence ?? -1,
       hasOlder,
+      runningTurnId: runningStructuredAgentSessionTurnId(state),
       approvals: prompts.approvals,
       questions: prompts.questions,
       status: state.status,
