@@ -3,6 +3,24 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.15] - 2026-12-14
+
+### 中文更新说明
+
+- Bot/智能体运行中支持中断与暂停（#8）：运行中输入框自动切换为停止按钮，会话菜单新增「停止当前轮次」，Bot 卡片长按新增「暂停/恢复 Bot」。
+- 修复「动态」页静止时每 15 秒后台同步引发骨架屏闪屏及右侧闪现滑动栏的问题。
+- 修复「我的 → 关于」等设置项偶发连震两次的问题，并增加 50ms 触感防抖。
+- 统一深色模式卡片样式，重排「我的」页布局与浮动侧边栏按钮；新增 API 23–26 原生能力适配与平板默认 Agent 视图。
+- 修复邀请测试分发链路（动态同步最新测试链接、自动清理旧版本）；实况窗白名单说明位于「诊断设置 → Live View Lab」。
+
+### English Release Notes
+
+- Added turn interrupt & bot pause controls (#8): composer Send swaps to Stop while running, session menu adds "Stop turn", and Bots card long-press adds "Pause / Resume bot".
+- Fixed idle Feed tab skeleton flicker and right-edge scrollbar flash caused by 15s background syncs.
+- Fixed duplicate double-haptic feedback on Me tab settings (e.g., About) and added a 50ms haptic debounce.
+- Unified dark-mode card surfaces, reorganized Me tab & floating tablet sidebar toggle, and added API 23–26 native capabilities & tablet Default Agent View.
+- Fixed invite-test distribution (dynamic active link sync & obsolete version cleanup); Live View whitelist instructions live in Diagnostics → Live View Lab.
+
 ## [0.1.14] - 2026-12-14
 
 ### 中文更新说明
