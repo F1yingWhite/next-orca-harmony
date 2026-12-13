@@ -3,6 +3,20 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.13] - 2026-12-14
+
+### 中文更新说明
+
+- 统一深色模式下的卡片视觉层级与表面色（覆盖会话交互卡片、Bot 详情、终端面板、状态视图与设置页组件），提升阅读对比度与一致性。
+- 重组「我的」页信息分区与「智能体默认视图」卡片布局，并将平板侧边栏切换按钮改为悬浮控件以释放顶部空间。
+- 修复 AGC 邀请测试链接静态 `taskId` 失效问题：支持动态解析当前生效测试版本的 `taskId`，并新增 `stop-old` 辅助命令清理历史测试版本。
+
+### English Release Notes
+
+- Unified dark-mode card surfaces and contrast across session interactive cards, bot item details, terminal panels, status views, and settings components.
+- Reorganized the Me tab sections and Default Agent View card layout, and moved the tablet sidebar toggle into a floating control.
+- Fixed stale AGC invite-test `taskId` resolution by dynamically resolving the active test version's `taskId` and adding the `stop-old` helper command.
+
 ## [0.1.12] - 2026-12-13
 
 ### 中文更新说明
