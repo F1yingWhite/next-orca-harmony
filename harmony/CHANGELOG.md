@@ -3,6 +3,22 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.12] - 2026-12-13
+
+### 中文更新说明
+
+- 适配 HarmonyOS API 26 系统通知设置回执（`openNotificationSettingsWithResult`），支持在「通知提醒」内直接查看总开关、横幅、锁屏与角标 4 项通道诊断状态。
+- 引入 HarmonyOS 6 API 23–24 能力：自动启用 ArkWeb Evergreen 常青内核、接入 NetworkBoost 网络切换感知与后台低功耗模式，并在「关于」页支持华为碰一碰分享项目链接。
+- 平板分屏「我的」页新增「智能体默认视图」（聊天界面 / TUI）切换卡片。
+- 优化 AGC 邀测提交的包体扫描重试窗口，并更新 README 演示模式截图。
+
+### English Release Notes
+
+- Added HarmonyOS API 26 `openNotificationSettingsWithResult` integration in Notification Settings with 4-channel diagnostic pills (master, banner, lock screen, badge).
+- Adopted HarmonyOS 6 API 23–24 capabilities: ArkWeb Evergreen engine activation, NetworkBoost handover observation & background low-power mode, and `harmonyShare` knock-share in About.
+- Mounted the Default Agent View (Chat UI / TUI) selector card in tablet split-view Me tab.
+- Increased AGC AppTest package scan retry window and refreshed README demo-mode screenshots.
+
 ## [0.1.11] - 2026-12-13
 
 ### 中文更新说明
