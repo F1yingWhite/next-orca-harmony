@@ -10,8 +10,10 @@ import {
   parseAccountsSnapshotFromReply,
   parseHomeStatsRow,
   projectHomeUsageSections,
+  UsageCardView,
   UsageDisplayMode,
-  UsageSectionView
+  UsageSectionView,
+  UsageWindowView
 } from '../mobile/orca-mobile';
 import { PairedHost } from '../persistence/host-store';
 import { readResult } from '../protocol/reply-readers';
@@ -30,6 +32,160 @@ interface RealUsageBackup {
   rosterRevByHost: Map<string, number>;
   statsByHost: Map<string, HomeStatsRowView>;
   errorsByHost: Map<string, string>;
+}
+
+interface RankedUsageWindow {
+  win: UsageWindowView;
+  start: number;
+  minutes: number;
+  origIndex: number;
+}
+
+const POOL_LABEL_SEPARATOR = ' · ';
+const SESSION_WINDOW_MINUTES = 300;
+const WEEKLY_WINDOW_MINUTES = 10_080;
+
+function parseUsageWindowMinutes(suffix: string): number {
+  const clean = suffix.trim().toLowerCase();
+  if (!clean) {
+    return 0;
+  }
+  const sessionLabel = t('accounts.screen.sessionWindow').trim().toLowerCase();
+  if (sessionLabel && clean === sessionLabel) {
+    return SESSION_WINDOW_MINUTES;
+  }
+  const weeklyLabel = t('accounts.screen.weeklyWindow').trim().toLowerCase();
+  if (weeklyLabel && clean === weeklyLabel) {
+    return WEEKLY_WINDOW_MINUTES;
+  }
+  if (clean === 'wk' || clean === 'weekly' || clean === '周') {
+    return WEEKLY_WINDOW_MINUTES;
+  }
+  const minMatch = /^(\d+)\s*(m|min|mins|分钟)$/.exec(clean);
+  if (minMatch) {
+    return Number(minMatch[1]);
+  }
+  const hrMatch = /^(\d+)\s*(h|hr|hrs|小时)$/.exec(clean);
+  if (hrMatch) {
+    return Number(hrMatch[1]) * 60;
+  }
+  const dayMatch = /^(\d+)\s*(d|day|days|天)$/.exec(clean);
+  if (dayMatch) {
+    return Number(dayMatch[1]) * 1440;
+  }
+  const weekMatch = /^(\d+)\s*(w|wk|week|weeks|周)$/.exec(clean);
+  if (weekMatch) {
+    return Number(weekMatch[1]) * WEEKLY_WINDOW_MINUTES;
+  }
+  const monthMatch = /^(\d+)\s*(mo|month|months|月)$/.exec(clean);
+  if (monthMatch) {
+    return Number(monthMatch[1]) * 43_200;
+  }
+  return 0;
+}
+
+// Shortest window first; unknown length (0) sorts last.
+function compareUsageWindowMinutes(a: number, b: number): number {
+  if (a === b) {
+    return 0;
+  }
+  if (a === 0) {
+    return 1;
+  }
+  if (b === 0) {
+    return -1;
+  }
+  return a - b;
+}
+
+function normalizeUsageCardWindows(card: UsageCardView): UsageWindowView[] {
+  const hasUsageData =
+    card.windows.some((win: UsageWindowView) => win.usedPercent >= 0) ||
+    card.balances.length > 0 ||
+    card.balanceNotice.length > 0;
+  const visible = hasUsageData
+    ? card.windows.filter((win: UsageWindowView) => win.usedPercent >= 0)
+    : card.windows.slice();
+
+  let hasGroupedPool = false;
+  for (let i = 0; i < visible.length; i++) {
+    const win = visible[i];
+    if (win.key.startsWith('bucket:') && win.label.lastIndexOf(POOL_LABEL_SEPARATOR) > 0) {
+      hasGroupedPool = true;
+      break;
+    }
+  }
+  if (!hasGroupedPool) {
+    return visible;
+  }
+
+  const poolStart = new Map<string, number>();
+  const ranked: RankedUsageWindow[] = [];
+  for (let i = 0; i < visible.length; i++) {
+    const win = visible[i];
+    const sepIdx = win.key.startsWith('bucket:') ? win.label.lastIndexOf(POOL_LABEL_SEPARATOR) : -1;
+    if (sepIdx > 0) {
+      const poolName = win.label.slice(0, sepIdx);
+      const suffix = win.label.slice(sepIdx + POOL_LABEL_SEPARATOR.length);
+      const existingStart = poolStart.get(poolName);
+      const start = existingStart !== undefined ? existingStart : i;
+      if (existingStart === undefined) {
+        poolStart.set(poolName, start);
+      }
+      ranked.push({
+        win: win,
+        start: start,
+        minutes: parseUsageWindowMinutes(suffix),
+        origIndex: i
+      });
+    } else {
+      ranked.push({
+        win: win,
+        start: i,
+        minutes: 0,
+        origIndex: i
+      });
+    }
+  }
+
+  ranked.sort((a: RankedUsageWindow, b: RankedUsageWindow) => {
+    if (a.start !== b.start) {
+      return a.start - b.start;
+    }
+    const cmp = compareUsageWindowMinutes(a.minutes, b.minutes);
+    return cmp !== 0 ? cmp : a.origIndex - b.origIndex;
+  });
+
+  const ordered: UsageWindowView[] = [];
+  for (let i = 0; i < ranked.length; i++) {
+    ordered.push(ranked[i].win);
+  }
+  return ordered;
+}
+
+function normalizeUsageSections(sections: UsageSectionView[]): UsageSectionView[] {
+  return sections.map((section: UsageSectionView): UsageSectionView => ({
+    id: section.id,
+    title: section.title,
+    updatedLabel: section.updatedLabel,
+    cards: section.cards.map((card: UsageCardView): UsageCardView => ({
+      key: card.key,
+      provider: card.provider,
+      accountId: card.accountId,
+      title: card.title,
+      subtitle: card.subtitle,
+      managedProvider: card.managedProvider,
+      active: card.active,
+      fetching: card.fetching,
+      metered: card.metered,
+      windows: normalizeUsageCardWindows(card),
+      balances: card.balances,
+      balanceNotice: card.balanceNotice,
+      balanceWarning: card.balanceWarning,
+      statusLabel: card.statusLabel,
+      statusMessage: card.statusMessage
+    }))
+  }));
 }
 
 @ObservedV2
@@ -181,7 +337,7 @@ export class UsageStore {
     if (!snapshot) {
       return [];
     }
-    return projectHomeUsageSections(snapshot, now, this.displayMode);
+    return normalizeUsageSections(projectHomeUsageSections(snapshot, now, this.displayMode));
   }
 
   getStatsSummary(): HomeStatsSummaryView | null {

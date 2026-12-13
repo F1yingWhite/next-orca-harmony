@@ -1,3 +1,8 @@
+import {
+  PredictiveEchoMode,
+  PredictiveEchoStyle
+} from '../../application/terminal-predictive-echo-store';
+
 export type TerminalThemeMode = 'dark' | 'light';
 
 export interface TerminalFontConfig {
@@ -56,6 +61,10 @@ export interface TerminalSurfaceActions {
   resetZoom: () => void;
   reloadSurface: () => void;
   setInteractionActive: (active: boolean) => void;
+  setPredictiveEcho?: (mode: PredictiveEchoMode, style: PredictiveEchoStyle) => void;
+  notifyPredictiveInput?: (data: string, seq?: number) => void;
+  notifyPredictiveAck?: (seq: number) => void;
+  resetPredictiveEcho?: () => void;
 }
 
 export class TerminalSurfaceController {
@@ -95,6 +104,22 @@ export class TerminalSurfaceController {
 
   setInteractionActive(active: boolean): void {
     this.actions?.setInteractionActive(active);
+  }
+
+  setPredictiveEcho(mode: PredictiveEchoMode, style: PredictiveEchoStyle): void {
+    this.actions?.setPredictiveEcho?.(mode, style);
+  }
+
+  notifyPredictiveInput(data: string, seq?: number): void {
+    this.actions?.notifyPredictiveInput?.(data, seq);
+  }
+
+  notifyPredictiveAck(seq: number): void {
+    this.actions?.notifyPredictiveAck?.(seq);
+  }
+
+  resetPredictiveEcho(): void {
+    this.actions?.resetPredictiveEcho?.();
   }
 }
 

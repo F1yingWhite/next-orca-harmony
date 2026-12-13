@@ -35,6 +35,53 @@ import {
 import { BotAvatarView } from '../../ui/StatusViews';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 
+const TRANSCRIPT_CHEVRON_SIZE: number = 14;
+
+function rowSpeaksAsAssistantReply(row: ChatRow): boolean {
+  if (row.role !== 'assistant' || row.isQuietNothingToReport) {
+    return false;
+  }
+  if (row.agentSender && (row.messageCategory === 'agent-mail' || row.messageCategory === 'handoff')) {
+    return false;
+  }
+  return row.text.trim().length > 0;
+}
+
+/** Copy/actions wait for a turn to settle, then appear only under its last speaking assistant reply. */
+export function computeReplyActionRowIds(rows: readonly ChatRow[], isLiveWorking: boolean): Set<string> {
+  const allowed = new Set<string>();
+  let lastUserIndex = -1;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].role === 'user') {
+      lastUserIndex = i;
+      break;
+    }
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!rowSpeaksAsAssistantReply(row)) {
+      continue;
+    }
+    if (isLiveWorking && i > lastUserIndex) {
+      continue;
+    }
+    let hasLaterReplyInTurn = false;
+    for (let next = i + 1; next < rows.length; next++) {
+      if (rows[next].role === 'user') {
+        break;
+      }
+      if (rowSpeaksAsAssistantReply(rows[next])) {
+        hasLaterReplyInTurn = true;
+        break;
+      }
+    }
+    if (!hasLaterReplyInTurn && row.id) {
+      allowed.add(row.id);
+    }
+  }
+  return allowed;
+}
+
 function agentDisplayLabel(agentId: string): string {
   const found = chatAgents.find((a: ChatAgent) => a.id === agentId);
   return found ? found.label : agentId;
@@ -377,6 +424,8 @@ export struct ChatTimelineRowView {
   @Param demoMode: boolean = false;
   @Param hideInlineWorkParts: boolean = false;
   @Param suppressInlineWorkSummary: boolean = false;
+  @Param showReplyActions: boolean = true;
+  @Param compactWidth: boolean = false;
 
   @Param maskText: (text: string) => string = (text: string) => text;
   @Event onOpenLink: (url: string) => void = () => {};
@@ -700,7 +749,7 @@ export struct ChatTimelineRowView {
           .fontWeight(FontWeight.Medium)
           .fontColor(tool.isError || tool.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground'))
 
-        if (tool.summary) {
+        if (tool.summary && !this.compactWidth) {
           Text(this.masked(tool.summary))
             .layoutWeight(1)
             .fontFamily(OrcaTypography.MONO_FAMILY)
@@ -1566,13 +1615,13 @@ export struct ChatTimelineRowView {
                     ? this.workedForLabel(row.turnDurationMs ?? 0)
                     : this.ranToolsLabel(row.tools.length)
                 )
-                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontSize($r('app.float.orca_footnote_size'))
+                  .lineHeight($r('app.float.orca_footnote_line'))
                   .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.orca_text_tertiary'))
-                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  .fontColor($r('app.color.orca_muted'))
                 SymbolGlyph(this.expandedWorkTools ? OrcaIcons.CHEVRON_DOWN : OrcaIcons.CHEVRON_RIGHT)
-                  .fontSize(OrcaIconSize.XS)
-                  .fontColor([$r('app.color.orca_text_tertiary')])
+                  .fontSize(TRANSCRIPT_CHEVRON_SIZE)
+                  .fontColor([$r('app.color.orca_muted')])
               }
               .constraintSize({ minHeight: 32 })
               .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.SM })
@@ -1602,7 +1651,7 @@ export struct ChatTimelineRowView {
               }
             }
             .width('100%')
-            .margin({ top: OrcaSpacing.LG })
+            .margin({ top: OrcaSpacing.SM })
             .alignItems(HorizontalAlign.Start)
           } else {
             Column({ space: OrcaSpacing.XSM }) {
@@ -1650,33 +1699,35 @@ export struct ChatTimelineRowView {
             onOpenLink: (url: string) => this.onOpenLink(url)
           })
 
-          Row({ space: 10 }) {
-            Button({ type: ButtonType.Capsule }) {
-              Row({ space: OrcaSpacing.XS }) {
-                SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
-                  .fontSize(OrcaIconSize.XS)
-                  .fontColor([$r('app.color.orca_muted')])
-                Text(t('session.screen.copy'))
-                  .fontSize($r('app.float.orca_badge_size'))
-                  .fontColor($r('app.color.orca_muted'))
+          if (this.showReplyActions) {
+            Row({ space: 10 }) {
+              Button({ type: ButtonType.Capsule }) {
+                Row({ space: OrcaSpacing.XS }) {
+                  SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
+                    .fontSize(OrcaIconSize.XS)
+                    .fontColor([$r('app.color.orca_muted')])
+                  Text(t('session.screen.copy'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_muted'))
+                }
+                .alignItems(VerticalAlign.Center)
               }
-              .alignItems(VerticalAlign.Center)
+              .height(26)
+              .padding({ left: 10, right: 10 })
+              .backgroundColor(Color.Transparent)
+              .stateEffect(false)
+              .stateStyles({
+                normal: { .backgroundColor(Color.Transparent) },
+                pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+              })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.onCopyText(row.text, t('session.screen.replyCopied'));
+              })
             }
-            .height(26)
-            .padding({ left: 10, right: 10 })
-            .backgroundColor(Color.Transparent)
-            .stateEffect(false)
-            .stateStyles({
-              normal: { .backgroundColor(Color.Transparent) },
-              pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-            })
-            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-            .onClick(() => {
-              systemKits.haptics.impact('selection');
-              this.onCopyText(row.text, t('session.screen.replyCopied'));
-            })
+            .padding({ left: OrcaSpacing.XS })
           }
-          .padding({ left: OrcaSpacing.XS })
         }
       }
       .width('100%')
@@ -1763,7 +1814,12 @@ export struct ChatTimelineRowView {
       }
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
-      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+      .padding({
+        left: OrcaSpacing.LG,
+        right: OrcaSpacing.LG,
+        top: this.row.role === 'user' ? OrcaSpacing.SM : 0,
+        bottom: this.row.role === 'user' ? OrcaSpacing.SM : 0
+      })
       .alignItems(this.row.role === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
     }
     .width('100%')

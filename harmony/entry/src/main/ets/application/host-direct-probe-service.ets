@@ -17,12 +17,146 @@ import { LogicalRpcTransport } from '../transport/logical-transport';
 import { networkMonitor } from '../transport/network-monitor';
 import { PathHealthStore } from '../transport/path-health';
 import { getTailscaleBridge, TailscaleResolvedEndpoint } from '../transport/tailscale-bridge';
-import { classifyDirectPath, ConnectionPath } from '../transport/transport-types';
+import {
+  classifyDirectPath,
+  ConnectionPath,
+  isDirectMeaningfullyFaster,
+  isUnreachableFromPhone
+} from '../transport/transport-types';
 
 export const TAILSCALE_DIRECT_RETURN_PROBE_TIMEOUT_MS = 12000;
 const TAILSCALE_DISCOVERY_COOLDOWN_MS = 60000;
 const TAILSCALE_DISCOVERY_PROBE_TIMEOUT_MS = 6000;
 const MAX_TAILSCALE_PEER_PROBES = 5;
+const LATENCY_SAMPLE_TIMEOUT_MS = 2000;
+const FAILED_REPLACEMENT_RETRY_MS = 60000;
+const MAX_REPLACEMENT_DIALS_PER_READ = 3;
+
+interface EndpointFollowState {
+  generation: number;
+  nextReplacement: number;
+  missedAt: number;
+}
+
+function extractHostSegments(endpoint: string): string[] {
+  const trimmed = endpoint.trim().toLowerCase();
+  const schemeSep = trimmed.indexOf('://');
+  const afterScheme = schemeSep >= 0 ? trimmed.slice(schemeSep + 3) : trimmed;
+  let end = afterScheme.length;
+  for (let i = 0; i < afterScheme.length; i++) {
+    const ch = afterScheme.charAt(i);
+    if (ch === '/' || ch === '?' || ch === '#') {
+      end = i;
+      break;
+    }
+  }
+  const authority = afterScheme.slice(0, end);
+  const colonIdx = authority.lastIndexOf(':');
+  const host = colonIdx > 0 && authority.indexOf(':') === colonIdx ? authority.slice(0, colonIdx) : authority;
+  return host.split('.');
+}
+
+function sharedAddressSegments(a: string, b: string): number {
+  const segA = extractHostSegments(a);
+  const segB = extractHostSegments(b);
+  const len = Math.min(segA.length, segB.length);
+  let shared = 0;
+  for (let i = 0; i < len; i++) {
+    if (segA[i] === segB[i]) {
+      shared++;
+    } else {
+      break;
+    }
+  }
+  return shared;
+}
+
+function nearestFirst(saved: string, candidates: string[]): string[] {
+  interface ScoredCandidate {
+    candidate: string;
+    shared: number;
+    index: number;
+  }
+  const scored: ScoredCandidate[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    scored.push({
+      candidate: candidates[i],
+      shared: sharedAddressSegments(saved, candidates[i]),
+      index: i
+    });
+  }
+  scored.sort((a: ScoredCandidate, b: ScoredCandidate) => {
+    if (b.shared !== a.shared) {
+      return b.shared - a.shared;
+    }
+    return a.index - b.index;
+  });
+  const out: string[] = [];
+  for (let i = 0; i < scored.length; i++) {
+    out.push(scored[i].candidate);
+  }
+  return out;
+}
+
+/**
+ * Selects direct endpoint candidates to probe from the desktop's advertised list.
+ * When `crossPaths` is true (phone is on Relay), tries both the saved path kind and the desktop's
+ * other path (LAN <-> Tailscale). A still-listed saved endpoint is dialed first so it is kept if live.
+ */
+export function directEndpointCandidates(
+  savedEndpoint: string,
+  endpoints: string[],
+  crossPaths: boolean
+): string[] {
+  if (endpoints.length === 0) {
+    return [];
+  }
+  const unique: string[] = [];
+  for (let i = 0; i < endpoints.length; i++) {
+    const ep = endpoints[i];
+    if (ep && !unique.includes(ep) && !isUnreachableFromPhone(ep)) {
+      unique.push(ep);
+    }
+  }
+  if (unique.length === 0) {
+    return [];
+  }
+  const listed = unique.includes(savedEndpoint);
+  if (listed && !crossPaths) {
+    return [];
+  }
+  const savedIsTailscale = isTailscaleEndpoint(savedEndpoint);
+  const sameKindRaw: string[] = [];
+  const otherKind: string[] = [];
+  for (let i = 0; i < unique.length; i++) {
+    const candidate = unique[i];
+    if (isTailscaleEndpoint(candidate) === savedIsTailscale) {
+      sameKindRaw.push(candidate);
+    } else {
+      otherKind.push(candidate);
+    }
+  }
+  const sameKind = listed ? [savedEndpoint] : nearestFirst(savedEndpoint, sameKindRaw);
+  if (!crossPaths) {
+    return sameKind;
+  }
+  // An unlisted Tailscale row's replacements trail LAN: the phone's Tailscale may be off too.
+  return listed || !savedIsTailscale ? sameKind.concat(otherKind) : otherKind.concat(sameKind);
+}
+
+async function sampleStatusRoundTripMs(client: DirectTransport): Promise<number | null> {
+  if (!client.isAuthenticated()) {
+    return null;
+  }
+  const startedAt = Date.now();
+  try {
+    const probeParams: StatusProbeParams = { probe: true };
+    readStatus(await client.request('status.get', probeParams, undefined, LATENCY_SAMPLE_TIMEOUT_MS));
+    return Math.max(0, Date.now() - startedAt);
+  } catch {
+    return null;
+  }
+}
 
 function extractSchemeAndPort(endpoint: string): [string, number] {
   const trimmed = endpoint.trim();
@@ -264,6 +398,7 @@ export interface DirectReturnProbeDeps {
   hosts: HostStore;
   pathHealth: PathHealthStore;
   activePaths: Map<string, ConnectionPath>;
+  getClient: (hostId: string) => LogicalRpcTransport | undefined;
   listHosts: () => PairedHost[];
   isAlive: (hostId: string) => boolean;
   isOpening: (hostId: string) => boolean;
@@ -280,6 +415,7 @@ export class HostDirectProbeService {
   private readonly directProbing: Set<string> = new Set();
   private readonly tailscaleDiscoveryInFlight: Set<string> = new Set();
   private readonly lastTailscaleDiscoveryAt: Map<string, number> = new Map();
+  private readonly endpointFollowState: Map<string, EndpointFollowState> = new Map();
 
   constructor(deps: DirectReturnProbeDeps) {
     this.deps = deps;
@@ -401,12 +537,15 @@ export class HostDirectProbeService {
         hysteresis: this.deps.pathHealth.getOrCreateHysteresis(hostId),
         canSchedule: (): boolean => this.deps.isAlive(hostId) &&
           this.deps.activePaths.get(hostId) === 'relay' &&
+          this.deps.pathHealth.canProbeFasterDirect(hostId) &&
           (this.deps.listHosts().find((item: PairedHost) => item.id === hostId)?.connectionPreference ?? 'auto') === 'auto',
         canAttempt: (): boolean => !this.deps.isOpening(hostId) && !this.directProbing.has(hostId),
         adoptsAtOnce: (): boolean => false,
         onProbeResult: (reachable: boolean): void => {
           if (reachable) {
             this.deps.pathHealth.recordSuccess(hostId, wonPath, wonRttMs, networkMonitor.getSnapshot().fingerprint);
+          } else {
+            this.deps.pathHealth.clearDirectReturnStreak(hostId);
           }
         },
         beginOperation: (): void => {
@@ -415,6 +554,7 @@ export class HostDirectProbeService {
         migrate: async (_client: ProbeRpcClient, _path: ConnectionPath, shouldAbort: () => boolean): Promise<void> => {
           const migrated = wonClient;
           const migratedPath = wonPath;
+          const probeStartedAt = Date.now();
           wonClient = null;
           wonRttMs = null;
           if (!migrated) {
@@ -423,6 +563,38 @@ export class HostDirectProbeService {
           if (shouldAbort() || !this.deps.isAlive(hostId) || this.deps.activePaths.get(hostId) !== 'relay') {
             migrated.close();
             return;
+          }
+          // Verify direct path is clearly faster than live Relay before cutting over (8528fb1e6).
+          const liveRelay = this.deps.getClient(hostId);
+          const samples = await Promise.all([
+            sampleStatusRoundTripMs(migrated),
+            liveRelay ? sampleStatusRoundTripMs(liveRelay) : Promise.resolve<number | null>(null)
+          ]);
+          const directMs = samples[0];
+          const relayMs = samples[1];
+          if (shouldAbort() || !this.deps.isAlive(hostId) || this.deps.activePaths.get(hostId) !== 'relay') {
+            migrated.close();
+            return;
+          }
+          const relayDropped = !liveRelay || !liveRelay.isAuthenticated();
+          if (!relayDropped) {
+            if (!isDirectMeaningfullyFaster(directMs, relayMs)) {
+              appLog.info(
+                'OrcaConn',
+                `direct probe not faster than relay host=${hostId} directMs=${String(directMs)} relayMs=${String(relayMs)}`
+              );
+              this.deps.pathHealth.recordDirectNotFaster(hostId);
+              migrated.close();
+              return;
+            }
+            const promoted = this.deps.pathHealth.recordFasterDirectSuccess(hostId, Date.now(), probeStartedAt);
+            if (!promoted) {
+              // Streak still confirming; schedule next confirmation probe sooner (5s) and keep Relay live.
+              migrated.close();
+              const nextDelay = this.deps.pathHealth.nextFasterProbeDelayMs(hostId, 15000);
+              this.directReturnProbes.get(hostId)?.schedule(nextDelay);
+              return;
+            }
           }
           const latestHost = this.deps.listHosts().find((item: PairedHost) => item.id === hostId) ?? hostSnapshot;
           this.deps.onAdoptDirect(latestHost, migrated, migratedPath);
@@ -454,15 +626,20 @@ export class HostDirectProbeService {
   clearHostDiscovery(hostId: string): void {
     this.tailscaleDiscoveryInFlight.delete(hostId);
     this.lastTailscaleDiscoveryAt.delete(hostId);
+    this.endpointFollowState.delete(hostId);
   }
 
   stopAllProbes(clearProbingFlags: boolean = false): void {
-    this.directReturnProbes.forEach((probe: DirectReturnProbe) => probe.stop());
+    this.directReturnProbes.forEach((probe: DirectReturnProbe, hostId: string) => {
+      probe.stop();
+      this.deps.pathHealth.clearDirectReturnStreak(hostId);
+    });
     this.directReturnProbes.clear();
     if (clearProbingFlags) {
       this.directProbing.clear();
       this.tailscaleDiscoveryInFlight.clear();
       this.lastTailscaleDiscoveryAt.clear();
+      this.endpointFollowState.clear();
     }
   }
 
@@ -580,12 +757,43 @@ export class HostDirectProbeService {
     }
   }
 
-  async followDirectEndpoints(host: PairedHost, client: DirectTransport): Promise<void> {
+  private getOrCreateFollowState(hostId: string): EndpointFollowState {
+    let state = this.endpointFollowState.get(hostId);
+    if (!state) {
+      state = { generation: 0, nextReplacement: 0, missedAt: 0 };
+      this.endpointFollowState.set(hostId, state);
+    }
+    return state;
+  }
+
+  /**
+   * Called on a real network move (deduped by fingerprint): cancels any in-flight verification on the
+   * old network, clears the miss throttle, and immediately retries the desktop's other path when on Relay.
+   */
+  onNetworkMoved(host: PairedHost, client: DirectTransport, onRelay: boolean): void {
+    const state = this.getOrCreateFollowState(host.id);
+    state.generation++;
+    state.nextReplacement = 0;
+    state.missedAt = 0;
+    if (onRelay && client.isAuthenticated()) {
+      void this.followDirectEndpoints(host, client, true);
+    }
+  }
+
+  async followDirectEndpoints(host: PairedHost, client: DirectTransport, onRelay: boolean = false): Promise<void> {
     if (!this.deps.isAlive(host.id) || !client.isAuthenticated()) {
       return;
     }
+    const followState = this.getOrCreateFollowState(host.id);
+    if (followState.missedAt > 0 && Date.now() - followState.missedAt < FAILED_REPLACEMENT_RETRY_MS) {
+      return;
+    }
+    const runGeneration = followState.generation;
     try {
       const result = readResult(await client.request('pairing.getDirectEndpoints'));
+      if (followState.generation !== runGeneration || !this.deps.isAlive(host.id)) {
+        return;
+      }
       const vpns = vpnCandidates(result);
       if (vpns.length > 0 && (!host.vpnEndpoint || !vpns.includes(host.vpnEndpoint))) {
         await this.deps.hosts.setVpnEndpoint(host.id, vpns[0]);
@@ -597,39 +805,91 @@ export class HostDirectProbeService {
         return;
       }
       const rawList = rawEndpoints as Object[];
-      const candidates: string[] = [];
+      const endpoints: string[] = [];
       for (let i = 0; i < rawList.length; i++) {
         const ep = rawList[i];
-        if (typeof ep === 'string' && ep !== host.endpoint && classifyDirectPath(ep) === 'lan') {
-          candidates.push(ep);
+        if (typeof ep === 'string' && ep.trim().length > 0) {
+          endpoints.push(ep.trim());
         }
       }
+      const candidates = directEndpointCandidates(host.endpoint, endpoints, onRelay);
       if (candidates.length === 0) {
         return;
       }
       const baseOffer = await this.deps.hosts.offerForHost(host);
-      const maxChecks = Math.min(3, candidates.length);
-      for (let i = 0; i < maxChecks; i++) {
-        const candidate = candidates[i];
+      if (followState.generation !== runGeneration || !this.deps.isAlive(host.id)) {
+        return;
+      }
+      const startIndex = followState.nextReplacement % candidates.length;
+      const maxChecks = Math.min(MAX_REPLACEMENT_DIALS_PER_READ, candidates.length);
+      for (let checked = 0; checked < maxChecks; checked++) {
+        if (followState.generation !== runGeneration || !this.deps.isAlive(host.id)) {
+          return;
+        }
+        const idx = (startIndex + checked) % candidates.length;
+        const candidate = candidates[idx];
+        const path = classifyDirectPath(candidate);
+        let dialUrl = candidate;
+        let releaseHook: (() => void) | null = null;
+        if (path === 'tailscale') {
+          try {
+            const resolved: TailscaleResolvedEndpoint | null =
+              await getTailscaleBridge().resolveDialEndpoint(candidate);
+            if (followState.generation !== runGeneration || !this.deps.isAlive(host.id)) {
+              resolved?.release?.();
+              return;
+            }
+            if (resolved && resolved.dialUrl) {
+              dialUrl = resolved.dialUrl;
+              releaseHook = resolved.release ?? null;
+            }
+          } catch {
+            followState.nextReplacement = idx + 1;
+            continue;
+          }
+        }
         const probe = new DirectTransport();
+        probe.setReleaseHook(releaseHook);
+        const timeoutMs = path === 'tailscale' ? TAILSCALE_DIRECT_RETURN_PROBE_TIMEOUT_MS : 4000;
         try {
           await probe.connect({
-            endpoint: candidate,
+            endpoint: dialUrl,
             deviceToken: baseOffer.deviceToken,
             publicKeyB64: baseOffer.publicKeyB64,
             hostName: baseOffer.hostName,
-            pathHint: 'lan'
-          }, 4000);
+            pathHint: path
+          }, timeoutMs);
           const probeParams: StatusProbeParams = { probe: true };
           readStatus(await probe.request('status.get', probeParams));
           probe.close();
-          await this.deps.hosts.setDirectEndpoint(host.id, candidate);
+          if (followState.generation !== runGeneration || !this.deps.isAlive(host.id)) {
+            return;
+          }
+          followState.nextReplacement = 0;
+          if (candidate === host.endpoint) {
+            // Saved endpoint still answers; keep it and throttle redundant checks on focus.
+            followState.missedAt = Date.now();
+            return;
+          }
+          followState.missedAt = 0;
+          if (path === 'tailscale') {
+            await this.deps.hosts.setVpnEndpoint(host.id, candidate);
+          } else {
+            await this.deps.hosts.setDirectEndpoint(host.id, candidate);
+          }
           this.deps.onHostsChanged();
-          appLog.info('OrcaConn', `adopted new direct endpoint host=${host.id}`);
+          appLog.info('OrcaConn', `adopted ${path} direct endpoint host=${host.id}`);
+          if (onRelay) {
+            this.arriveOrStartDirectReturnProbe(host.id);
+          }
           return;
         } catch {
           probe.close();
+          followState.nextReplacement = idx + 1;
         }
+      }
+      if (followState.generation === runGeneration) {
+        followState.missedAt = Date.now();
       }
     } catch {
       // Best-effort direct endpoint refresh

@@ -1,5 +1,5 @@
 import { formatShortDateTime } from '../i18n/harmony-date-format';
-import { t } from '../i18n/harmony-i18n';
+import { I18nParams, t } from '../i18n/harmony-i18n';
 import {
   BotAccessRequestEntry,
   botAccessRequestsFromReply,
@@ -848,4 +848,136 @@ export async function deleteHostBot(
 ): Promise<void> {
   const params: Record<string, Object> = { 'botId': botId };
   readResult(await client.request('bots.delete', params));
+}
+
+export interface BotItemActivityFoldSplit {
+  earlier: BotItemActivityEvent[];
+  recent: BotItemActivityEvent[];
+}
+
+export function normalizeBotSearchQuery(query: string): string {
+  const trimmed = query.trim().replace(/^@/, '');
+  if (!trimmed) {
+    return '';
+  }
+  return trimmed.normalize('NFC').toLowerCase();
+}
+
+export function matchesBotSearchText(candidate: string, normalizedQuery: string): boolean {
+  if (!normalizedQuery) {
+    return true;
+  }
+  if (!candidate) {
+    return false;
+  }
+  return candidate.normalize('NFC').toLowerCase().includes(normalizedQuery);
+}
+
+export function formatBotCountBadge(count: number): string {
+  if (count > 99) {
+    return '99+';
+  }
+  return String(Math.max(0, count));
+}
+
+export function stripSentImagePromptMarkers(raw: string): string {
+  if (!raw) {
+    return '';
+  }
+  return raw
+    .replace(/\[(?:Attached )?image(?:\s+#?\d+)?[^\]]*\]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function botItemQuestionSummary(
+  item: BotItemEntry,
+  hydratedAsk?: BotItemOpenAsk | null
+): string {
+  const decisions = hydratedAsk && hydratedAsk.decisions.length > 0
+    ? hydratedAsk.decisions
+    : (item.question ? item.question.decisions : []);
+  if (decisions.length > 1) {
+    const firstLine = stripSentImagePromptMarkers(decisions[0].question);
+    if (firstLine) {
+      const p: I18nParams = { 'question': firstLine, 'count': decisions.length };
+      return t('bots.harmony.itemsSheet.questionWithCount', p);
+    }
+    const countParams: I18nParams = { 'count': decisions.length };
+    return t('bots.harmony.itemsSheet.questionsCount', countParams);
+  }
+  if (decisions.length === 1) {
+    const line = stripSentImagePromptMarkers(decisions[0].question);
+    if (line) {
+      return line;
+    }
+  }
+  const gist = item.question?.gist ? stripSentImagePromptMarkers(item.question.gist) : '';
+  if (gist) {
+    return gist;
+  }
+  const prose = item.question?.text ? stripSentImagePromptMarkers(item.question.text) : '';
+  if (prose) {
+    return prose;
+  }
+  const body = hydratedAsk?.body ? stripSentImagePromptMarkers(hydratedAsk.body) : '';
+  return body;
+}
+
+export function isResolvedBotItemAskEvent(ev: BotItemActivityEvent, liveAskId: string): boolean {
+  if (!ev.id || (liveAskId && ev.id === liveAskId)) {
+    return false;
+  }
+  const kind = (ev.kind || '').toLowerCase();
+  const summary = (ev.summary || '').toLowerCase();
+  return kind === 'ask' ||
+    kind === 'question' ||
+    kind === 'ask_answered' ||
+    kind === 'ask_skipped' ||
+    kind === 'ask_replaced' ||
+    summary.includes('asked') ||
+    summary.includes('question') ||
+    summary.includes('answered') ||
+    summary.includes('提问') ||
+    summary.includes('已回答');
+}
+
+export function splitBotItemActivityBeforeLiveAsk(
+  events: BotItemActivityEvent[],
+  liveAskId: string,
+  hasOpenAsk: boolean
+): BotItemActivityFoldSplit {
+  if (!hasOpenAsk || events.length <= 2) {
+    return { earlier: [], recent: events.slice() };
+  }
+  let liveIndex = -1;
+  if (liveAskId) {
+    liveIndex = events.findIndex((ev: BotItemActivityEvent) => ev.id === liveAskId);
+  }
+  if (liveIndex < 0) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const kind = (events[i].kind || '').toLowerCase();
+      if (kind === 'ask' || kind === 'question' || kind === 'comment') {
+        liveIndex = i;
+        break;
+      }
+    }
+  }
+  if (liveIndex <= 0) {
+    return { earlier: [], recent: events.slice() };
+  }
+  const liveEvent = events[liveIndex];
+  const prevEvent = events[liveIndex - 1];
+  const hasOwnContext = (liveEvent.text || '').trim().length > 0;
+  const keepPrevContext = !hasOwnContext &&
+    prevEvent !== undefined &&
+    !isResolvedBotItemAskEvent(prevEvent, liveAskId);
+  const cut = keepPrevContext ? liveIndex - 1 : liveIndex;
+  if (cut <= 0) {
+    return { earlier: [], recent: events.slice() };
+  }
+  return {
+    earlier: events.slice(0, cut),
+    recent: events.slice(cut)
+  };
 }

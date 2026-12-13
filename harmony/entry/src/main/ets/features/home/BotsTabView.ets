@@ -1,6 +1,11 @@
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { KeyCode } from '@kit.InputKit';
 import { compareActivityRows } from '../../application/activity-ranking';
+import {
+  formatBotCountBadge,
+  matchesBotSearchText,
+  normalizeBotSearchQuery
+} from '../../application/bot-management-service';
 import { t } from '../../i18n/harmony-i18n';
 import { HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
@@ -34,7 +39,7 @@ function botRowRenderKey(hostId: string, connected: boolean, row: HomeRow, idx: 
 }
 
 function filterBotsForHost(rawBots: HomeRow[], displayHost: string, store: AppStore): HomeRow[] {
-  const words = store.catalogStore.botQuery.trim().toLowerCase();
+  const words = normalizeBotSearchQuery(store.catalogStore.botQuery);
   const filter = store.catalogStore.botsFilter;
   const demoFiltered = store.catalogStore.filterHomeRowsForDemo(rawBots);
   return demoFiltered.filter((row: HomeRow) => {
@@ -50,10 +55,10 @@ function filterBotsForHost(rawBots: HomeRow[], displayHost: string, store: AppSt
     if (!words) {
       return true;
     }
-    return row.title.toLowerCase().includes(words) ||
-      displayHost.toLowerCase().includes(words) ||
-      row.detail.toLowerCase().includes(words) ||
-      (row.botAgent ?? '').toLowerCase().includes(words);
+    return matchesBotSearchText(row.title, words) ||
+      matchesBotSearchText(displayHost, words) ||
+      matchesBotSearchText(row.detail, words) ||
+      matchesBotSearchText(row.botAgent ?? '', words);
   });
 }
 
@@ -98,7 +103,7 @@ struct BotGroupSectionHeader {
             title: this.isConnected
               ? this.resolvedHostName
               : `${this.resolvedHostName} · ${t('home.harmony.offline')}`,
-            countText: String(this.botCount)
+            countText: formatBotCountBadge(this.botCount)
           })
         }
         .width('100%')
@@ -213,7 +218,7 @@ struct BotHostCardList {
               }
               BotRowCard({
                 row: row,
-                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().toLowerCase()),
+                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().normalize('NFC').toLowerCase()),
                 computerSubtitleOverride: this.resolvedHostName,
                 first: idx === 0,
                 last: idx === this.bots.length - 1,
@@ -304,7 +309,7 @@ export struct BotsTabView {
     const rows = this.store.botsCatalog();
     const counts: Map<string, number> = new Map();
     for (const row of rows) {
-      const key = row.title.trim().toLowerCase();
+      const key = row.title.trim().normalize('NFC').toLowerCase();
       if (!key) {
         continue;
       }

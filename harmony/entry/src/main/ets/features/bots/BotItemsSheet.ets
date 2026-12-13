@@ -3,7 +3,9 @@ import {
   BotItemActivityEvent,
   BotItemDetailResult,
   botItemGroupOf,
+  botItemQuestionSummary,
   filterOpenBotItems,
+  formatBotCountBadge,
   isClosedBotItemStatus,
   readBotItemDetail,
   readBotItemOpenAsk,
@@ -390,7 +392,7 @@ export struct BotItemsSheet {
         .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         .layoutWeight(1)
       OrcaStatusPill({
-        label: String(this.sectionItemsForKey(sectionKey).length),
+        label: formatBotCountBadge(this.sectionItemsForKey(sectionKey).length),
         tone: this.isSectionHighlighted(sectionKey) ? 'question' : 'muted',
         solid: this.isSectionHighlighted(sectionKey)
       })
@@ -434,6 +436,16 @@ export struct BotItemsSheet {
     }
   }
 
+  private rowSubtitleText(sectionKey: string, item: BotItemEntry): string {
+    if (sectionKey === 'need') {
+      return botItemQuestionSummary(item, this.itemOpenAsk(item));
+    }
+    if (sectionKey === 'waiting') {
+      return (item.wait ?? '').trim();
+    }
+    return '';
+  }
+
   @Builder
   private titleOnlySectionCard(sectionKey: string) {
     OrcaGroupedCard() {
@@ -450,22 +462,41 @@ export struct BotItemsSheet {
           }
           .width(20)
           .height(20)
+          .margin({ top: this.rowSubtitleText(sectionKey, item).length > 0 ? 2 : 0 })
 
-          if (item.number > 0) {
-            Text(`#${item.number}`)
-              .fontFamily(OrcaTypography.MONO_FAMILY)
-              .fontSize($r('app.float.orca_meta_size'))
-              .fontColor($r('app.color.orca_muted'))
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          Column({ space: OrcaSpacing.XXS }) {
+            Row({ space: OrcaSpacing.XSM }) {
+              if (item.number > 0) {
+                Text(`#${item.number}`)
+                  .fontFamily(OrcaTypography.MONO_FAMILY)
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontColor($r('app.color.orca_muted'))
+                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+              }
+
+              Text(item.title || t('bots.harmony.itemsSheet.defaultItemTitle'))
+                .layoutWeight(1)
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .fontWeight(item.needsYou ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(isClosedBotItemStatus(item.status) ? $r('app.color.orca_muted') : $r('app.color.orca_foreground'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            if (this.rowSubtitleText(sectionKey, item).length > 0) {
+              Text(this.rowSubtitleText(sectionKey, item))
+                .width('100%')
+                .fontSize($r('app.float.orca_rowsubtitle_size'))
+                .lineHeight($r('app.float.orca_rowsubtitle_line'))
+                .fontColor(sectionKey === 'need' ? $r('app.color.orca_question_text') : $r('app.color.orca_muted'))
+                .maxLines(sectionKey === 'need' ? 2 : 1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
           }
-
-          Text(item.title || t('bots.harmony.itemsSheet.defaultItemTitle'))
-            .layoutWeight(1)
-            .fontSize($r('app.float.orca_rowtitle_size'))
-            .fontWeight(item.needsYou ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(isClosedBotItemStatus(item.status) ? $r('app.color.orca_muted') : $r('app.color.orca_foreground'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
 
           if (item.age) {
             Text(item.age)
@@ -480,7 +511,7 @@ export struct BotItemsSheet {
         .width('100%')
         .constraintSize({ minHeight: 52 })
         .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.MD, top: 10, bottom: 10 })
-        .alignItems(VerticalAlign.Center)
+        .alignItems(this.rowSubtitleText(sectionKey, item).length > 0 ? VerticalAlign.Top : VerticalAlign.Center)
         .stateStyles({
           normal: { .backgroundColor(Color.Transparent) },
           pressed: { .backgroundColor($r('app.color.orca_pressed')) }
@@ -488,9 +519,9 @@ export struct BotItemsSheet {
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
         .hoverEffect(HoverEffect.Highlight)
         .accessibilityGroup(true)
-        .accessibilityText(`${item.number > 0 ? `#${item.number} ` : ''}${item.title}`)
+        .accessibilityText(`${item.number > 0 ? `#${item.number} ` : ''}${item.title}${this.rowSubtitleText(sectionKey, item) ? `, ${this.rowSubtitleText(sectionKey, item)}` : ''}`)
         .onClick(() => this.openItemDetail(item))
-      }, (item: BotItemEntry) => `${sectionKey}:${item.uid}:${item.updatedAt}:${item.status}:${item.needsYou ? 1 : 0}`)
+      }, (item: BotItemEntry) => `${sectionKey}:${item.uid}:${item.updatedAt}:${item.status}:${item.needsYou ? 1 : 0}:${this.hydratedAsks[item.uid]?.askId ?? ''}`)
     }
   }
 
@@ -511,6 +542,8 @@ export struct BotItemsSheet {
           canSkipAsk: this.hostCanSkipAsk(),
           busy: !!this.busyItemUid || this.store.botActionBusy,
           replyDraft: this.replyDraft,
+          kits: this.store.kits,
+          keepScreenOn: this.store.keepScreenOn,
           onBack: () => {
             this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SMOOTH }, () => {
               this.selectedItemUid = '';
@@ -528,6 +561,9 @@ export struct BotItemsSheet {
           },
           onReplyDraftChange: (value: string) => {
             this.replyDraft = value;
+          },
+          onDictationError: (message: string) => {
+            this.store.setBanner(message, true);
           }
         })
       } else {
@@ -560,7 +596,7 @@ export struct BotItemsSheet {
                 .fontColor($r('app.color.orca_foreground'))
               if (this.needsYouItems.length > 0) {
                 OrcaStatusPill({
-                  label: String(this.needsYouItems.length),
+                  label: formatBotCountBadge(this.needsYouItems.length),
                   tone: 'question',
                   solid: true
                 })

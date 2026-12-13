@@ -32,6 +32,7 @@ import {
 } from '../../ui/OrcaTheme';
 import { PageHeaderBar } from '../../ui/StatusViews';
 import { SettingsRowItem } from '../../ui/SwipeRows';
+import { DefaultAgentViewCard } from './DefaultAgentViewCard';
 
 @ComponentV2
 export struct SettingsScreen {
@@ -119,6 +120,17 @@ export struct SettingsScreen {
               }
             }
             .width('100%')
+
+            // Default agent view (explicit Chat UI vs TUI choice)
+            OrcaGroupedCard() {
+              DefaultAgentViewCard({
+                selected: this.store.settingsState.defaultAgentView,
+                language: this.store.language,
+                onSelect: (next) => {
+                  this.store.settingsState.setDefaultAgentView(next);
+                }
+              })
+            }
 
             // General group
             Column() {

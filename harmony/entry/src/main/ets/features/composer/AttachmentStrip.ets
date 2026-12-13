@@ -1,3 +1,4 @@
+import { isRenderableImageUri } from '../../application/session-options-service';
 import { t } from '../../i18n/harmony-i18n';
 import { PickedAttachment } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
@@ -20,7 +21,38 @@ function formatByteSize(bytes: number): string {
 export struct AttachmentStrip {
   @Param attachments: PickedAttachment[] = [];
   @Param disabled: boolean = false;
+  @Param resolvedThumbnails: Record<string, string> = {};
+  @Param loadingThumbnailKeys: string[] = [];
   @Event onRemove: (uri: string) => void = () => {};
+  @Event onRequestThumbnailRestore: (item: PickedAttachment) => void = () => {};
+
+  @Local private failedLocalUris: string[] = [];
+  @Local private failedHostUris: string[] = [];
+
+  private effectiveImageUri(item: PickedAttachment): string {
+    const restored = this.resolvedThumbnails[item.uri];
+    if (restored && isRenderableImageUri(restored) && !this.failedHostUris.includes(restored)) {
+      return restored;
+    }
+    if (isRenderableImageUri(item.uri) && !this.failedLocalUris.includes(item.uri)) {
+      return item.uri;
+    }
+    return '';
+  }
+
+  private handleImageLoadError(item: PickedAttachment, failedUri: string): void {
+    const restored = this.resolvedThumbnails[item.uri];
+    if (restored && failedUri === restored) {
+      if (!this.failedHostUris.includes(restored)) {
+        this.failedHostUris = this.failedHostUris.concat(restored);
+      }
+      return;
+    }
+    if (!this.failedLocalUris.includes(item.uri)) {
+      this.failedLocalUris = this.failedLocalUris.concat(item.uri);
+    }
+    this.onRequestThumbnailRestore(item);
+  }
 
   build() {
     if (this.attachments.length > 0) {
@@ -28,15 +60,33 @@ export struct AttachmentStrip {
         Row({ space: OrcaSpacing.SM }) {
           ForEach(this.attachments, (item: PickedAttachment) => {
             Row({ space: OrcaSpacing.SM }) {
-              if (item.kind === 'image' && item.uri) {
-                Image(item.uri)
+              if (item.kind === 'image' && this.effectiveImageUri(item).length > 0) {
+                Image(this.effectiveImageUri(item))
                   .width(30)
                   .height(30)
                   .borderRadius(OrcaRadius.TILE)
                   .objectFit(ImageFit.Cover)
+                  .onError(() => {
+                    this.handleImageLoadError(item, this.effectiveImageUri(item));
+                  })
+              } else if (item.kind === 'image' && this.loadingThumbnailKeys.includes(item.uri)) {
+                Stack({ alignContent: Alignment.Center }) {
+                  LoadingProgress()
+                    .width(16)
+                    .height(16)
+                    .color($r('app.color.orca_muted'))
+                }
+                .width(30)
+                .height(30)
+                .borderRadius(OrcaRadius.TILE)
+                .backgroundColor($r('app.color.orca_chat_panel'))
               } else {
                 Stack({ alignContent: Alignment.Center }) {
-                  SymbolGlyph($r(item.kind === 'video' ? 'sys.symbol.play_circle' : 'sys.symbol.doc_text'))
+                  SymbolGlyph($r(
+                    item.kind === 'image'
+                      ? 'sys.symbol.picture'
+                      : (item.kind === 'video' ? 'sys.symbol.play_circle' : 'sys.symbol.doc_text')
+                  ))
                     .fontSize(OrcaIconSize.MD)
                     .fontColor([$r('app.color.orca_blue')])
                 }
@@ -44,6 +94,11 @@ export struct AttachmentStrip {
                 .height(30)
                 .borderRadius(OrcaRadius.TILE)
                 .backgroundColor($r('app.color.orca_chat_panel'))
+                .onAppear(() => {
+                  if (item.kind === 'image' && item.uri && !this.resolvedThumbnails[item.uri]) {
+                    this.onRequestThumbnailRestore(item);
+                  }
+                })
               }
 
               Column({ space: 1 }) {

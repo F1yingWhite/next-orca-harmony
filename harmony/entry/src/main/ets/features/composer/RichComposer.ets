@@ -90,12 +90,16 @@ export struct RichComposer {
   @Param optionsLoading: boolean = false;
   @Param mentionCandidates: string[] = [];
   @Param planFirst: boolean = false;
+  @Param supportsInteractionMode: boolean = false;
+  @Param resolvedThumbnails: Record<string, string> = {};
+  @Param loadingThumbnailKeys: string[] = [];
 
   @Event onChange: (text: string) => void = () => {};
   @Event onSend: (text: string, attachments: PickedAttachment[], enter: boolean) => void = () => {};
   @Event onPickFile: () => void = () => {};
   @Event onPickImage: () => void = () => {};
   @Event onRemoveAttachment: (uri: string) => void = () => {};
+  @Event onRequestThumbnailRestore: (item: PickedAttachment) => void = () => {};
   @Event onToggleDictation: () => void = () => {};
   @Event onTriggerQuickCommand: (command: QuickSlashCommand) => void = () => {};
   @Event onOpenQuickCommandsSheet: () => void = () => {};
@@ -127,7 +131,21 @@ export struct RichComposer {
   }
 
   private activeSlashCommands(): QuickSlashCommand[] {
-    const source = this.quickCommands.length > 0 ? this.quickCommands : defaultSlashCommands();
+    const defaults = defaultSlashCommands();
+    let source: QuickSlashCommand[];
+    if (this.quickCommands.length > 0) {
+      source = this.quickCommands;
+    } else if (this.supportsInteractionMode) {
+      const planCmd: QuickSlashCommand = {
+        id: 'mode:/plan',
+        command: '/plan',
+        label: 'Plan',
+        description: 'Plan before making changes'
+      };
+      source = [planCmd].concat(defaults);
+    } else {
+      source = defaults;
+    }
     const trimmed = this.value.trimStart();
     if (!this.slashMenuForced && !trimmed.startsWith('/')) {
       return [];
@@ -535,7 +553,10 @@ export struct RichComposer {
         AttachmentStrip({
           attachments: this.attachments,
           disabled: this.sending || !this.composerEnabled,
-          onRemove: this.onRemoveAttachment
+          resolvedThumbnails: this.resolvedThumbnails,
+          loadingThumbnailKeys: this.loadingThumbnailKeys,
+          onRemove: this.onRemoveAttachment,
+          onRequestThumbnailRestore: this.onRequestThumbnailRestore
         })
 
         TextArea({

@@ -33,6 +33,7 @@ export interface SessionRouteCommand {
   hostId: string;
   worktreeId: string;
   sessionKey: string;
+  paneIntent?: string;
 }
 
 export interface SimpleRouteCommand {
@@ -98,11 +99,13 @@ export class SessionRouteParam {
   hostId: string;
   worktreeId: string;
   sessionKey: string;
+  paneIntent: string;
 
-  constructor(hostId: string, worktreeId: string = '', sessionKey: string = '') {
+  constructor(hostId: string, worktreeId: string = '', sessionKey: string = '', paneIntent: string = '') {
     this.hostId = hostId;
     this.worktreeId = worktreeId;
     this.sessionKey = sessionKey;
+    this.paneIntent = paneIntent;
   }
 }
 

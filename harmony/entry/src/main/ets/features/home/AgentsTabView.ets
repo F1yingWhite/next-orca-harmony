@@ -5,6 +5,7 @@ import {
   isWorkingActivityRow,
   sanitizeActivityDetail
 } from '../../application/activity-ranking';
+import { RelayedServerTooLargeEntry } from '../../application/host-relay-servers-service';
 import { t } from '../../i18n/harmony-i18n';
 import { resolveAgentIcon } from '../../mobile/agent-icons';
 import { HomeRow } from '../../mobile/orca-mobile';
@@ -765,6 +766,42 @@ export struct AgentsTabView {
       } else {
         Refresh({ refreshing: this.refreshing!! }) {
           List({ scroller: this.listScroller }) {
+            if (this.store.catalogStore.tooLargeRelayedServers().length > 0) {
+              ListItem() {
+                Column({ space: OrcaSpacing.XS }) {
+                  ForEach(
+                    this.store.catalogStore.tooLargeRelayedServers(),
+                    (entry: RelayedServerTooLargeEntry) => {
+                      Row({ space: OrcaSpacing.SM }) {
+                        SymbolGlyph($r('sys.symbol.info_circle'))
+                          .fontSize(OrcaIconSize.SM)
+                          .fontColor([$r('app.color.orca_muted')])
+                        Text(`${this.store.maskText(entry.label)} · ${t('common.retry')}`)
+                          .fontSize($r('app.float.orca_meta_size'))
+                          .fontColor($r('app.color.orca_muted'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      }
+                      .width('100%')
+                      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+                      .backgroundColor($r('app.color.orca_card'))
+                      .borderRadius(OrcaRadius.CONTROL)
+                      .border({ width: 0.5, color: $r('app.color.orca_border') })
+                      .onClick(() => {
+                        void this.store.catalogStore.retryTooLargeRelayedServers(entry.desktopHostId);
+                      })
+                    },
+                    (entry: RelayedServerTooLargeEntry) => `too-large:${entry.desktopHostId}:${entry.hostId}`
+                  )
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
+                .margin({ top: OrcaSpacing.SM })
+              }
+              .width('100%')
+            }
+
             if (this.store.catalogStore.catalogLoading && this.agentBuckets.length === 0 && this.idleAgents.length === 0) {
               ListItem() {
                 Column({ space: OrcaSpacing.MD }) {

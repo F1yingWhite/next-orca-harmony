@@ -51,7 +51,7 @@ export class AppNavigator implements AppRouteDispatcher {
     if (command.kind === 'host') {
       this.openHost(command.hostId);
     } else if (command.kind === 'session') {
-      this.openSession(command.hostId, command.worktreeId, command.sessionKey);
+      this.openSession(command.hostId, command.worktreeId, command.sessionKey, command.paneIntent ?? '');
     } else if (command.kind === 'tasks') {
       this.openTasks(command.hostId);
     } else if (command.kind === 'bot-detail') {
@@ -77,11 +77,19 @@ export class AppNavigator implements AppRouteDispatcher {
     if (name === ROUTE_SESSION) {
       const names = this.pathStack.getAllPathName();
       if (names.length > 0 && names[names.length - 1] === ROUTE_SESSION) {
+        // Honor repeat notification taps and side-chat switches when already on Session (1cfe008a2).
+        if (param !== undefined && param !== null) {
+          this.replace(ROUTE_SESSION, param, false);
+        }
         return;
       }
       const existingIdx = names.indexOf(ROUTE_SESSION);
       if (existingIdx >= 0) {
         this.pathStack.popToIndex(existingIdx, animated);
+        if (param !== undefined && param !== null) {
+          this.replace(ROUTE_SESSION, param, false);
+          return;
+        }
         this.onStackChanged();
         return;
       }
@@ -99,8 +107,8 @@ export class AppNavigator implements AppRouteDispatcher {
     this.push(ROUTE_HOST, new HostRouteParam(hostId));
   }
 
-  openSession(hostId: string, worktreeId: string = '', sessionKey: string = ''): void {
-    this.push(ROUTE_SESSION, new SessionRouteParam(hostId, worktreeId, sessionKey));
+  openSession(hostId: string, worktreeId: string = '', sessionKey: string = '', paneIntent: string = ''): void {
+    this.push(ROUTE_SESSION, new SessionRouteParam(hostId, worktreeId, sessionKey, paneIntent));
   }
 
   openTasks(hostId: string = ''): void {

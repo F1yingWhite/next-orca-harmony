@@ -1,7 +1,7 @@
 import { BusinessError } from '@kit.BasicServicesKit';
 import { I18nParams, t } from '../i18n/harmony-i18n';
 import { appLog } from '../platform/diagnostic-log-service';
-import { isTailscaleEndpoint, RELAY_FOREGROUND_HEDGE_MS, RelayRetryDelays } from '../mobile/orca-mobile';
+import { isTailscaleEndpoint, RelayRetryDelays } from '../mobile/orca-mobile';
 import { HostStore, PairedHost } from '../persistence/host-store';
 import { evaluateCompat } from '../protocol/protocol-version';
 import { readResult, readStatus } from '../protocol/reply-readers';
@@ -22,7 +22,13 @@ import { networkMonitor } from '../transport/network-monitor';
 import { PathHealthStore } from '../transport/path-health';
 import { RelayOuterError, RelayTransport, resolveInviteMovedFromDirector } from '../transport/relay-transport';
 import { getTailscaleBridge, TailscaleResolvedEndpoint } from '../transport/tailscale-bridge';
-import { classifyDirectPath, ConnectionPath, MobileRelayEndpoint } from '../transport/transport-types';
+import {
+  classifyDirectPath,
+  ConnectionPath,
+  isLoopbackEndpoint,
+  isUnreachableFromPhone,
+  MobileRelayEndpoint
+} from '../transport/transport-types';
 import { TAILSCALE_DIRECT_RETURN_PROBE_TIMEOUT_MS } from './host-direct-probe-service';
 import { HostRelayLeaseService, ProvisionedRelayInfo } from './host-relay-lease-service';
 
@@ -30,6 +36,15 @@ export const AUTH_REJECTION_BUDGET = 3;
 // First drop right after foreground return is usually an OS-killed background socket; redial without backoff.
 const DIRECT_RESUME_IMMEDIATE_REDIAL_WINDOW_MS = 5000;
 const POST_CONNECT_REFRESH_RETRY_MS = 1500;
+// 03361338a: hedge silent resumed relay sooner (500ms vs legacy 750ms).
+const FOREGROUND_HEDGE_DELAY_MS = 500;
+// 03361338a: 1001 ("going away") gets one jittered 1-2s quick redial per streak.
+const GOING_AWAY_REDIAL_MIN_MS = 1000;
+const GOING_AWAY_REDIAL_SPAN_MS = 1000;
+// 03361338a: failed spare dials (foreground hedge, lease rotation) back off on their own streak.
+const SPARE_DIAL_BASE_MS = 5000;
+const SPARE_DIAL_OFFLINE_BASE_MS = 15000;
+const SPARE_DIAL_MAX_MS = 60000;
 
 interface TicketExchangeParams {
   deviceToken: string;
@@ -59,7 +74,7 @@ export interface HostDialServiceDeps {
   isForeground: () => boolean;
   attachPhysical: (host: PairedHost, physical: DirectTransport, path: ConnectionPath, seamless: boolean) => void;
   stopDirectReturnProbe: (hostId: string) => void;
-  followDirectEndpoints: (host: PairedHost, client: DirectTransport) => Promise<void>;
+  followDirectEndpoints: (host: PairedHost, client: DirectTransport, onRelay?: boolean) => Promise<void>;
   discoverTailscalePeer: (host: PairedHost) => Promise<boolean>;
   subscribeNotifications: (host: PairedHost) => void;
   refreshHost: (hostId: string) => Promise<void>;
@@ -104,6 +119,10 @@ export class HostDialService {
   private readonly reconnectAttempts: Map<string, number> = new Map();
   private readonly reconnectHostOffline: Map<string, boolean> = new Map();
   private readonly reconnectRetryAfterMs: Map<string, number> = new Map();
+  private readonly reconnectGoingAway: Map<string, boolean> = new Map();
+  private readonly goingAwayRedialSpent: Set<string> = new Set();
+  private readonly spareDialFailures: Map<string, number> = new Map();
+  private readonly spareDialNotBeforeMs: Map<string, number> = new Map();
   private readonly foregroundHedgeTimers: Map<string, number> = new Map();
   private readonly postConnectRefreshTimers: Map<string, number> = new Map();
   private readonly authRejectionCounts: Map<string, number> = new Map();
@@ -145,6 +164,31 @@ export class HostDialService {
 
   resetReconnectAttempt(hostId: string): void {
     this.reconnectAttempts.set(hostId, 0);
+    this.goingAwayRedialSpent.delete(hostId);
+    this.reconnectGoingAway.delete(hostId);
+  }
+
+  noteRelayGoingAway(hostId: string): void {
+    this.reconnectGoingAway.set(hostId, true);
+  }
+
+  noteSpareDialFailure(hostId: string, error: Object): void {
+    const streak = (this.spareDialFailures.get(hostId) ?? 0) + 1;
+    this.spareDialFailures.set(hostId, streak);
+    const isOfflineOrDraining = error instanceof RelayOuterError &&
+      (error.isHostOffline() || error.isDirectorRecoverable());
+    const base = isOfflineOrDraining ? SPARE_DIAL_OFFLINE_BASE_MS : SPARE_DIAL_BASE_MS;
+    const rawDelay = Math.min(SPARE_DIAL_MAX_MS, base * Math.pow(2, Math.max(0, streak - 1)));
+    const retryAfter = error instanceof RelayDirectorBackoffError ? error.retryAfterMs : 0;
+    const jitterBytes = randomBytes(1);
+    const jitterFactor = 0.75 + (jitterBytes[0] / 255) * 0.5;
+    const delay = Math.max(retryAfter, Math.round(rawDelay * jitterFactor));
+    this.spareDialNotBeforeMs.set(hostId, Date.now() + delay);
+  }
+
+  resetSpareDialFailures(hostId: string): void {
+    this.spareDialFailures.delete(hostId);
+    this.spareDialNotBeforeMs.delete(hostId);
   }
 
   noteConnectedAppResume(hostId: string): void {
@@ -283,7 +327,7 @@ export class HostDialService {
       this.reconnectAttempts.set(hostId, 0);
       this.deps.subscribeNotifications(saved);
       this.deps.onHostsChanged();
-      void this.deps.followDirectEndpoints(saved, client);
+      void this.deps.followDirectEndpoints(saved, client, winner.path === 'relay');
       return saved;
     } catch (error) {
       client.close();
@@ -324,6 +368,9 @@ export class HostDialService {
     const inboundBefore = logical.lastInboundAt;
     const resumeGeneration = logical.getGeneration();
     this.clearForegroundHedgeTimer(host.id);
+    const notBefore = this.spareDialNotBeforeMs.get(host.id) ?? 0;
+    const spareWaitMs = Math.max(0, notBefore - Date.now());
+    const hedgeDelayMs = Math.max(FOREGROUND_HEDGE_DELAY_MS, spareWaitMs);
     const timer = setTimeout(() => {
       this.foregroundHedgeTimers.delete(host.id);
       if (!this.deps.isAlive(host.id)) {
@@ -335,7 +382,7 @@ export class HostDialService {
         current.lastInboundAt === inboundBefore) {
         void this.hedgeForegroundReplacement(host, inboundBefore, resumeGeneration);
       }
-    }, RELAY_FOREGROUND_HEDGE_MS);
+    }, hedgeDelayMs);
     this.foregroundHedgeTimers.set(host.id, timer);
   }
 
@@ -353,7 +400,18 @@ export class HostDialService {
     this.reconnectAttempts.set(hostId, attempt);
     const hostOffline = this.reconnectHostOffline.get(hostId) === true;
     const retryAfterFloor = this.reconnectRetryAfterMs.get(hostId) ?? 0;
-    const delay = this.retryDelays.failureDelayMs(hostOffline, attempt, false, retryAfterFloor);
+    const goingAway = this.reconnectGoingAway.get(hostId) === true;
+    this.reconnectGoingAway.delete(hostId);
+    let delay: number;
+    if (goingAway && !this.goingAwayRedialSpent.has(hostId)) {
+      this.goingAwayRedialSpent.add(hostId);
+      const jitterByte = randomBytes(1)[0];
+      const quickDelay = GOING_AWAY_REDIAL_MIN_MS + Math.round((jitterByte / 255) * GOING_AWAY_REDIAL_SPAN_MS);
+      delay = Math.max(retryAfterFloor, quickDelay);
+      appLog.info('OrcaConn', `relay 1001 going-away quick redial host=${hostId} delay=${delay}ms`);
+    } else {
+      delay = this.retryDelays.failureDelayMs(hostOffline, attempt, false, retryAfterFloor);
+    }
     const timer = setTimeout(() => {
       this.reconnectTimers.delete(hostId);
       const latestHost = this.deps.listHosts().find((item: PairedHost) => item.id === hostId);
@@ -502,6 +560,9 @@ export class HostDialService {
 
       this.authRejectionCounts.set(latestHost.id, 0);
       this.reconnectAttempts.set(latestHost.id, 0);
+      this.goingAwayRedialSpent.delete(latestHost.id);
+      this.reconnectGoingAway.delete(latestHost.id);
+      this.resetSpareDialFailures(latestHost.id);
       this.lastConnectedAppResumeAt.delete(latestHost.id);
       this.reconnectHostOffline.delete(latestHost.id);
       this.reconnectRetryAfterMs.delete(latestHost.id);
@@ -510,7 +571,7 @@ export class HostDialService {
       if (isHardReconnect) {
         this.deps.onReconnected(latestHost.id);
       }
-      void this.deps.followDirectEndpoints(latestHost, result.client);
+      void this.deps.followDirectEndpoints(latestHost, result.client, result.path === 'relay');
 
       // Decouple catalog/workspace refresh from transport liveness: run best-effort without detaching physical socket.
       this.clearPostConnectRefreshTimer(latestHost.id);
@@ -556,6 +617,11 @@ export class HostDialService {
         this.reconnectHostOffline.set(host.id, true);
       } else {
         this.reconnectHostOffline.delete(host.id);
+      }
+      if (error instanceof RelayOuterError && error.isGoingAway()) {
+        this.reconnectGoingAway.set(host.id, true);
+      } else {
+        this.reconnectGoingAway.delete(host.id);
       }
       if (error instanceof RelayDirectorBackoffError && error.retryAfterMs > 0) {
         this.reconnectRetryAfterMs.set(host.id, error.retryAfterMs);
@@ -620,6 +686,7 @@ export class HostDialService {
       return false;
     };
 
+    let hedgeFired = false;
     const run = async (): Promise<void> => {
       try {
         const latestHost = this.deps.listHosts().find((item: PairedHost) => item.id === host.id) ?? host;
@@ -628,6 +695,8 @@ export class HostDialService {
         if (shouldAbort()) {
           return;
         }
+        hedgeFired = true;
+        appLog.info('OrcaConn', `relay foreground hedge fired host=${host.id}`);
         const result = await this.dialer.dial({
           host: latestHost,
           baseOffer,
@@ -644,8 +713,11 @@ export class HostDialService {
         if (shouldAbort()) {
           result.client.onStateChange = () => {};
           result.client.close();
+          const reason = this.deps.activePaths.get(host.id) !== 'relay' ? 'direct-won' : 'relay-answered';
+          appLog.info('OrcaConn', `relay foreground hedge aborted host=${host.id} reason=${reason}`);
           return;
         }
+        this.resetSpareDialFailures(latestHost.id);
         this.deps.attachPhysical(latestHost, result.client, result.path, true);
         if (result.path === 'relay' && relayCred && result.client instanceof RelayTransport) {
           void this.deps.relayLease.confirmRelayResumeInBackground(latestHost, result.client, relayCred.token);
@@ -657,7 +729,10 @@ export class HostDialService {
             this.deps.pathHealth.isRelayAuthRejected(latestHost.id)
           );
         }
-      } catch {
+      } catch (err) {
+        if (hedgeFired && !shouldAbort()) {
+          this.noteSpareDialFailure(host.id, err as Object);
+        }
         // Hedge failed; existing socket liveness watchdog will handle normal reconnect if dead.
       }
     };
@@ -675,6 +750,32 @@ export class HostDialService {
   }
 
   private async racePairDirectAndRelay(offer: PairingOffer, relay: PairingRelay): Promise<RaceWinner> {
+    // 8528fb1e6: never race a Relay offer's loopback or link-local direct endpoint;
+    // pair over Relay alone, trying loopback once as last resort (simulator on desktop) if Relay fails.
+    if (isUnreachableFromPhone(offer.endpoint)) {
+      const relayClient = new RelayTransport();
+      try {
+        await this.connectRelayInvite(relayClient, offer, relay);
+        const status = readStatus(await relayClient.request('status.get'));
+        return { client: relayClient, path: 'relay', status };
+      } catch (relayErr) {
+        relayClient.close();
+        if (!isLoopbackEndpoint(offer.endpoint) ||
+          (relayErr instanceof RelayOuterError && relayErr.isAuthFailure())) {
+          throw relayErr as Error;
+        }
+        const loopbackClient = new DirectTransport();
+        try {
+          await loopbackClient.connect(offer, 8000);
+          const status = readStatus(await loopbackClient.request('status.get'));
+          return { client: loopbackClient, path: classifyDirectPath(offer.endpoint), status };
+        } catch {
+          loopbackClient.close();
+          throw relayErr as Error;
+        }
+      }
+    }
+
     return new Promise<RaceWinner>((resolve, reject) => {
       let settled = false;
       let failures = 0;

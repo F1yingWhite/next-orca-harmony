@@ -13,6 +13,13 @@ import {
 } from '../mobile/orca-mobile';
 import { DirectTransport } from '../transport/direct-transport';
 import { SessionCommandService } from './session-command-service';
+import { registerTerminalPredictiveObserver } from './terminal-input-sender';
+import {
+  DEFAULT_PREDICTIVE_ECHO_MODE,
+  DEFAULT_PREDICTIVE_ECHO_STYLE,
+  PredictiveEchoMode,
+  PredictiveEchoStyle
+} from './terminal-predictive-echo-store';
 import { TerminalSessionService, TerminalStreamState } from './terminal-session-service';
 import {
   TerminalPendingMessageQueue,
@@ -74,11 +81,14 @@ export interface TerminalSurfacePropsSnapshot {
   terminalTheme?: Record<string, Object>;
   keyboardVisible: boolean;
   appForeground: boolean;
+  predictiveEchoMode?: PredictiveEchoMode;
+  predictiveEchoStyle?: PredictiveEchoStyle;
 }
 
 export interface TerminalSurfaceHostCallbacks {
   runJavaScript: (script: string) => Promise<void>;
   reloadUrl: () => void;
+  loadPredictiveEchoScript?: () => string | null;
   copyToClipboard: (text: string, cancelSelection: boolean, onCopied: () => void) => void;
   onMode: (mode: string) => void;
   onModesChange: (modes: TerminalModesState) => void;
@@ -289,6 +299,10 @@ export class TerminalSurfaceOrchestrator {
   private modifyOtherKeys: number = 0;
   private gestureTokens: number = TERMINAL_GESTURE_INPUT_BUCKET_CAPACITY;
   private gestureLastRefillMs: number = 0;
+  private predictiveEchoMode: PredictiveEchoMode = DEFAULT_PREDICTIVE_ECHO_MODE;
+  private predictiveEchoStyle: PredictiveEchoStyle = DEFAULT_PREDICTIVE_ECHO_STYLE;
+  private predictiveDirty: boolean = false;
+  private unsubPredictiveInput: (() => void) | null = null;
 
   constructor(
     getProps: () => TerminalSurfacePropsSnapshot,
@@ -310,6 +324,20 @@ export class TerminalSurfaceOrchestrator {
   mount(): void {
     const props = this.getProps();
     this.live = true;
+    this.predictiveEchoMode = props.predictiveEchoMode ?? DEFAULT_PREDICTIVE_ECHO_MODE;
+    this.predictiveEchoStyle = props.predictiveEchoStyle ?? DEFAULT_PREDICTIVE_ECHO_STYLE;
+    this.predictiveDirty = false;
+    this.unsubPredictiveInput = registerTerminalPredictiveObserver(props.handle, {
+      onPredictiveInput: (data: string, seq: number) => {
+        this.notifyPredictiveInput(data, seq);
+      },
+      onPredictiveAck: (seq: number) => {
+        this.notifyPredictiveAck(seq);
+      },
+      onPredictiveReset: () => {
+        this.resetPredictiveEcho();
+      }
+    });
     this.stream.onMode = this.callbacks.onMode;
     this.stream.onSubscriber = this.callbacks.onSubscriber;
     this.stream.onFrame = (command: Record<string, Object>) => {
@@ -370,6 +398,7 @@ export class TerminalSurfaceOrchestrator {
             this.scheduleFit(false, true);
           }
         } else {
+          this.resetPredictiveEcho();
           latestProps.commands?.cancelTerminal(latestProps.handle);
         }
       });
@@ -410,15 +439,74 @@ export class TerminalSurfaceOrchestrator {
   setInteractionActive(active: boolean): void {
     if (active) {
       this.writeCoalescer.markInteractive();
+    } else {
+      this.predictiveDirty = false;
     }
     const cmd: Record<string, Object> = { 'type': 'set-interaction-active', 'active': active };
     this.sendFrame(cmd);
+  }
+
+  setPredictiveEcho(mode: PredictiveEchoMode, style: PredictiveEchoStyle): void {
+    const changed = this.predictiveEchoMode !== mode || this.predictiveEchoStyle !== style;
+    this.predictiveEchoMode = mode;
+    this.predictiveEchoStyle = style;
+    if (mode === 'off') {
+      this.predictiveDirty = false;
+    }
+    if (!this.live || !this.webReady || !changed) {
+      return;
+    }
+    const cmd: Record<string, Object> = {
+      'type': 'set-predictive-echo',
+      'mode': mode,
+      'style': style
+    };
+    this.dispatchFrame(cmd);
+  }
+
+  notifyPredictiveInput(data: string, seq?: number): void {
+    if (
+      !this.live ||
+      !this.webReady ||
+      this.predictiveEchoMode === 'off' ||
+      this.altScreen ||
+      data.length === 0
+    ) {
+      return;
+    }
+    this.predictiveDirty = true;
+    const cmd: Record<string, Object> = { 'type': 'predictive-input', 'data': data };
+    if (seq !== undefined) {
+      cmd['seq'] = seq;
+    }
+    this.dispatchFrame(cmd);
+  }
+
+  notifyPredictiveAck(seq: number): void {
+    if (!this.live || !this.webReady || this.predictiveEchoMode === 'off') {
+      return;
+    }
+    const cmd: Record<string, Object> = { 'type': 'predictive-ack', 'seq': seq };
+    this.dispatchFrame(cmd);
+  }
+
+  resetPredictiveEcho(): void {
+    if (!this.predictiveDirty) {
+      return;
+    }
+    this.predictiveDirty = false;
+    if (!this.live || !this.webReady || this.predictiveEchoMode === 'off') {
+      return;
+    }
+    const cmd: Record<string, Object> = { 'type': 'predictive-reset' };
+    this.dispatchFrame(cmd);
   }
 
   unmount(): void {
     const props = this.getProps();
     this.live = false;
     this.webReady = false;
+    this.predictiveDirty = false;
     clearTimeout(this.fitTimer);
     clearTimeout(this.recoverTimer);
     clearTimeout(this.streamRecoverTimer);
@@ -426,6 +514,10 @@ export class TerminalSurfaceOrchestrator {
     if (this.unsubConnection) {
       this.unsubConnection();
       this.unsubConnection = null;
+    }
+    if (this.unsubPredictiveInput) {
+      this.unsubPredictiveInput();
+      this.unsubPredictiveInput = null;
     }
     this.epoch++;
     this.writeCoalescer.clear();
@@ -478,10 +570,16 @@ export class TerminalSurfaceOrchestrator {
   }
 
   onForegroundChanged(): void {
-    if (!this.live || this.webReady) {
+    if (!this.live) {
       return;
     }
     const props = this.getProps();
+    if (!props.appForeground) {
+      this.resetPredictiveEcho();
+    }
+    if (this.webReady) {
+      return;
+    }
     if (props.appForeground) {
       this.armWebReadyWatchdog();
     } else {
@@ -509,6 +607,13 @@ export class TerminalSurfaceOrchestrator {
         this.webReady = true;
         this.clearWebReadyWatchdog();
         this.recoverAttempts = 0;
+        this.injectPredictiveEchoScript();
+        const echoCmd: Record<string, Object> = {
+          'type': 'set-predictive-echo',
+          'mode': this.predictiveEchoMode,
+          'style': this.predictiveEchoStyle
+        };
+        this.dispatchFrame(echoCmd);
         const themePayload = buildTerminalThemePayload(props.isDark, props.terminalTheme);
         const fontStylePayload = buildTerminalFontStylePayload(props.fontFamily, props.lineHeight, props.fontWeight);
         if (!(this.cellWidth > 0 && this.cellHeight > 0)) {
@@ -673,6 +778,7 @@ export class TerminalSurfaceOrchestrator {
     this.clearWebReadyWatchdog();
     this.webReady = false;
     this.streamStarted = false;
+    this.predictiveDirty = false;
     this.refitState = { frameHeight: this.frameHeight, keyboardVisible: props.keyboardVisible, pending: false };
     this.epoch++;
     this.writeCoalescer.clear();
@@ -741,6 +847,13 @@ export class TerminalSurfaceOrchestrator {
         this.callbacks.onError(t('application.terminal.initTimeout'));
       }
     }, WEB_READY_WATCHDOG_MS);
+  }
+
+  private injectPredictiveEchoScript(): void {
+    const script = this.callbacks.loadPredictiveEchoScript?.();
+    if (script && script.length > 0) {
+      this.enqueueJs(script + '\n;void 0', false);
+    }
   }
 
   private enqueueJs(script: string, reportErrors: boolean = true): void {

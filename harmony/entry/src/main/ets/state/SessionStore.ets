@@ -39,7 +39,9 @@ import {
   workerParty
 } from '../mobile/orca-mobile';
 import { DraftStore } from '../persistence/draft-store';
+import { findNotificationPaneTab } from '../notifications/notification-route';
 import { PairedHost } from '../persistence/host-store';
+import { executeWithReconnectRetry } from '../transport/logical-transport';
 import { AgentSessionCreateRequest, PickedAttachment, SystemKitsFacade } from '../platform/contracts';
 import { BotSettingsPatch } from '../application/home-catalog';
 import { readResult, RpcRefusal } from '../protocol/reply-readers';
@@ -212,12 +214,7 @@ export class SessionStore {
     if (hostId && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const tabs = getDemoShowcaseSessions(workspaceId, this.settingsState.language);
       const tab = pane
-        ? tabs.find((item: SessionTab) =>
-            item.paneKey === pane ||
-            item.id === pane ||
-            item.providerId === pane ||
-            (item.providerId && ('chat:' + item.providerId) === pane)
-          ) ?? activeSessionTabOf(tabs)
+        ? (findNotificationPaneTab(tabs, pane) ?? activeSessionTabOf(tabs))
         : activeSessionTabOf(tabs);
       if (tab) {
         this.botDetailStore.clearActiveBotState();
@@ -255,13 +252,7 @@ export class SessionStore {
         tabs = [];
       }
       const tab = pane
-        ? tabs.find((item: SessionTab) =>
-            item.paneKey === pane ||
-            item.id === pane ||
-            item.providerId === pane ||
-            (item.providerId && ('chat:' + item.providerId) === pane) ||
-            (extractedId.length > 0 && item.providerId === extractedId)
-          )
+        ? findNotificationPaneTab(tabs, pane)
         : activeSessionTabOf(tabs);
       if (tab) {
         this.sessions = tabs;
@@ -1780,13 +1771,19 @@ export class SessionStore {
           throw new Error(t('session.failure.attachmentEmpty'));
         }
         const isImage = picked.kind === 'image' || picked.mimeType.toLowerCase().startsWith('image/');
-        const uploaded = await uploadSessionAttachment(
-          client,
-          session.providerId,
-          picked.name,
-          base64,
-          picked.uri,
-          isImage
+        const logical = this.service.logicalClient(host.id);
+        const uploaded = await executeWithReconnectRetry(
+          logical,
+          () => uploadSessionAttachment(
+            client,
+            session.providerId,
+            picked.name,
+            base64,
+            picked.uri,
+            isImage
+          ),
+          2,
+          15000
         );
         uploadedAttachments.push(uploaded);
       }

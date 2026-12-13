@@ -77,56 +77,108 @@ async function handleUpload(cfg, flags, dryRun) {
   return { uploaded: true, fileName, pkgId, objectId: uploadInfo.objectId, bindRes }
 }
 
-async function syncAgcLanguageNewFeatures(cfg, headers, { zhNotes, enNotes, createEn }) {
-  const langUrl = `${AGC_BASE}/api/publish/v2/app-language-info?appId=${encodeURIComponent(cfg.appId)}`
-  const infoUrl = `${AGC_BASE}/api/publish/v2/app-info?appId=${encodeURIComponent(cfg.appId)}`
-  const configuredLangs = new Set(['zh-CN'])
+const DEFAULT_APP_DESC = {
+  'zh-CN': 'PodPilot 鸿蒙端远程 AI 编程与终端协作客户端。',
+  'en-US': 'PodPilot HarmonyOS client for remote AI coding and terminal workflows.'
+}
 
-  try {
-    const info = await agcRequest(infoUrl, { method: 'GET', headers })
-    if (Array.isArray(info?.languages)) {
-      for (const entry of info.languages) {
-        if (typeof entry?.lang === 'string' && entry.lang.trim()) {
-          configuredLangs.add(entry.lang.trim())
-        }
+function clampText(text, maxLen = 500) {
+  const clean = String(text ?? '').trim()
+  if (clean.length <= maxLen) {
+    return clean
+  }
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`
+}
+
+export function buildAgcTestLanguageEntry({
+  locale,
+  existing,
+  notes,
+  versionName,
+  fallbackAppName
+}) {
+  const existingDesc = typeof existing?.appDesc === 'string' ? existing.appDesc.trim() : ''
+  if (existingDesc.length < 2) {
+    console.warn(
+      `[agc:submit] Warning: AGC app-info missing appDesc for ${locale}; falling back to default description.`
+    )
+  }
+  const appDesc =
+    existingDesc.length >= 2
+      ? existingDesc
+      : (DEFAULT_APP_DESC[locale] ?? DEFAULT_APP_DESC['zh-CN'])
+  const existingName = typeof existing?.appName === 'string' ? existing.appName.trim() : ''
+  const appName = existingName || fallbackAppName || ''
+  const briefInfo = typeof existing?.briefInfo === 'string' ? existing.briefInfo.trim() : ''
+
+  let newFeatures = clampText(notes, 500)
+  if (!newFeatures || newFeatures === appDesc || (briefInfo && newFeatures === briefInfo)) {
+    const prefix = versionName ? `v${versionName}\n` : '更新说明\n'
+    newFeatures = clampText(`${prefix}${newFeatures || '邀请测试版本更新。'}`, 500)
+  }
+
+  const entry = {
+    language: locale,
+    appDesc,
+    newFeatures
+  }
+  if (appName) {
+    entry.appName = appName
+  }
+  if (briefInfo) {
+    entry.briefInfo = briefInfo
+  }
+  return entry
+}
+
+async function resolveTestVersionLanguages(
+  cfg,
+  headers,
+  { versionName, zhNotes, enNotes, createEn }
+) {
+  const infoUrl = `${AGC_BASE}/api/publish/v2/app-info?appId=${encodeURIComponent(cfg.appId)}`
+  const info = await agcRequest(infoUrl, { method: 'GET', headers })
+  const byLocale = new Map()
+  if (Array.isArray(info?.languages)) {
+    for (const entry of info.languages) {
+      const locale =
+        typeof entry?.lang === 'string'
+          ? entry.lang.trim()
+          : typeof entry?.language === 'string'
+            ? entry.language.trim()
+            : ''
+      if (locale) {
+        byLocale.set(locale, entry)
       }
     }
-  } catch (err) {
-    console.warn(`[agc:submit] Warning: failed to inspect AGC languages: ${err?.message ?? err}`)
   }
 
-  const results = []
-  const updates = [{ lang: 'zh-CN', payload: { lang: 'zh-CN', newFeatures: zhNotes } }]
-  if (configuredLangs.has('en-US')) {
-    updates.push({ lang: 'en-US', payload: { lang: 'en-US', newFeatures: enNotes } })
-  } else if (createEn) {
-    updates.push({
-      lang: 'en-US',
-      payload: { lang: 'en-US', appName: 'PodPilot', newFeatures: enNotes }
+  const languages = [
+    buildAgcTestLanguageEntry({
+      locale: 'zh-CN',
+      existing: byLocale.get('zh-CN'),
+      notes: zhNotes,
+      versionName
     })
-  } else {
-    const note =
-      'en-US not yet configured in AGC Console; skipped auto-creation to avoid incomplete store listing (pass --with-en after setting up en-US metadata)'
-    console.log(`[agc:submit] ${note}`)
-    results.push({ lang: 'en-US', status: 'skipped-not-configured', note })
-  }
+  ]
 
-  for (const item of updates) {
-    try {
-      const res = await agcRequest(langUrl, {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify(item.payload)
+  if (byLocale.has('en-US') || createEn) {
+    languages.push(
+      buildAgcTestLanguageEntry({
+        locale: 'en-US',
+        existing: byLocale.get('en-US'),
+        notes: enNotes,
+        versionName,
+        fallbackAppName: 'PodPilot'
       })
-      results.push({ lang: item.lang, status: 'updated', ret: res?.ret ?? res })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      console.warn(`[agc:submit] Warning: failed to update ${item.lang} newFeatures: ${message}`)
-      results.push({ lang: item.lang, status: 'failed', error: message })
-    }
+    )
+  } else {
+    console.log(
+      '[agc:submit] en-US not yet configured in AGC Console; skipped auto-creation to avoid incomplete store listing (pass --with-en after setting up en-US metadata)'
+    )
   }
 
-  return results
+  return languages
 }
 
 async function agcWriteWithRetry(stepLabel, fn, maxAttempts = 12) {
@@ -180,30 +232,61 @@ async function handleInviteTestSubmit(cfg, flags, dryRun) {
   const existingVersionId = typeof flags['version-id'] === 'string' ? flags['version-id'] : ''
 
   const versionUrl = `${AGC_BASE}/api/publish/v2/test/app/version?appId=${encodeURIComponent(cfg.appId)}`
-  const langUrl = `${AGC_BASE}/api/publish/v2/app-language-info?appId=${encodeURIComponent(cfg.appId)}`
+  const infoUrl = `${AGC_BASE}/api/publish/v2/app-info?appId=${encodeURIComponent(cfg.appId)}`
   const submitUrl = `${AGC_BASE}/api/publish/v2/test/app/version/submit?appId=${encodeURIComponent(cfg.appId)}`
   const createBody = { releaseType: 6, testType: 3, testDesc, onshelfSelfDetect: 1 }
 
   if (dryRun) {
+    const dryLanguages = [
+      { language: 'zh-CN', newFeatures: zhNotes, newFeaturesLength: zhNotes.length },
+      ...(createEn
+        ? [
+            {
+              language: 'en-US',
+              appName: 'PodPilot',
+              newFeatures: enNotes,
+              newFeaturesLength: enNotes.length
+            }
+          ]
+        : [])
+    ]
+    const dryUpdatePreview = {
+      versionId: existingVersionId || '<NEW_VERSION_ID>',
+      pkgId: pkgId || '<PKG_ID>',
+      distCountryList: 'CN',
+      openTestInfo: {
+        startTime,
+        endTime,
+        testDesc,
+        testTaskInfo: {
+          groupInfos: [{ groupId: cfg.testGroupId, bind: 1 }],
+          displayArea: '1',
+          needShareLink: 1,
+          needNotify: 1
+        }
+      },
+      languages: dryLanguages
+    }
     if (!existingVersionId) {
       console.log(`[dry-run] POST ${versionUrl} body=${JSON.stringify(createBody)}`)
     }
     console.log(
-      `[dry-run] PUT ${versionUrl} body=${JSON.stringify({ versionId: existingVersionId || '<NEW_VERSION_ID>', pkgId: pkgId || '<PKG_ID>', groupId: cfg.testGroupId, startTime, endTime, testDesc })}`
+      `[dry-run] GET ${infoUrl} (hydrate appDesc/appName/briefInfo for PUT /test/app/version languages)`
     )
-    console.log(
-      `[dry-run] PUT ${langUrl} body=${JSON.stringify({ lang: 'zh-CN', newFeatures: zhNotes })}`
-    )
-    console.log(
-      `[dry-run] PUT ${langUrl} (${createEn ? 'with --with-en' : 'if en-US exists in AGC'}) body=${JSON.stringify({ lang: 'en-US', ...(createEn ? { appName: 'PodPilot' } : {}), newFeatures: enNotes })}`
-    )
+    console.log(`[dry-run] PUT ${versionUrl} body=${JSON.stringify(dryUpdatePreview)}`)
     console.log(
       `[dry-run] POST ${submitUrl} body={"versionId":"${existingVersionId || '<NEW_VERSION_ID>'}"}`
     )
-    return { dryRun: true, testDesc, pkgId, zhNotes, enNotes }
+    return { dryRun: true, testDesc, pkgId, zhNotes, enNotes, languages: dryLanguages }
   }
 
   const headers = await fetchAuthHeaders(cfg)
+  const languages = await resolveTestVersionLanguages(cfg, headers, {
+    versionName: manifest.versionName,
+    zhNotes,
+    enNotes,
+    createEn
+  })
   let versionId = existingVersionId
   if (!versionId) {
     const created = await agcRequest(versionUrl, {
@@ -232,7 +315,8 @@ async function handleInviteTestSubmit(cfg, flags, dryRun) {
         needShareLink: 1,
         needNotify: 1
       }
-    }
+    },
+    languages
   }
   const updateRes = await agcWriteWithRetry('bind package', () =>
     agcRequest(versionUrl, {
@@ -241,11 +325,6 @@ async function handleInviteTestSubmit(cfg, flags, dryRun) {
       body: JSON.stringify(updateBody)
     })
   )
-  const languageSync = await syncAgcLanguageNewFeatures(cfg, headers, {
-    zhNotes,
-    enNotes,
-    createEn
-  })
   const submitRes = await agcWriteWithRetry('submit review', () =>
     agcRequest(submitUrl, {
       method: 'POST',
@@ -253,7 +332,7 @@ async function handleInviteTestSubmit(cfg, flags, dryRun) {
       body: JSON.stringify({ versionId })
     })
   )
-  return { submitted: true, versionId, pkgId, testDesc, updateRes, languageSync, submitRes }
+  return { submitted: true, versionId, pkgId, testDesc, languages, updateRes, submitRes }
 }
 
 export async function runAgcCommand(argv = process.argv.slice(2)) {

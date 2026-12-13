@@ -16,7 +16,13 @@ import {
   terminalTextScaleForPx
 } from '../mobile/orca-mobile';
 import { AppRouteCommand } from '../navigation/Routes';
-import { normalizeUiLanguagePreference } from '../persistence/settings-store';
+import {
+  DefaultAgentViewPreference,
+  loadDefaultAgentView,
+  normalizeDefaultAgentView,
+  normalizeUiLanguagePreference,
+  saveDefaultAgentView
+} from '../persistence/settings-store';
 import { diagnosticLogService } from '../platform/diagnostic-log-service';
 import { DEMO_MODE_AVAILABLE } from '../protocol/build-info';
 import {
@@ -81,6 +87,7 @@ export class SettingsState {
   @Trace onboardingCompleted: boolean = false;
   @Trace demoModeEnabled: boolean = false;
   @Trace demoSessionFilter: string = '';
+  @Trace defaultAgentView: DefaultAgentViewPreference = 'terminal';
 
   private context: common.UIAbilityContext | null = null;
   private kits: SystemKitsFacade | null = null;
@@ -127,6 +134,7 @@ export class SettingsState {
     const resolvedLocale = await initHarmonyI18n(context, pref);
     this.languagePreference = pref;
     this.language = resolvedLocale;
+    this.defaultAgentView = loadDefaultAgentView(context);
 
     if (saved) {
       this.themeIndex = saved.theme === 'light' ? 1 : saved.theme === 'dark' ? 2 : 0;
@@ -239,6 +247,16 @@ export class SettingsState {
   setTerminalFontFamily(family: string): void {
     this.terminalFontFamily = family;
     void this.kits?.settings.patch({ terminalFontFamily: family });
+    this.bridge.notify();
+  }
+
+  setDefaultAgentView(view: DefaultAgentViewPreference): void {
+    const normalized = normalizeDefaultAgentView(view, 'terminal');
+    if (this.defaultAgentView === normalized) {
+      return;
+    }
+    this.defaultAgentView = normalized;
+    void saveDefaultAgentView(normalized, this.context ?? undefined);
     this.bridge.notify();
   }
 

@@ -348,6 +348,400 @@ export interface SessionOptionUpdateOutcome {
   updatedFence: number;
 }
 
+export type AgentSessionInteractionMode = 'plan' | 'default';
+
+export interface AgentSessionInteractionCommand {
+  mode: AgentSessionInteractionMode;
+  token: '/plan' | '/default';
+  prompt: string;
+}
+
+export type InteractionModeSwitchStatus = 'accepted' | 'rejected' | 'unconfirmed';
+
+export interface InteractionModeSwitchResult {
+  status: InteractionModeSwitchStatus;
+  updatedFence: number;
+  error: string;
+}
+
+export interface AgentSlashCommandEntry {
+  id: string;
+  command: string;
+  label: string;
+  description?: string;
+}
+
+export interface AgentSlashCatalogResult {
+  commands: AgentSlashCommandEntry[];
+  supportsInteractionMode: boolean;
+}
+
+/** Line-leading `/plan` (and Codex `/default`) with optional prompt text. */
+export function parseAgentSessionInteractionCommand(
+  agent: string,
+  draft: string
+): AgentSessionInteractionCommand | null {
+  if (!draft.startsWith('/')) {
+    return null;
+  }
+  const match = /^\/([^\s]+)(?:[^\S\r\n]*\r?\n([\s\S]*)|[^\S\r\n]+([\s\S]*))?$/.exec(
+    draft.trimEnd()
+  );
+  if (!match || !match[1]) {
+    return null;
+  }
+  const command = match[1].toLowerCase();
+  const normalizedAgent = agent.trim().toLowerCase();
+  let mode: AgentSessionInteractionMode | null = null;
+  if (command === 'plan') {
+    mode = 'plan';
+  } else if (command === 'default' && normalizedAgent === 'codex') {
+    mode = 'default';
+  }
+  if (mode === null) {
+    return null;
+  }
+  const prompt = match[2] !== undefined
+    ? match[2].replace(/^(?:[^\S\r\n]*\r?\n)+/, '')
+    : (match[3] !== undefined ? match[3].trimStart() : '');
+  return {
+    mode: mode,
+    token: mode === 'plan' ? '/plan' : '/default',
+    prompt: prompt
+  };
+}
+
+export async function switchInteractionModeConfirmed(
+  client: DirectTransport,
+  sessionId: string,
+  currentFence: number,
+  mode: AgentSessionInteractionMode
+): Promise<InteractionModeSwitchResult> {
+  if (!sessionId || !client.isAuthenticated()) {
+    return { status: 'unconfirmed', updatedFence: currentFence, error: '' };
+  }
+  let resolvedFence = currentFence;
+  const fetchFreshFence = async (): Promise<number> => {
+    try {
+      const histParams: Record<string, Object> = {
+        'sessionId': sessionId,
+        'direction': 'tail',
+        'limit': 1
+      };
+      const hist = readResult(await client.request('agentSession.history', histParams));
+      const page = hist['page'] as Record<string, Object> | undefined;
+      if (page && typeof page['fence'] === 'number' && (page['fence'] as number) > 0) {
+        return page['fence'] as number;
+      }
+    } catch {
+      // Ignore history fence probe failure
+    }
+    return -1;
+  };
+  try {
+    if (resolvedFence <= 0) {
+      resolvedFence = await fetchFreshFence();
+    }
+    if (resolvedFence <= 0) {
+      return { status: 'unconfirmed', updatedFence: resolvedFence, error: '' };
+    }
+    const req = setOptionRequest(sessionId, resolvedFence, 'interactionMode', mode, util.generateRandomUUID());
+    let resp = await client.request('agentSession.setOption', req);
+    if (!resp.ok) {
+      const freshFence = await fetchFreshFence();
+      if (freshFence > 0 && freshFence !== resolvedFence) {
+        resolvedFence = freshFence;
+        const retryReq = setOptionRequest(sessionId, freshFence, 'interactionMode', mode, util.generateRandomUUID());
+        resp = await client.request('agentSession.setOption', retryReq);
+      }
+    }
+    if (!resp.ok) {
+      return {
+        status: 'rejected',
+        updatedFence: resolvedFence,
+        error: resp.error?.message ?? ''
+      };
+    }
+    const result = readResult(resp);
+    if (result['outcome'] === 'unknown' || result['unconfirmed'] === true) {
+      return { status: 'unconfirmed', updatedFence: resolvedFence, error: '' };
+    }
+    if (result['ok'] === false || result['accepted'] === false) {
+      const errMsg = typeof result['error'] === 'string'
+        ? (result['error'] as string)
+        : (typeof result['reason'] === 'string' ? (result['reason'] as string) : '');
+      return { status: 'rejected', updatedFence: resolvedFence, error: errMsg };
+    }
+    return { status: 'accepted', updatedFence: resolvedFence, error: '' };
+  } catch (err) {
+    const msg = (err as Error).message ?? '';
+    return { status: 'unconfirmed', updatedFence: resolvedFence, error: msg };
+  }
+}
+
+function appendSlashCommandsFromRaw(
+  rawList: Object | undefined,
+  target: AgentSlashCommandEntry[],
+  seen: Set<string>,
+  prefix: string,
+  agentFilter: string
+): void {
+  if (!Array.isArray(rawList)) {
+    return;
+  }
+  const items = rawList as Object[];
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i];
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const cmd = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+      const key = cmd.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        target.push({
+          id: `${prefix}:${key}`,
+          command: cmd,
+          label: cmd.slice(1)
+        });
+      }
+      continue;
+    }
+    if (!entry || typeof entry !== 'object') {
+      continue;
+    }
+    const rec = entry as Record<string, Object>;
+    if (agentFilter) {
+      const entryAgents = rec['agents'];
+      if (Array.isArray(entryAgents) && (entryAgents as Object[]).length > 0) {
+        let matches = false;
+        for (let a = 0; a < (entryAgents as Object[]).length; a++) {
+          const val = (entryAgents as Object[])[a];
+          if (typeof val === 'string' && val.trim().toLowerCase() === agentFilter) {
+            matches = true;
+            break;
+          }
+        }
+        if (!matches) {
+          continue;
+        }
+      }
+      const singleAgent = typeof rec['agent'] === 'string' ? (rec['agent'] as string).trim().toLowerCase() : '';
+      if (singleAgent && singleAgent !== agentFilter) {
+        continue;
+      }
+    }
+    const rawName = typeof rec['name'] === 'string'
+      ? (rec['name'] as string).trim()
+      : (typeof rec['command'] === 'string' ? (rec['command'] as string).trim() : '');
+    if (!rawName) {
+      continue;
+    }
+    const cmd = rawName.startsWith('/') ? rawName : `/${rawName}`;
+    const key = cmd.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const desc = typeof rec['description'] === 'string'
+      ? (rec['description'] as string).trim()
+      : (typeof rec['hint'] === 'string' ? (rec['hint'] as string).trim() : '');
+    const label = typeof rec['label'] === 'string' && (rec['label'] as string).trim()
+      ? (rec['label'] as string).trim()
+      : (desc || cmd.slice(1));
+    target.push({
+      id: `${prefix}:${key}`,
+      command: cmd,
+      label: label,
+      description: desc || undefined
+    });
+  }
+}
+
+export async function loadAgentSlashCatalog(
+  client: DirectTransport | null,
+  sessionId: string,
+  agentId: string,
+  worktreeId: string,
+  language: string
+): Promise<AgentSlashCatalogResult> {
+  const normalizedAgent = agentId.trim().toLowerCase();
+  const isZh = language.toLowerCase().startsWith('zh');
+  const commands: AgentSlashCommandEntry[] = [];
+  const seen = new Set<string>();
+  let supportsInteractionMode = normalizedAgent === 'claude' || normalizedAgent === 'codex';
+
+  if (client && client.isAuthenticated()) {
+    if (sessionId) {
+      try {
+        const optParams: Record<string, Object> = { 'sessionId': sessionId };
+        const raw = readResult(await client.request('agentSession.options', optParams));
+        const currentObj = (raw['current'] ?? {}) as Record<string, Object>;
+        if (typeof currentObj['interactionMode'] === 'string') {
+          supportsInteractionMode = true;
+        }
+        const snapshotRaw = raw['snapshot'] ?? raw['options'];
+        if (Array.isArray(snapshotRaw)) {
+          const snaps = snapshotRaw as Object[];
+          for (let i = 0; i < snaps.length; i++) {
+            const item = snaps[i] as Record<string, Object>;
+            if (item && typeof item === 'object' && item['id'] === 'interactionMode') {
+              supportsInteractionMode = true;
+              break;
+            }
+          }
+        }
+        if (supportsInteractionMode) {
+          seen.add('/plan');
+          commands.push({
+            id: 'mode:/plan',
+            command: '/plan',
+            label: isZh ? '切换到计划模式' : 'Switch to plan mode',
+            description: isZh ? '先制定方案再执行' : 'Plan before making changes'
+          });
+          if (normalizedAgent === 'codex') {
+            seen.add('/default');
+            commands.push({
+              id: 'mode:/default',
+              command: '/default',
+              label: isZh ? '切换到默认模式' : 'Switch to default mode',
+              description: isZh ? '恢复常规执行模式' : 'Return to default execution mode'
+            });
+          }
+        }
+        appendSlashCommandsFromRaw(raw['conversationCommands'], commands, seen, 'conv', '');
+        appendSlashCommandsFromRaw(raw['sessionCommands'], commands, seen, 'sess', normalizedAgent);
+        appendSlashCommandsFromRaw(raw['commands'], commands, seen, 'cmd', normalizedAgent);
+        appendSlashCommandsFromRaw(raw['skills'], commands, seen, 'skill', normalizedAgent);
+      } catch {
+        // Fall through to picked-agent command query
+      }
+    }
+
+    if (commands.length === 0 && supportsInteractionMode) {
+      seen.add('/plan');
+      commands.push({
+        id: 'mode:/plan',
+        command: '/plan',
+        label: isZh ? '切换到计划模式' : 'Switch to plan mode',
+        description: isZh ? '先制定方案再执行' : 'Plan before making changes'
+      });
+      if (normalizedAgent === 'codex') {
+        seen.add('/default');
+        commands.push({
+          id: 'mode:/default',
+          command: '/default',
+          label: isZh ? '切换到默认模式' : 'Switch to default mode',
+          description: isZh ? '恢复常规执行模式' : 'Return to default execution mode'
+        });
+      }
+    }
+
+    // Query picked agent's at-rest command & skill catalog when available on host.
+    if (normalizedAgent || sessionId) {
+      try {
+        const cmdParams: Record<string, Object> = {};
+        if (sessionId) {
+          cmdParams['sessionId'] = sessionId;
+        }
+        if (normalizedAgent) {
+          cmdParams['agent'] = normalizedAgent;
+        }
+        if (worktreeId) {
+          cmdParams['worktree'] = worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`;
+        }
+        const cmdRaw = readResult(await client.request('agentSession.commands', cmdParams));
+        appendSlashCommandsFromRaw(cmdRaw['commands'], commands, seen, 'picked', normalizedAgent);
+        appendSlashCommandsFromRaw(cmdRaw['skills'], commands, seen, 'picked-skill', normalizedAgent);
+      } catch {
+        // Older hosts may not expose agentSession.commands; keep options-derived list.
+      }
+    }
+  } else if (supportsInteractionMode) {
+    seen.add('/plan');
+    commands.push({
+      id: 'mode:/plan',
+      command: '/plan',
+      label: isZh ? '切换到计划模式' : 'Switch to plan mode',
+      description: isZh ? '先制定方案再执行' : 'Plan before making changes'
+    });
+    if (normalizedAgent === 'codex') {
+      seen.add('/default');
+      commands.push({
+        id: 'mode:/default',
+        command: '/default',
+        label: isZh ? '切换到默认模式' : 'Switch to default mode',
+        description: isZh ? '恢复常规执行模式' : 'Return to default execution mode'
+      });
+    }
+  }
+
+  return {
+    commands: commands,
+    supportsInteractionMode: supportsInteractionMode
+  };
+}
+
+const RENDERABLE_IMAGE_URI_RE = /^(file:|data:|https?:|content:|blob:|datashare:)/i;
+
+export function isRenderableImageUri(uri: string | undefined): boolean {
+  return typeof uri === 'string' && RENDERABLE_IMAGE_URI_RE.test(uri.trim());
+}
+
+/** Reads a composer image thumbnail back from the host when a restored draft lacks a loadable local URI. */
+export async function readHostComposerImageUri(
+  client: DirectTransport | null,
+  worktreeId: string,
+  hostPath: string
+): Promise<string | null> {
+  const cleanPath = hostPath.trim();
+  if (!client || !client.isAuthenticated() || !cleanPath) {
+    return null;
+  }
+  const parseReplyToDataUri = (raw: Record<string, Object>): string | null => {
+    const directUri = typeof raw['dataUri'] === 'string'
+      ? (raw['dataUri'] as string)
+      : (typeof raw['uri'] === 'string' ? (raw['uri'] as string) : '');
+    if (isRenderableImageUri(directUri)) {
+      return directUri;
+    }
+    const base64 = typeof raw['base64'] === 'string'
+      ? (raw['base64'] as string)
+      : (typeof raw['contentBase64'] === 'string' ? (raw['contentBase64'] as string) : '');
+    if (base64.length > 0) {
+      const mime = typeof raw['mimeType'] === 'string' && (raw['mimeType'] as string).trim()
+        ? (raw['mimeType'] as string).trim()
+        : 'image/png';
+      return `data:${mime};base64,${base64}`;
+    }
+    return null;
+  };
+
+  try {
+    const attachParams: Record<string, Object> = { 'path': cleanPath };
+    const attachRaw = readResult(await client.request('agentSessionAttachment.read', attachParams));
+    const resolved = parseReplyToDataUri(attachRaw);
+    if (resolved) {
+      return resolved;
+    }
+  } catch {
+    // Fall through to files.readChatImage for non-store host paths
+  }
+
+  try {
+    const fileParams: Record<string, Object> = { 'path': cleanPath };
+    if (worktreeId) {
+      fileParams['worktree'] = worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`;
+    }
+    const fileRaw = readResult(await client.request('files.readChatImage', fileParams));
+    return parseReplyToDataUri(fileRaw);
+  } catch {
+    return null;
+  }
+}
+
 export async function updateSessionOptionOnClient(
   client: DirectTransport,
   sessionId: string,

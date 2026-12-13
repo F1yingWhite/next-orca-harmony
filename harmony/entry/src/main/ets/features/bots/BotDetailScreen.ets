@@ -5,6 +5,7 @@ import {
   BotSettingsPatch,
   filterOpenBotChats,
   filterOpenBotItems,
+  formatBotCountBadge,
   startBotSession
 } from '../../application/bot-management-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
@@ -111,8 +112,8 @@ export struct BotDetailScreen {
     const itemsCount = this.pendingItemsCount();
     const chatsCount = filterOpenBotChats(this.store.botDetailChats).length;
     return [
-      t('bots.detail.tabItems') + (itemsCount > 0 ? ` (${itemsCount})` : ''),
-      t('bots.detail.tabChats') + (chatsCount > 0 ? ` (${chatsCount})` : ''),
+      t('bots.detail.tabItems') + (itemsCount > 0 ? ` (${formatBotCountBadge(itemsCount)})` : ''),
+      t('bots.detail.tabChats') + (chatsCount > 0 ? ` (${formatBotCountBadge(chatsCount)})` : ''),
       t('bots.detail.tabSettings')
     ];
   }
@@ -746,6 +747,8 @@ export struct BotDetailScreen {
           botMascot: this.store.botDetailSettings?.mascot ?? '',
           botAvatarColor: this.store.botDetailSettings?.avatarColor ?? '',
           windowBreakpoint: this.metrics.windowBreakpoint,
+          kits: this.store.kits,
+          keepScreenOn: this.store.keepScreenOn,
           onOpenHomeChat: () => {
             void this.openHomeBotChat();
           },
@@ -754,12 +757,18 @@ export struct BotDetailScreen {
           },
           onItemAction: async (item: BotItemEntry, action: string, reply?: string): Promise<void> => {
             await this.handleItemAction(item, action, reply);
+          },
+          onDictationError: (message: string) => {
+            this.store.setBanner(message, true);
           }
         })
       } else if (this.activeTab === 1) {
         BotDetailChatsTab({
           chats: this.store.botDetailChats,
           chatsSupported: this.store.botDetailChatsSupported,
+          activeBot: this.resolvedBotRow(),
+          botMascot: this.store.botDetailSettings?.mascot ?? '',
+          botAvatarColor: this.store.botDetailSettings?.avatarColor ?? '',
           windowBreakpoint: this.metrics.windowBreakpoint,
           onOpenHomeChat: () => {
             void this.openHomeBotChat();

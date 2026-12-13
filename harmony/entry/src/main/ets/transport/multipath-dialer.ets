@@ -16,6 +16,7 @@ import {
   classifyDirectPath,
   ConnectionPath,
   ConnectionPreference,
+  isUnreachableFromPhone,
   MobileRelayEndpoint,
   NetworkSnapshot
 } from './transport-types';
@@ -183,7 +184,9 @@ export class MultipathDialer {
       : null;
 
     if (primaryPath === 'lan') {
-      lanCandidate = { kind: 'direct', endpoint: host.endpoint, path: 'lan' };
+      if (!canRelay || !isUnreachableFromPhone(host.endpoint)) {
+        lanCandidate = { kind: 'direct', endpoint: host.endpoint, path: 'lan' };
+      }
     } else {
       tailscaleCandidate = { kind: 'direct', endpoint: host.endpoint, path: 'tailscale' };
     }

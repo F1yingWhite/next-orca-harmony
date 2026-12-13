@@ -52,6 +52,18 @@ export async function runHarmonyShip(argv = process.argv.slice(2)) {
     if (flags.notes) {
       submitArgs.push('--notes', String(flags.notes))
     }
+    if (flags.desc) {
+      submitArgs.push('--desc', String(flags.desc))
+    }
+    if (flags['with-en']) {
+      submitArgs.push('--with-en')
+    }
+    if (flags.days) {
+      submitArgs.push('--days', String(flags.days))
+    }
+    if (flags['version-id']) {
+      submitArgs.push('--version-id', String(flags['version-id']))
+    }
     if (dryRun) {
       submitArgs.push('--dry-run')
     }

@@ -1,8 +1,10 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { PickedAttachment } from '../platform/contracts';
 
 const MAX_DRAFT_ENTRIES = 200;
 const FLUSH_DEBOUNCE_MS = 300;
+const ATTACHMENT_KEY_PREFIX = 'attach:';
 
 export class DraftStore {
   private readonly store: preferences.Preferences | null = null;
@@ -85,7 +87,102 @@ export class DraftStore {
     this.cache.delete(key);
     this.dirtySets.delete(key);
     this.dirtyDeletes.add(key);
+    this.clearAttachments(hostId, terminal);
     this.scheduleFlush();
+  }
+
+  getAttachments(hostId: string, terminal: string): PickedAttachment[] {
+    if (!hostId || !terminal) {
+      return [];
+    }
+    const raw = this.getRawByKey(this.attachmentKey(hostId, terminal));
+    if (!raw) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(raw) as Object;
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+      const out: PickedAttachment[] = [];
+      const arr = parsed as Object[];
+      for (let i = 0; i < arr.length; i++) {
+        const entry = arr[i] as Record<string, Object>;
+        if (!entry || typeof entry !== 'object') {
+          continue;
+        }
+        const uri = typeof entry['uri'] === 'string' ? (entry['uri'] as string) : '';
+        const name = typeof entry['name'] === 'string' ? (entry['name'] as string) : '';
+        if (!uri && !name) {
+          continue;
+        }
+        const kindRaw = entry['kind'];
+        const kind: 'image' | 'video' | 'file' =
+          kindRaw === 'image' ? 'image' : (kindRaw === 'video' ? 'video' : 'file');
+        out.push({
+          uri: uri,
+          name: name,
+          mimeType: typeof entry['mimeType'] === 'string' ? (entry['mimeType'] as string) : '',
+          sizeBytes: typeof entry['sizeBytes'] === 'number' ? (entry['sizeBytes'] as number) : 0,
+          kind: kind
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  setAttachments(hostId: string, terminal: string, attachments: PickedAttachment[]): void {
+    if (!hostId || !terminal) {
+      return;
+    }
+    const key = this.attachmentKey(hostId, terminal);
+    if (attachments.length === 0) {
+      this.cache.delete(key);
+      this.dirtySets.delete(key);
+      this.dirtyDeletes.add(key);
+    } else {
+      const encoded = JSON.stringify(attachments);
+      this.putLru(key, encoded);
+      this.dirtyDeletes.delete(key);
+      this.dirtySets.set(key, encoded);
+    }
+    this.scheduleFlush();
+  }
+
+  clearAttachments(hostId: string, terminal: string): void {
+    if (!hostId || !terminal) {
+      return;
+    }
+    const key = this.attachmentKey(hostId, terminal);
+    this.cache.delete(key);
+    this.dirtySets.delete(key);
+    this.dirtyDeletes.add(key);
+    this.scheduleFlush();
+  }
+
+  private getRawByKey(key: string): string {
+    const hit = this.cache.get(key);
+    if (hit !== undefined) {
+      return hit;
+    }
+    if (!this.store) {
+      return '';
+    }
+    try {
+      const stored = this.store.getSync(key, '') as string;
+      if (stored) {
+        this.putLru(key, stored);
+      }
+      return stored;
+    } catch {
+      return '';
+    }
+  }
+
+  private attachmentKey(hostId: string, terminal: string): string {
+    return `${ATTACHMENT_KEY_PREFIX}${hostId}:${terminal}`;
   }
 
   removeHost(hostId: string): void {

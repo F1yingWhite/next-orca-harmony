@@ -14,13 +14,21 @@ import { HostStore, PairedHost } from '../persistence/host-store';
 import { randomBytes } from '../security/byte-codec';
 import { DirectTransport, ConnectionState } from '../transport/direct-transport';
 import { LogicalRpcTransport } from '../transport/logical-transport';
-import { DialCancelledError, DialCancelToken, MultipathDialer, RelayAuthFailedError } from '../transport/multipath-dialer';
+import {
+  DialCancelledError,
+  DialCancelToken,
+  MultipathDialer,
+  RelayAuthFailedError,
+  RelayDirectorBackoffError
+} from '../transport/multipath-dialer';
 import { PathHealthStore } from '../transport/path-health';
-import { RelayTransport } from '../transport/relay-transport';
+import { RelayOuterError, RelayTransport } from '../transport/relay-transport';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { ConnectionPath, MobileRelayEndpoint } from '../transport/transport-types';
 
-const RELAY_LEASE_RETRY_MS = 15000;
+const RELAY_LEASE_SPARE_BASE_MS = 5000;
+const RELAY_LEASE_SPARE_OFFLINE_BASE_MS = 15000;
+const RELAY_LEASE_SPARE_MAX_MS = 60000;
 
 export interface ProvisionedRelayInfo {
   relay: MobileRelayEndpoint;
@@ -62,6 +70,7 @@ export class HostRelayLeaseService {
   private readonly deps: HostRelayLeaseDeps;
   private readonly relayBgGraceTimers: Map<string, MobileRelayBackgroundGraceTimer> = new Map();
   private readonly relayLeaseTimers: Map<string, RelayLeaseRotationTimer> = new Map();
+  private readonly leaseRetryStreaks: Map<string, number> = new Map();
   private readonly rotatingRelayCred: Set<string> = new Set();
 
   constructor(deps: HostRelayLeaseDeps) {
@@ -120,10 +129,25 @@ export class HostRelayLeaseService {
     timer.scheduleFromLease(leaseExpiresAt);
   }
 
-  scheduleRelayLeaseRetry(hostId: string, client: RelayTransport, resumeToken: string): void {
+  scheduleRelayLeaseRetry(
+    hostId: string,
+    client: RelayTransport,
+    resumeToken: string,
+    error?: Object
+  ): void {
     if (!this.deps.isAlive(hostId)) {
       return;
     }
+    const streak = (this.leaseRetryStreaks.get(hostId) ?? 0) + 1;
+    this.leaseRetryStreaks.set(hostId, streak);
+    const isOfflineOrDraining = error instanceof RelayOuterError &&
+      (error.isHostOffline() || error.isDirectorRecoverable());
+    const base = isOfflineOrDraining ? RELAY_LEASE_SPARE_OFFLINE_BASE_MS : RELAY_LEASE_SPARE_BASE_MS;
+    const rawDelay = Math.min(RELAY_LEASE_SPARE_MAX_MS, base * Math.pow(2, Math.max(0, streak - 1)));
+    const retryAfter = error instanceof RelayDirectorBackoffError ? error.retryAfterMs : 0;
+    const jitterFactor = 0.75 + (randomBytes(1)[0] / 255) * 0.5;
+    const delayMs = Math.max(retryAfter, Math.round(rawDelay * jitterFactor));
+
     let timer = this.relayLeaseTimers.get(hostId);
     if (!timer) {
       timer = new RelayLeaseRotationTimer(
@@ -147,7 +171,7 @@ export class HostRelayLeaseService {
       );
       this.relayLeaseTimers.set(hostId, timer);
     }
-    timer.armRetry(RELAY_LEASE_RETRY_MS);
+    timer.armRetry(delayMs);
   }
 
   async confirmRelayResumeInBackground(
@@ -356,6 +380,7 @@ export class HostRelayLeaseService {
           return;
         }
         appLog.info('OrcaConn', `relay lease rotated seamlessly host=${hostId}`);
+        this.leaseRetryStreaks.delete(hostId);
         await this.confirmRelayResumeInBackground(host, replacement, token);
         if (cancel.cancelled || !this.deps.isAlive(hostId) ||
           !this.deps.isCurrentOpeningSlot(hostId, generation) ||
@@ -376,7 +401,7 @@ export class HostRelayLeaseService {
         appLog.warn('OrcaConn', `relay lease rotation failed host=${hostId} err=${(error as Error).message}`);
         const logical = this.deps.clients.get(hostId);
         if (logical && logical.getPhysical() === oldClient && oldClient.isAuthenticated()) {
-          this.scheduleRelayLeaseRetry(hostId, oldClient, fallbackResumeToken);
+          this.scheduleRelayLeaseRetry(hostId, oldClient, fallbackResumeToken, error as Object);
         }
       }
     };

@@ -4,6 +4,23 @@ import { CircuitState, ConnectionPath, NetworkSnapshot, PathHealthSnapshot } fro
 const BACKOFF_SCHEDULE_MS: number[] = [5000, 15000, 45000, 120000];
 const EWMA_ALPHA = 0.25;
 const PROMOTED_QUICK_DROP_WINDOW_MS = 30000;
+const FASTER_DIRECT_REQUIRED = 3;
+const ARRIVAL_FASTER_DIRECT_REQUIRED = 2;
+const FASTER_DIRECT_OBSERVATION_MS = 10000;
+const ARRIVAL_FASTER_OBSERVATION_MS = 3000;
+const CONFIRMATION_PROBE_INTERVAL_MS = 5000;
+const STREAK_MAX_GAP_MS = 3 * CONFIRMATION_PROBE_INTERVAL_MS;
+const FALLBACK_DWELL_MS = 60000;
+const NOT_FASTER_COOLDOWN_MS = 60000;
+
+interface FasterDirectStreakState {
+  consecutiveSuccesses: number;
+  observationStartedAt: number | null;
+  lastSuccessAt: number | null;
+  notFasterUntil: number;
+  lastFallbackAt: number;
+  arrived: boolean;
+}
 
 interface PathRecord {
   circuit: CircuitState;
@@ -21,6 +38,7 @@ export class PathHealthStore {
   private readonly authBlockedHosts: Set<string> = new Set();
   private readonly relayAuthRejectedHosts: Set<string> = new Set();
   private readonly hysteresisByHost: Map<string, MobileEndpointHysteresis> = new Map();
+  private readonly fasterStreakByHost: Map<string, FasterDirectStreakState> = new Map();
   private readonly promotedAtByHost: Map<string, number> = new Map();
 
   private key(hostId: string, path: ConnectionPath): string {
@@ -196,6 +214,7 @@ export class PathHealthStore {
     this.authBlockedHosts.delete(hostId);
     this.relayAuthRejectedHosts.delete(hostId);
     this.hysteresisByHost.delete(hostId);
+    this.fasterStreakByHost.delete(hostId);
     this.promotedAtByHost.delete(hostId);
   }
 
@@ -227,18 +246,117 @@ export class PathHealthStore {
     ];
   }
 
-  // --- Direct-Return Hysteresis (delegated to official MobileEndpointHysteresis) ---
+  // --- Direct-Return Hysteresis & Verified-Faster-LAN Streak (8528fb1e6) ---
 
-  noteEnteredRelay(hostId: string, now: number = Date.now()): void {
-    this.getOrCreateHysteresis(hostId, now).recordMigration(now);
+  private getOrCreateFasterStreak(hostId: string): FasterDirectStreakState {
+    let state = this.fasterStreakByHost.get(hostId);
+    if (!state) {
+      state = {
+        consecutiveSuccesses: 0,
+        observationStartedAt: null,
+        lastSuccessAt: null,
+        notFasterUntil: 0,
+        lastFallbackAt: -1,
+        arrived: false
+      };
+      this.fasterStreakByHost.set(hostId, state);
+    }
+    return state;
+  }
+
+  noteEnteredRelay(hostId: string, fromLiveDirect: boolean = false, now: number = Date.now()): void {
+    const streak = this.getOrCreateFasterStreak(hostId);
+    streak.consecutiveSuccesses = 0;
+    streak.observationStartedAt = null;
+    streak.lastSuccessAt = null;
+    streak.arrived = false;
+    if (fromLiveDirect) {
+      streak.lastFallbackAt = now;
+      this.getOrCreateHysteresis(hostId, now).recordMigration(now);
+    }
   }
 
   noteNetworkArrival(hostId: string, now: number = Date.now()): void {
+    const streak = this.getOrCreateFasterStreak(hostId);
+    streak.arrived = true;
+    streak.notFasterUntil = 0;
     this.getOrCreateHysteresis(hostId, now).recordNetworkArrival();
   }
 
-  canProbeDirectReturn(hostId: string, now: number = Date.now()): boolean {
+  clearDirectReturnStreak(hostId: string): void {
+    const streak = this.fasterStreakByHost.get(hostId);
+    if (streak) {
+      streak.consecutiveSuccesses = 0;
+      streak.observationStartedAt = null;
+      streak.lastSuccessAt = null;
+    }
+  }
+
+  canProbeFasterDirect(hostId: string, now: number = Date.now()): boolean {
+    const streak = this.getOrCreateFasterStreak(hostId);
+    if (now < streak.notFasterUntil) {
+      return false;
+    }
+    if (streak.lastFallbackAt >= 0 && now - streak.lastFallbackAt < FALLBACK_DWELL_MS) {
+      return false;
+    }
     return this.getOrCreateHysteresis(hostId, now).canProbe(now);
+  }
+
+  recordDirectNotFaster(hostId: string, now: number = Date.now()): void {
+    const streak = this.getOrCreateFasterStreak(hostId);
+    streak.consecutiveSuccesses = 0;
+    streak.observationStartedAt = null;
+    streak.lastSuccessAt = null;
+    streak.arrived = false;
+    streak.notFasterUntil = now + NOT_FASTER_COOLDOWN_MS;
+  }
+
+  recordFasterDirectSuccess(hostId: string, now: number = Date.now(), probeStartedAt: number = now): boolean {
+    const streak = this.getOrCreateFasterStreak(hostId);
+    if (streak.lastFallbackAt >= 0 && now - streak.lastFallbackAt < FALLBACK_DWELL_MS) {
+      return false;
+    }
+    if (streak.lastSuccessAt !== null && probeStartedAt - streak.lastSuccessAt > STREAK_MAX_GAP_MS) {
+      streak.consecutiveSuccesses = 0;
+      streak.observationStartedAt = null;
+    }
+    if (streak.consecutiveSuccesses === 0 || streak.observationStartedAt === null) {
+      streak.observationStartedAt = now;
+    }
+    streak.consecutiveSuccesses++;
+    streak.lastSuccessAt = now;
+    const required = streak.arrived ? ARRIVAL_FASTER_DIRECT_REQUIRED : FASTER_DIRECT_REQUIRED;
+    const minObservation = streak.arrived ? ARRIVAL_FASTER_OBSERVATION_MS : FASTER_DIRECT_OBSERVATION_MS;
+    const observedMs = now - streak.observationStartedAt;
+    if (streak.consecutiveSuccesses >= required && observedMs >= minObservation) {
+      streak.consecutiveSuccesses = 0;
+      streak.observationStartedAt = null;
+      streak.lastSuccessAt = null;
+      streak.arrived = false;
+      streak.notFasterUntil = 0;
+      this.promotedAtByHost.set(hostId, now);
+      return true;
+    }
+    return false;
+  }
+
+  nextFasterProbeDelayMs(hostId: string, defaultIntervalMs: number, now: number = Date.now()): number {
+    const streak = this.getOrCreateFasterStreak(hostId);
+    if (now < streak.notFasterUntil) {
+      return Math.max(defaultIntervalMs, streak.notFasterUntil - now);
+    }
+    if (streak.arrived) {
+      return ARRIVAL_FASTER_OBSERVATION_MS;
+    }
+    if (streak.consecutiveSuccesses > 0) {
+      return CONFIRMATION_PROBE_INTERVAL_MS;
+    }
+    return defaultIntervalMs;
+  }
+
+  canProbeDirectReturn(hostId: string, now: number = Date.now()): boolean {
+    return this.canProbeFasterDirect(hostId, now);
   }
 
   recordDirectProbeSuccess(hostId: string, now: number = Date.now()): boolean {
@@ -250,6 +368,7 @@ export class PathHealthStore {
   }
 
   recordDirectProbeFailure(hostId: string, now: number = Date.now()): void {
+    this.clearDirectReturnStreak(hostId);
     this.getOrCreateHysteresis(hostId, now).recordDirectFailure(now);
   }
 
@@ -267,6 +386,7 @@ export class PathHealthStore {
 
   resetDirectReturn(hostId: string): void {
     this.hysteresisByHost.delete(hostId);
+    this.fasterStreakByHost.delete(hostId);
     this.promotedAtByHost.delete(hostId);
   }
 }

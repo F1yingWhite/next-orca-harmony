@@ -1,4 +1,11 @@
 import { HostConnectionService } from '../application/host-connection-service';
+import {
+  mergePairedServerAskEntries,
+  PairedServerAskCard,
+  PairedServerAskDecision,
+  PairedServerAskEntry
+} from '../application/host-paired-server-asks-service';
+import { RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
 import {
   buildRecentWorkspaceItems,
@@ -131,6 +138,9 @@ export class CatalogStore {
   @Trace hostStates: Map<string, ConnectionState> = new Map();
   @Trace hostPaths: Map<string, ConnectionPath> = new Map();
   @Trace hostCatalogs: Map<string, Workspace[]> = new Map();
+  @Trace relayedWorkspacesByHost: Map<string, Workspace[]> = new Map();
+  @Trace tooLargeRelayedServersByHost: Map<string, RelayedServerTooLargeEntry[]> = new Map();
+  @Trace pairedServerAsksByHost: Map<string, PairedServerAskCard[]> = new Map();
   @Trace hostOfflineSince: Map<string, number> = new Map();
   @Trace hostBotsByHost: Map<string, HomeRow[]> = new Map();
   @Trace hostUiMap: Map<string, Record<string, Object>> = new Map();
@@ -222,6 +232,117 @@ export class CatalogStore {
     this.kits = kits;
     this.catalogCache = catalogCache;
     this.hooks = hooks;
+    if (service) {
+      service.onRelayedServers = (
+        hostId: string,
+        workspaces: Workspace[],
+        tooLarge: RelayedServerTooLargeEntry[]
+      ): void => {
+        this.applyRelayedServers(hostId, workspaces, tooLarge);
+      };
+    }
+  }
+
+  applyRelayedServers(
+    hostId: string,
+    workspaces: Workspace[],
+    tooLarge: RelayedServerTooLargeEntry[]
+  ): void {
+    if (workspaces.length > 0) {
+      this.relayedWorkspacesByHost.set(hostId, workspaces);
+    } else {
+      this.relayedWorkspacesByHost.delete(hostId);
+    }
+    if (tooLarge.length > 0) {
+      this.tooLargeRelayedServersByHost.set(hostId, tooLarge);
+    } else {
+      this.tooLargeRelayedServersByHost.delete(hostId);
+    }
+    this.hooks?.onAgentsChanged();
+    this.refreshAgentCatalog();
+    this.bridge.notify();
+  }
+
+  tooLargeRelayedServers(hostId?: string): RelayedServerTooLargeEntry[] {
+    const out: RelayedServerTooLargeEntry[] = [];
+    const targetHost = hostId !== undefined ? hostId : this.catalogHost;
+    for (let i = 0; i < this.hosts.length; i++) {
+      const host = this.hosts[i];
+      if (targetHost && host.id !== targetHost) {
+        continue;
+      }
+      if (!this.connectedIds.includes(host.id)) {
+        continue;
+      }
+      const list = this.tooLargeRelayedServersByHost.get(host.id);
+      if (list && list.length > 0) {
+        for (let j = 0; j < list.length; j++) {
+          out.push(list[j]);
+        }
+      }
+    }
+    return out;
+  }
+
+  async retryTooLargeRelayedServers(hostId: string): Promise<void> {
+    if (!this.service || !hostId) {
+      return;
+    }
+    await this.service.retryTooLargeRelayedServers(hostId);
+  }
+
+  async refreshPairedServerAsks(hostId: string, botId?: string): Promise<PairedServerAskCard[]> {
+    if (!this.service || !hostId) {
+      return [];
+    }
+    const cards = await this.service.listPairedServerAsks(hostId, botId);
+    if (cards.length > 0) {
+      this.pairedServerAsksByHost.set(hostId, cards);
+    } else {
+      this.pairedServerAsksByHost.delete(hostId);
+    }
+    this.bridge.notify();
+    return cards;
+  }
+
+  pairedServerAsksForChat(
+    homeHostId: string | null,
+    senderChatId: string = ''
+  ): PairedServerAskEntry[] {
+    const homeCards = homeHostId ? (this.pairedServerAsksByHost.get(homeHostId) ?? []) : [];
+    const senderEntries: PairedServerAskEntry[] = [];
+    if (senderChatId.length > 0) {
+      this.pairedServerAsksByHost.forEach((cards: PairedServerAskCard[], hostId: string) => {
+        for (let i = 0; i < cards.length; i++) {
+          if (cards[i].senderChatId === senderChatId) {
+            senderEntries.push({ hostId, card: cards[i] });
+          }
+        }
+      });
+    }
+    return mergePairedServerAskEntries(homeHostId, homeCards, senderEntries);
+  }
+
+  async decidePairedServerAsk(
+    hostId: string,
+    messageId: string,
+    decision: PairedServerAskDecision
+  ): Promise<boolean> {
+    if (!this.service || !hostId || !messageId) {
+      return false;
+    }
+    const ok = await this.service.decidePairedServerAsk(hostId, messageId, decision);
+    if (ok) {
+      const existing = this.pairedServerAsksByHost.get(hostId) ?? [];
+      const remaining = existing.filter((card: PairedServerAskCard) => card.messageId !== messageId);
+      if (remaining.length > 0) {
+        this.pairedServerAsksByHost.set(hostId, remaining);
+      } else {
+        this.pairedServerAsksByHost.delete(hostId);
+      }
+      this.bridge.notify();
+    }
+    return ok;
   }
 
   applySavedPreferences(saved: AppSettings): void {
@@ -825,6 +946,17 @@ export class CatalogStore {
         catalog.filter((w: Workspace) => !w.raw['isArchived'])
       );
       const workspaces: object[] = activeWorkspaces.map((w: Workspace) => w.raw);
+      if (connected) {
+        const relayed = this.relayedWorkspacesByHost.get(host.id);
+        if (relayed && relayed.length > 0) {
+          const activeRelayed = this.filterWorkspacesForDemo(
+            relayed.filter((w: Workspace) => !w.raw['isArchived'])
+          );
+          for (let i = 0; i < activeRelayed.length; i++) {
+            workspaces.push(activeRelayed[i].raw);
+          }
+        }
+      }
       catalogs.push({
         id: host.id,
         name: this.displayHostName(host.id, host.name),
@@ -1292,6 +1424,8 @@ export class CatalogStore {
     this.bridge.notify();
     try {
       if (this.service) {
+        // Opening a host screen retries any relayed server previously marked too large (092230022).
+        this.service.relayServers.requestRetryTooLarge(host.id);
         await this.service.openHost(host);
         void this.loadCardSettings(host.id);
       }
@@ -1355,6 +1489,7 @@ export class CatalogStore {
       }
       this.refreshWorkspacesTab();
       this.bridge.notify('all');
+      void this.refreshPairedServerAsks(hostId);
     } catch {
       // Ignore background metadata fetch errors
     }

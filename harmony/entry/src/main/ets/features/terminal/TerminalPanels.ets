@@ -1,4 +1,13 @@
+import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
+import {
+  DEFAULT_PREDICTIVE_ECHO_MODE,
+  DEFAULT_PREDICTIVE_ECHO_STYLE,
+  PredictiveEchoMode,
+  PredictiveEchoStyle,
+  TerminalPredictiveEchoSettings,
+  terminalPredictiveEchoStore
+} from '../../application/terminal-predictive-echo-store';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { getQuickCommandDisplayPreview, windowFitsSideBySide } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
@@ -73,9 +82,48 @@ export struct TerminalPanels {
   @Local private cmdBody: string = '';
   @Local private cmdEnter: boolean = true;
   @Local private cmdProject: boolean = false;
+  @Local private predictiveEchoMode: PredictiveEchoMode = DEFAULT_PREDICTIVE_ECHO_MODE;
+  @Local private predictiveEchoStyle: PredictiveEchoStyle = DEFAULT_PREDICTIVE_ECHO_STYLE;
+  private unsubPredictiveEcho: (() => void) | null = null;
+
+  private resolveHostContext(): common.Context | undefined {
+    try {
+      return this.getUIContext().getHostContext() as common.UIAbilityContext;
+    } catch {
+      return undefined;
+    }
+  }
 
   aboutToAppear(): void {
     this.renameText = this.initialName;
+    const settings = terminalPredictiveEchoStore.ensureLoaded(this.resolveHostContext());
+    this.predictiveEchoMode = settings.mode;
+    this.predictiveEchoStyle = settings.style;
+    this.unsubPredictiveEcho = terminalPredictiveEchoStore.subscribe(
+      (next: TerminalPredictiveEchoSettings) => {
+        this.predictiveEchoMode = next.mode;
+        this.predictiveEchoStyle = next.style;
+      }
+    );
+  }
+
+  aboutToDisappear(): void {
+    if (this.unsubPredictiveEcho) {
+      this.unsubPredictiveEcho();
+      this.unsubPredictiveEcho = null;
+    }
+  }
+
+  private selectPredictiveEchoMode(mode: PredictiveEchoMode): void {
+    systemKits.haptics.impact('light');
+    this.predictiveEchoMode = mode;
+    terminalPredictiveEchoStore.setMode(mode, this.resolveHostContext());
+  }
+
+  private selectPredictiveEchoStyle(style: PredictiveEchoStyle): void {
+    systemKits.haptics.impact('light');
+    this.predictiveEchoStyle = style;
+    terminalPredictiveEchoStore.setStyle(style, this.resolveHostContext());
   }
 
   private titleText(): string {
@@ -238,6 +286,72 @@ export struct TerminalPanels {
                 : $r('app.color.orca_muted'),
               onTap: () => this.onSelectLayout('stacked')
             })
+          }
+
+          Text('Predictive Local Echo')
+            .fontSize($r('app.float.orca_meta_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_muted'))
+            .width('100%')
+            .padding({ left: OrcaSpacing.XS, top: OrcaSpacing.XS })
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+
+          OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group') }) {
+            OrcaSelectRow({
+              title: 'Off',
+              selected: this.predictiveEchoMode === 'off',
+              grouped: true,
+              showDivider: true,
+              onTap: () => this.selectPredictiveEchoMode('off')
+            })
+            OrcaSelectRow({
+              title: 'Auto (High Latency)',
+              selected: this.predictiveEchoMode === 'auto',
+              grouped: true,
+              showDivider: true,
+              onTap: () => this.selectPredictiveEchoMode('auto')
+            })
+            OrcaSelectRow({
+              title: 'Always',
+              selected: this.predictiveEchoMode === 'always',
+              grouped: true,
+              showDivider: false,
+              onTap: () => this.selectPredictiveEchoMode('always')
+            })
+          }
+
+          if (this.predictiveEchoMode !== 'off') {
+            Text('Unconfirmed Text Style')
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_muted'))
+              .width('100%')
+              .padding({ left: OrcaSpacing.XS, top: OrcaSpacing.XS })
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+
+            OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group') }) {
+              OrcaSelectRow({
+                title: 'Underline',
+                selected: this.predictiveEchoStyle === 'underline',
+                grouped: true,
+                showDivider: true,
+                onTap: () => this.selectPredictiveEchoStyle('underline')
+              })
+              OrcaSelectRow({
+                title: 'Dim',
+                selected: this.predictiveEchoStyle === 'dim',
+                grouped: true,
+                showDivider: true,
+                onTap: () => this.selectPredictiveEchoStyle('dim')
+              })
+              OrcaSelectRow({
+                title: 'None',
+                selected: this.predictiveEchoStyle === 'none',
+                grouped: true,
+                showDivider: false,
+                onTap: () => this.selectPredictiveEchoStyle('none')
+              })
+            }
           }
         } else if (this.panelKind === 'history') {
           TerminalHistoryPanel({

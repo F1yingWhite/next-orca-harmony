@@ -4,7 +4,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { computeBreakpoint } from '../navigation/Routes';
 import { registerFallbackUIContext } from '../ui/Feedback';
 import { QUICK_REPLY_INPUT_KEY } from '../notifications/local-notification-controller';
-import { notificationRoutes } from '../notifications/notification-route';
+import { nextNotificationTapIntent, notificationRoutes } from '../notifications/notification-route';
 import { diagnosticLogService } from '../platform/diagnostic-log-service';
 import { systemKits } from '../platform/system-kits-facade';
 import { botAvatarRegistry } from '../state/BotAvatarRegistry';
@@ -442,7 +442,7 @@ export default class EntryAbility extends UIAbility {
       paneKey
     });
     if (hostId) {
-      notificationRoutes.publish({ hostId, worktreeId, paneKey });
+      notificationRoutes.publish({ hostId, worktreeId, paneKey, tapIntent: nextNotificationTapIntent() });
     }
   }
 
@@ -474,7 +474,12 @@ export default class EntryAbility extends UIAbility {
         const worktreeId = formPayload.worktreeId || '';
         const paneKey = formPayload.paneKey || '';
         systemKits.updateContinuationState({ hostId: formPayload.hostId, worktreeId, paneKey });
-        notificationRoutes.publish({ hostId: formPayload.hostId, worktreeId, paneKey });
+        notificationRoutes.publish({
+          hostId: formPayload.hostId,
+          worktreeId,
+          paneKey,
+          tapIntent: nextNotificationTapIntent()
+        });
         return;
       }
     }
@@ -505,6 +510,7 @@ export default class EntryAbility extends UIAbility {
     const worktreeId = this.readStringParam(parameters, 'worktreeId');
     const paneKey = this.readStringParam(parameters, 'paneKey');
     const botId = this.readStringParam(parameters, 'botId');
+    const paneIntent = this.readStringParam(parameters, 'paneIntent') || nextNotificationTapIntent();
     const replyText = this.extractNotificationReplyText(parameters);
     systemKits.updateContinuationState({ hostId, worktreeId, paneKey });
     notificationRoutes.publish({
@@ -512,7 +518,8 @@ export default class EntryAbility extends UIAbility {
       worktreeId,
       paneKey,
       botId: botId || undefined,
-      replyText: replyText || undefined
+      replyText: replyText || undefined,
+      tapIntent: paneIntent
     });
   }
 

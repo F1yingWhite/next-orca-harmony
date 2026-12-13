@@ -50,6 +50,7 @@ export struct NewAgentSessionSheet {
   }
 
   aboutToAppear(): void {
+    this.mode = this.store.settingsState.defaultAgentView === 'terminal' ? 'terminal' : 'chat';
     const hostId = this.resolveDefaultHostId();
     if (hostId) {
       this.selectHost(hostId);

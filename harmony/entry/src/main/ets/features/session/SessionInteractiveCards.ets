@@ -1,4 +1,12 @@
 import { LengthMetrics } from '@kit.ArkUI';
+import {
+  buildPairedServerAskOptions,
+  PairedServerAskDecision,
+  PairedServerAskEntry,
+  pairedServerAskEntryKey,
+  PairedServerAskOption,
+  shouldHideCollapseFooterForAsk
+} from '../../application/host-paired-server-asks-service';
 import { t } from '../../i18n/harmony-i18n';
 import {
   ApprovalCard,
@@ -21,103 +29,294 @@ import {
   OrcaTypography
 } from '../../ui/OrcaTheme';
 
+interface TwoButtonApprovalSplit {
+  allow: ApprovalChoice;
+  deny: ApprovalChoice;
+  moreOptions: ApprovalChoice[];
+}
+
+function normalizeApprovalSendId(send: string): string {
+  const trimmed = send.trim();
+  const colonIdx = trimmed.lastIndexOf(':');
+  return colonIdx >= 0 ? trimmed.slice(colonIdx + 1) : trimmed;
+}
+
+function isDenyChoice(choice: ApprovalChoice): boolean {
+  const id = normalizeApprovalSendId(choice.send).toLowerCase();
+  return id === 'deny' || id === 'decline' || id === 'reject_once' || id === 'reject';
+}
+
+function splitTwoButtonApproval(card: ApprovalCard): TwoButtonApprovalSplit | null {
+  if (card.options.length < 2 || card.options.length > 4) {
+    return null;
+  }
+  let allow: ApprovalChoice | null = null;
+  let deny: ApprovalChoice | null = null;
+  const moreOptions: ApprovalChoice[] = [];
+  for (let i = 0; i < card.options.length; i++) {
+    const opt = card.options[i];
+    const id = normalizeApprovalSendId(opt.send).toLowerCase();
+    if (!allow && (id === 'allow' || id === 'accept' || id === 'allow_once')) {
+      allow = opt;
+    } else if (!deny && (id === 'deny' || id === 'decline' || id === 'reject_once')) {
+      deny = opt;
+    } else if (
+      id === 'allowforsession' ||
+      id === 'acceptforsession' ||
+      id === 'allow_always' ||
+      id === 'cancel'
+    ) {
+      moreOptions.push(opt);
+    } else {
+      return null;
+    }
+  }
+  if (!allow || !deny) {
+    return null;
+  }
+  return {
+    allow: allow,
+    deny: deny,
+    moreOptions: moreOptions
+  };
+}
+
 @ComponentV2
 export struct InlineApprovalCardsView {
   @Param cards: ApprovalCard[] = [];
   @Param sending: boolean = false;
   @Param chatFence: number = -1;
   @Param breakpoint: BreakpointType = 'sm';
+  @Param language: string = 'en';
 
   @Event onAnswer: (card: ApprovalCard, choice: ApprovalChoice) => void = () => {};
+
+  @Local private expandedDetailKeys: string[] = [];
+
+  private isZh(): boolean {
+    return this.language.toLowerCase().startsWith('zh');
+  }
+
+  private cardKey(card: ApprovalCard): string {
+    return `${card.dispatch ?? ''}:${card.itemId}:${card.revision}`;
+  }
+
+  private isDetailLong(detail: string): boolean {
+    if (detail.length > 140) {
+      return true;
+    }
+    let lines = 1;
+    for (let i = 0; i < detail.length; i++) {
+      if (detail.charCodeAt(i) === 10) {
+        lines++;
+        if (lines > 4) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private isDetailExpanded(card: ApprovalCard): boolean {
+    return this.expandedDetailKeys.includes(this.cardKey(card));
+  }
+
+  private toggleDetailExpanded(card: ApprovalCard): void {
+    const key = this.cardKey(card);
+    systemKits.haptics.impact('selection');
+    if (this.expandedDetailKeys.includes(key)) {
+      this.expandedDetailKeys = this.expandedDetailKeys.filter((k: string) => k !== key);
+    } else {
+      this.expandedDetailKeys = this.expandedDetailKeys.concat(key);
+    }
+  }
+
+  @Builder
+  private overflowActionsMenu(card: ApprovalCard, choices: ApprovalChoice[]) {
+    Menu() {
+      ForEach(choices, (choice: ApprovalChoice) => {
+        MenuItem({ content: choice.label })
+          .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
+          .onClick(() => {
+            systemKits.haptics.impact('light');
+            this.onAnswer(card, choice);
+          })
+      }, (choice: ApprovalChoice) => choice.send + ':' + choice.label)
+    }
+  }
+
+  @Builder
+  private approvalCardView(card: ApprovalCard, split: TwoButtonApprovalSplit | null) {
+    Column({ space: OrcaSpacing.SM }) {
+      // Flush title row aligned with card edges; overflow menu holds secondary choices
+      Row({ space: OrcaSpacing.SM }) {
+        SymbolGlyph($r('sys.symbol.exclamationmark_shield_fill'))
+          .fontSize(OrcaIconSize.MD)
+          .fontColor([$r('app.color.orca_question')])
+        Text(card.title)
+          .layoutWeight(1)
+          .fontSize($r('app.float.orca_rowtitle_size'))
+          .lineHeight($r('app.float.orca_rowtitle_line'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.orca_foreground'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (split !== null && split.moreOptions.length > 0) {
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
+              .fontSize(OrcaIconSize.MD)
+              .fontColor([$r('app.color.orca_muted')])
+          }
+          .width(32)
+          .height(32)
+          .backgroundColor(Color.Transparent)
+          .stateEffect(false)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+          .bindMenu(this.overflowActionsMenu(card, split.moreOptions))
+        }
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 24 })
+      .alignItems(VerticalAlign.Center)
+
+      if (card.detail) {
+        Column({ space: OrcaSpacing.XS }) {
+          Scroll() {
+            Text(card.detail)
+              .fontFamily(OrcaTypography.MONO_FAMILY)
+              .fontSize($r('app.float.orca_codedense_size'))
+              .lineHeight($r('app.float.orca_codedense_line'))
+              .fontColor($r('app.color.orca_answer_card_text_secondary'))
+              .copyOption(CopyOptions.LocalDevice)
+              .width('100%')
+          }
+          .align(Alignment.TopStart)
+          .constraintSize({ maxHeight: this.isDetailExpanded(card) ? 320 : 108 })
+          .width('100%')
+
+          if (this.isDetailLong(card.detail)) {
+            Row() {
+              Text(
+                this.isDetailExpanded(card)
+                  ? (this.isZh() ? '收起' : 'Show less')
+                  : (this.isZh() ? '查看完整命令' : 'Show full')
+              )
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+                .padding({ top: 2, bottom: 2 })
+                .onClick(() => this.toggleDetailExpanded(card))
+              Blank()
+            }
+            .width('100%')
+          }
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+        .backgroundColor($r('app.color.orca_answer_card_inset'))
+        .borderRadius(OrcaRadius.CONTROL)
+      }
+
+      if (split !== null) {
+        Row({ space: OrcaSpacing.SM }) {
+          Button(split.deny.label, { type: ButtonType.Normal })
+            .layoutWeight(1)
+            .constraintSize({ minHeight: 44 })
+            .borderRadius(OrcaRadius.CONTROL)
+            .fontSize($r('app.float.orca_buttoncompact_size'))
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor($r('app.color.orca_answer_card_row'))
+            .fontColor($r('app.color.orca_answer_card_destructive_text'))
+            .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .opacity(1) },
+              pressed: { .opacity(0.84) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+            .onClick(() => {
+              systemKits.haptics.impact('light');
+              this.onAnswer(card, split.deny);
+            })
+
+          Button(split.allow.label, { type: ButtonType.Normal })
+            .layoutWeight(1)
+            .constraintSize({ minHeight: 44 })
+            .borderRadius(OrcaRadius.CONTROL)
+            .fontSize($r('app.float.orca_buttoncompact_size'))
+            .fontWeight(FontWeight.Bold)
+            .backgroundColor($r('app.color.orca_primary'))
+            .fontColor($r('app.color.orca_primary_foreground'))
+            .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .opacity(1) },
+              pressed: { .opacity(0.84) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+            .onClick(() => {
+              systemKits.haptics.impact('light');
+              this.onAnswer(card, split.allow);
+            })
+        }
+        .width('100%')
+        .margin({ top: OrcaSpacing.XXS })
+      } else {
+        Column({ space: OrcaSpacing.SM }) {
+          ForEach(card.options, (choice: ApprovalChoice, idx: number) => {
+            Button(choice.label, { type: ButtonType.Normal })
+              .width('100%')
+              .constraintSize({ minHeight: 44 })
+              .borderRadius(OrcaRadius.CONTROL)
+              .fontSize($r('app.float.orca_buttoncompact_size'))
+              .fontWeight(!isDenyChoice(choice) && idx === 0 ? FontWeight.Bold : FontWeight.Medium)
+              .backgroundColor(
+                !isDenyChoice(choice) && idx === 0
+                  ? $r('app.color.orca_primary')
+                  : $r('app.color.orca_answer_card_row')
+              )
+              .fontColor(
+                isDenyChoice(choice)
+                  ? $r('app.color.orca_answer_card_destructive_text')
+                  : (idx === 0 ? $r('app.color.orca_primary_foreground') : $r('app.color.orca_foreground'))
+              )
+              .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
+              .stateEffect(false)
+              .stateStyles({
+                normal: { .opacity(1) },
+                pressed: { .opacity(0.84) }
+              })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .onClick(() => {
+                systemKits.haptics.impact('light');
+                this.onAnswer(card, choice);
+              })
+          }, (choice: ApprovalChoice) => choice.send + choice.label)
+        }
+        .width('100%')
+        .margin({ top: OrcaSpacing.XXS })
+      }
+    }
+    .width('100%')
+    .padding(OrcaSpacing.LG)
+    .backgroundColor($r('app.color.orca_answer_card_surface'))
+    .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
+    .borderRadius(OrcaRadius.CARD)
+    .shadow(OrcaShadow.FLOATING)
+    .alignItems(HorizontalAlign.Start)
+    .transition(CARD_APPEAR_TRANSITION)
+  }
 
   build() {
     Scroll() {
       Column({ space: OrcaSpacing.SM }) {
         ForEach(this.cards, (card: ApprovalCard) => {
-          Column({ space: 10 }) {
-            Row({ space: OrcaSpacing.SM }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_shield_fill'))
-                .fontSize(OrcaIconSize.LG)
-                .fontColor([$r('app.color.orca_question')])
-              OrcaStatusPill({
-                label: t('session.screen.approvalBadge'),
-                tone: 'question',
-                solid: true
-              })
-              Text(card.title)
-                .layoutWeight(1)
-                .fontSize($r('app.float.orca_rowtitle_size'))
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.orca_foreground'))
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            if (card.detail) {
-              Scroll() {
-                Text(card.detail)
-                  .fontFamily(OrcaTypography.MONO_FAMILY)
-                  .fontSize($r('app.float.orca_codedense_size'))
-                  .lineHeight($r('app.float.orca_codedense_line'))
-                  .fontColor($r('app.color.orca_answer_card_text_secondary'))
-                  .copyOption(CopyOptions.LocalDevice)
-              }
-              .constraintSize({ maxHeight: 140 })
-              .width('100%')
-              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
-              .backgroundColor($r('app.color.orca_answer_card_inset'))
-              .borderRadius(OrcaRadius.CONTROL)
-            }
-
-            Column({ space: OrcaSpacing.XSM }) {
-              ForEach(card.options, (choice: ApprovalChoice, idx: number) => {
-                Button(choice.label, { type: ButtonType.Normal })
-                  .width('100%')
-                  .constraintSize({ minHeight: 42 })
-                  .borderRadius(OrcaRadius.CONTROL)
-                  .fontSize($r('app.float.orca_buttoncompact_size'))
-                  .fontWeight(choice.send !== 'deny' && idx === 0 ? FontWeight.Bold : FontWeight.Medium)
-                  .backgroundColor(
-                    choice.send !== 'deny' && idx === 0
-                      ? $r('app.color.orca_primary')
-                      : $r('app.color.orca_answer_card_row')
-                  )
-                  .fontColor(
-                    choice.send === 'deny'
-                      ? $r('app.color.orca_answer_card_destructive_text')
-                      : (idx === 0 ? $r('app.color.orca_primary_foreground') : $r('app.color.orca_foreground'))
-                  )
-                  .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
-                  .stateEffect(false)
-                  .stateStyles({
-                    normal: { .opacity(1) },
-                    pressed: { .opacity(0.84) }
-                  })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-                  .onClick(() => {
-                    systemKits.haptics.impact('light');
-                    this.onAnswer(card, choice);
-                  })
-              }, (choice: ApprovalChoice) => choice.send + choice.label)
-            }
-            .width('100%')
-            .margin({ top: OrcaSpacing.XS })
-          }
-          .width('100%')
-          .padding(14)
-          .backgroundColor($r('app.color.orca_answer_card_surface'))
-          .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
-          .borderRadius(OrcaRadius.CARD)
-          .shadow(OrcaShadow.FLOATING)
-          .alignItems(HorizontalAlign.Start)
-          .transition(CARD_APPEAR_TRANSITION)
+          this.approvalCardView(card, splitTwoButtonApproval(card))
         }, (card: ApprovalCard) => `${card.dispatch ?? ''}:${card.itemId}:${card.revision}`)
       }
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
-      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
+      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
     }
     .align(Alignment.Top)
     .constraintSize({ maxHeight: '60%' })
@@ -440,6 +639,176 @@ export struct InlineQuestionCardsView {
           .alignItems(HorizontalAlign.Start)
           .transition(CARD_APPEAR_TRANSITION)
         }, (card: QuestionCard) => `${card.itemId}:${card.revision}:${this.questionStateTick}`)
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
+      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
+    }
+    .align(Alignment.Top)
+    .constraintSize({ maxHeight: '60%' })
+    .width('100%')
+    .edgeEffect(EdgeEffect.Spring)
+  }
+}
+
+@ComponentV2
+export struct InlinePairedServerAsksView {
+  @Param entries: PairedServerAskEntry[] = [];
+  @Param decidingKey: string = '';
+  @Param breakpoint: BreakpointType = 'sm';
+  @Param language: string = 'en';
+
+  @Event onDecide: (entry: PairedServerAskEntry, decision: PairedServerAskDecision) => void = () => {};
+
+  @Local private collapsedKeys: string[] = [];
+
+  private isZh(): boolean {
+    return this.language.toLowerCase().startsWith('zh');
+  }
+
+  private optionLabel(opt: PairedServerAskOption): string {
+    if (!this.isZh()) {
+      return opt.fallbackLabel;
+    }
+    if (opt.decision === 'once') {
+      return '仅本次允许';
+    }
+    if (opt.decision === 'allow' || opt.decision === 'always') {
+      return '始终允许';
+    }
+    if (opt.decision === 'not_now') {
+      return '暂不处理';
+    }
+    if (opt.decision === 'deny') {
+      return '拒绝';
+    }
+    return opt.fallbackLabel;
+  }
+
+  private isCollapsed(entry: PairedServerAskEntry): boolean {
+    if (shouldHideCollapseFooterForAsk(entry.card)) {
+      return false;
+    }
+    return this.collapsedKeys.includes(pairedServerAskEntryKey(entry.hostId, entry.card.messageId));
+  }
+
+  private toggleCollapse(entry: PairedServerAskEntry): void {
+    const key = pairedServerAskEntryKey(entry.hostId, entry.card.messageId);
+    systemKits.haptics.impact('selection');
+    if (this.collapsedKeys.includes(key)) {
+      this.collapsedKeys = this.collapsedKeys.filter((k: string) => k !== key);
+    } else {
+      this.collapsedKeys = this.collapsedKeys.concat(key);
+    }
+  }
+
+  build() {
+    Scroll() {
+      Column({ space: OrcaSpacing.SM }) {
+        ForEach(this.entries, (entry: PairedServerAskEntry) => {
+          Column({ space: OrcaSpacing.SM }) {
+            Row({ space: OrcaSpacing.SM }) {
+              SymbolGlyph($r('sys.symbol.exclamationmark_shield_fill'))
+                .fontSize(OrcaIconSize.MD)
+                .fontColor([$r('app.color.orca_question')])
+              Text(
+                `${entry.card.botName || 'Bot'} · ${entry.card.sourceServerName || (this.isZh() ? '已配对设备' : 'Paired server')}`
+              )
+                .layoutWeight(1)
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .lineHeight($r('app.float.orca_rowtitle_line'))
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.orca_foreground'))
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (entry.card.delivered === true) {
+                OrcaStatusPill({
+                  label: this.isZh() ? '已送达' : 'Delivered',
+                  tone: 'done'
+                })
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            if (!this.isCollapsed(entry)) {
+              if (entry.card.prompt) {
+                Text(entry.card.prompt)
+                  .fontSize($r('app.float.orca_footnote_size'))
+                  .lineHeight($r('app.float.orca_footnote_line'))
+                  .fontColor($r('app.color.orca_answer_card_text_secondary'))
+                  .copyOption(CopyOptions.LocalDevice)
+                  .width('100%')
+                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+                  .backgroundColor($r('app.color.orca_answer_card_inset'))
+                  .borderRadius(OrcaRadius.CONTROL)
+              }
+
+              Row({ space: OrcaSpacing.SM }) {
+                ForEach(buildPairedServerAskOptions(entry.card), (opt: PairedServerAskOption) => {
+                  Button(this.optionLabel(opt), { type: ButtonType.Normal })
+                    .layoutWeight(1)
+                    .constraintSize({ minHeight: 40 })
+                    .borderRadius(OrcaRadius.CONTROL)
+                    .fontSize($r('app.float.orca_buttoncompact_size'))
+                    .fontWeight(opt.tone === 'primary' ? FontWeight.Bold : FontWeight.Medium)
+                    .backgroundColor(
+                      opt.tone === 'primary'
+                        ? $r('app.color.orca_primary')
+                        : $r('app.color.orca_answer_card_row')
+                    )
+                    .fontColor(
+                      opt.tone === 'primary'
+                        ? $r('app.color.orca_primary_foreground')
+                        : (opt.decision === 'deny'
+                          ? $r('app.color.orca_answer_card_destructive_text')
+                          : (opt.tone === 'neutral' ? $r('app.color.orca_muted') : $r('app.color.orca_foreground')))
+                    )
+                    .enabled(
+                      this.decidingKey !== pairedServerAskEntryKey(entry.hostId, entry.card.messageId)
+                    )
+                    .stateEffect(false)
+                    .stateStyles({
+                      normal: { .opacity(1) },
+                      pressed: { .opacity(0.84) }
+                    })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                    .onClick(() => {
+                      systemKits.haptics.impact('light');
+                      this.onDecide(entry, opt.decision);
+                    })
+                }, (opt: PairedServerAskOption) => `${entry.hostId}:${entry.card.messageId}:${opt.decision}`)
+              }
+              .width('100%')
+              .margin({ top: OrcaSpacing.XXS })
+            }
+
+            if (!shouldHideCollapseFooterForAsk(entry.card)) {
+              Row() {
+                Text(
+                  this.isCollapsed(entry)
+                    ? (this.isZh() ? '展开请求' : 'Show request')
+                    : (this.isZh() ? '暂不处理' : 'Not now')
+                )
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_muted'))
+                  .padding({ top: 2, bottom: 2 })
+                  .onClick(() => this.toggleCollapse(entry))
+                Blank()
+              }
+              .width('100%')
+            }
+          }
+          .width('100%')
+          .padding(14)
+          .backgroundColor($r('app.color.orca_composer_surface'))
+          .border({ width: 1, color: $r('app.color.orca_floating_border') })
+          .borderRadius(OrcaRadius.CARD)
+          .shadow(OrcaShadow.FLOATING)
+          .alignItems(HorizontalAlign.Start)
+          .transition(CARD_APPEAR_TRANSITION)
+        }, (entry: PairedServerAskEntry) => `${pairedServerAskEntryKey(entry.hostId, entry.card.messageId)}:${entry.card.delivered === true ? 'd' : 'p'}`)
       }
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })

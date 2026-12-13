@@ -1,4 +1,4 @@
-import { BotAutomationEntry } from '../../application/bot-management-service';
+import { BotAutomationEntry, formatBotCountBadge } from '../../application/bot-management-service';
 import { formatShortDateTime } from '../../i18n/harmony-date-format';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { BotChatEntry, HomeRow } from '../../mobile/orca-mobile';
@@ -86,7 +86,7 @@ export struct BotChatsHistorySheet {
         .fontColor($r('app.color.orca_muted'))
         .layoutWeight(1)
       OrcaStatusPill({
-        label: String(this.chatsForGroup(group).length),
+        label: formatBotCountBadge(this.chatsForGroup(group).length),
         tone: 'muted'
       })
     }
@@ -105,13 +105,23 @@ export struct BotChatsHistorySheet {
               .margin({ left: 44 })
           }
           Row({ space: 10 }) {
-            SymbolGlyph(OrcaIcons.CHAT)
-              .fontSize(OrcaIconSize.MD)
-              .fontColor([
-                this.isChatCurrent(chat)
-                  ? $r('app.color.orca_blue')
-                  : (chat.lastAsked ? $r('app.color.orca_question') : $r('app.color.orca_muted'))
-              ])
+            if (chat.home && this.activeBot) {
+              BotAvatarView({
+                avatarUri: this.activeBot.avatarUri ?? '',
+                mascot: this.activeBot.mascot ?? '',
+                avatarColor: this.activeBot.avatarColor ?? '',
+                avatarText: this.activeBot.avatarText ?? '',
+                avatarSize: 22
+              })
+            } else {
+              SymbolGlyph(OrcaIcons.CHAT)
+                .fontSize(OrcaIconSize.MD)
+                .fontColor([
+                  this.isChatCurrent(chat)
+                    ? $r('app.color.orca_blue')
+                    : (chat.lastAsked ? $r('app.color.orca_question') : $r('app.color.orca_muted'))
+                ])
+            }
 
             Column({ space: 3 }) {
               Row({ space: OrcaSpacing.XSM }) {

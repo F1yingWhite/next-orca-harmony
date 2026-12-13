@@ -24,6 +24,7 @@ import {
   formatNotificationPreview,
   formatNotificationTitle
 } from './notification-text-formatter';
+import { isSameNotificationPaneTarget } from './notification-route';
 
 const ERR_NOTIFICATION_DISABLED = 1600004;
 const ERR_NOTIFICATION_NOT_FOUND = 1600007;
@@ -193,7 +194,7 @@ export class LocalNotificationController {
       isForeground &&
       this.viewingHostId === host.id &&
       (
-        (paneKey.length > 0 && paneKey === this.viewingPaneKey) ||
+        (paneKey.length > 0 && isSameNotificationPaneTarget(this.viewingPaneKey, paneKey)) ||
         (!paneKey && worktreeId.length > 0 && worktreeId === this.viewingWorktreeId)
       )
     ) {

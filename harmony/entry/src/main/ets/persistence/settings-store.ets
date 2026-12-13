@@ -22,6 +22,51 @@ import {
 const STORE_NAME = 'orca-harmony-settings';
 const SETTINGS_KEY = 'app_settings_v1';
 const CUSTOM_KEYS_KEY = 'terminal_custom_keys_v1';
+const DEFAULT_AGENT_VIEW_KEY = 'default_agent_view_v1';
+
+export type DefaultAgentViewPreference = 'chat' | 'terminal';
+
+export function normalizeDefaultAgentView(
+  value: Object | undefined,
+  fallback: DefaultAgentViewPreference = 'terminal'
+): DefaultAgentViewPreference {
+  if (value === 'chat') {
+    return 'chat';
+  }
+  if (value === 'terminal') {
+    return 'terminal';
+  }
+  return fallback;
+}
+
+export function loadDefaultAgentView(context?: common.Context): DefaultAgentViewPreference {
+  if (!context) {
+    return 'terminal';
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const raw = store.getSync(DEFAULT_AGENT_VIEW_KEY, 'terminal') as Object;
+    return normalizeDefaultAgentView(raw, 'terminal');
+  } catch {
+    return 'terminal';
+  }
+}
+
+export async function saveDefaultAgentView(
+  view: DefaultAgentViewPreference,
+  context?: common.Context
+): Promise<void> {
+  if (!context) {
+    return;
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    store.putSync(DEFAULT_AGENT_VIEW_KEY, normalizeDefaultAgentView(view, 'terminal'));
+    await store.flush();
+  } catch {
+    // Best-effort persistence for default agent view preference
+  }
+}
 
 export type UiLanguagePreference =
   | 'system'

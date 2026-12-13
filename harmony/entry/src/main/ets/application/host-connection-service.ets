@@ -11,6 +11,7 @@ import { LogicalRpcTransport } from '../transport/logical-transport';
 import { DialCancelToken, MultipathDialer } from '../transport/multipath-dialer';
 import { appLifecycleBus, networkMonitor } from '../transport/network-monitor';
 import { PathHealthStore } from '../transport/path-health';
+import { RelayTransport } from '../transport/relay-transport';
 import { onTailscaleStatusChange, TailscaleStatus } from '../transport/tailscale-bridge';
 import {
   ConnectionPath,
@@ -22,16 +23,28 @@ import { loadWorkspaces, Workspace } from './agent-catalog-service';
 import { AUTH_REJECTION_BUDGET, HostDialService, hostIdForPublicKey, numberField, stringArrayField } from './host-dial-service';
 import { HostDirectProbeService } from './host-direct-probe-service';
 import { HostNotificationSync } from './host-notification-sync';
+import {
+  HostPairedServerAsksService,
+  PairedServerAskCard,
+  PairedServerAskDecision
+} from './host-paired-server-asks-service';
 import { HostRelayLeaseService } from './host-relay-lease-service';
+import {
+  HostRelayServersService,
+  RelayedServerTooLargeEntry
+} from './host-relay-servers-service';
 
 export class HostConnectionService {
   readonly hosts: HostStore;
   readonly notifications: LocalNotificationController = new LocalNotificationController();
   readonly pathHealth: PathHealthStore = new PathHealthStore();
+  readonly relayServers: HostRelayServersService = new HostRelayServersService();
+  readonly pairedServerAsks: HostPairedServerAsksService = new HostPairedServerAsksService();
   private readonly clients: Map<string, LogicalRpcTransport> = new Map();
   private readonly removed: Set<string> = new Set();
   private shuttingDown: boolean = false;
   private foreground: boolean = true;
+  private lastNetworkFingerprint: string | null = null;
   private readonly unsubNetwork: () => void;
   private readonly unsubLifecycle: () => void;
   private readonly unsubTailscale: () => void;
@@ -48,6 +61,7 @@ export class HostConnectionService {
   onPathChange: (hostId: string, path: ConnectionPath) => void = () => {};
   onCapabilities: (hostId: string, capabilities: string[]) => void = () => {};
   onWorkspaces: (hostId: string, workspaces: Workspace[]) => void = () => {};
+  onRelayedServers: (hostId: string, workspaces: Workspace[], tooLarge: RelayedServerTooLargeEntry[]) => void = () => {};
   onAgentTaskCompleted: (hostId: string, workspace: string, pane: string) => void = () => {};
   onActivitySignal: (hostId: string) => void = () => {};
   onError: (hostId: string, message: string) => void = () => {};
@@ -62,6 +76,7 @@ export class HostConnectionService {
       hosts: this.hosts,
       pathHealth: this.pathHealth,
       activePaths: this.activePaths,
+      getClient: (hostId: string): LogicalRpcTransport | undefined => this.clients.get(hostId),
       listHosts: (): PairedHost[] => this.listHosts(),
       isAlive: (hostId: string): boolean => !this.shuttingDown && this.foreground && !this.removed.has(hostId),
       isOpening: (hostId: string): boolean => this.dialService.isOpening(hostId),
@@ -122,8 +137,8 @@ export class HostConnectionService {
         this.attachPhysical(host, physical, path, seamless);
       },
       stopDirectReturnProbe: (hostId: string): void => this.directProbe.stopDirectReturnProbe(hostId),
-      followDirectEndpoints: (host: PairedHost, client: DirectTransport): Promise<void> =>
-        this.directProbe.followDirectEndpoints(host, client),
+      followDirectEndpoints: (host: PairedHost, client: DirectTransport, onRelay: boolean = false): Promise<void> =>
+        this.directProbe.followDirectEndpoints(host, client, onRelay),
       discoverTailscalePeer: (host: PairedHost): Promise<boolean> =>
         this.directProbe.discoverAndAdoptTailscalePeer(host),
       subscribeNotifications: (host: PairedHost): void => this.notificationSync.subscribeNotifications(host),
@@ -167,6 +182,14 @@ export class HostConnectionService {
   }
 
   client(hostId: string): DirectTransport {
+    const client = this.clients.get(hostId);
+    if (!client) {
+      throw new Error(t('application.hostConnection.notConnected'));
+    }
+    return client;
+  }
+
+  logicalClient(hostId: string): LogicalRpcTransport {
     const client = this.clients.get(hostId);
     if (!client) {
       throw new Error(t('application.hostConnection.notConnected'));
@@ -230,6 +253,44 @@ export class HostConnectionService {
     }
     const workspaces = await loadWorkspaces(client);
     this.onWorkspaces(hostId, workspaces);
+    void this.relayServers.loadRelayedServerWorktrees(hostId, client, caps).then((snapshot) => {
+      if (!this.shuttingDown && !this.removed.has(hostId)) {
+        this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
+      }
+    }).catch(() => {});
+  }
+
+  async retryTooLargeRelayedServers(hostId: string): Promise<void> {
+    this.relayServers.requestRetryTooLarge(hostId);
+    const client = this.clients.get(hostId);
+    if (!client || !client.isAuthenticated()) {
+      return;
+    }
+    const caps = this.capabilities.get(hostId) ?? [];
+    const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
+    if (!this.shuttingDown && !this.removed.has(hostId)) {
+      this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
+    }
+  }
+
+  async listPairedServerAsks(hostId: string, botId?: string): Promise<PairedServerAskCard[]> {
+    const client = this.clients.get(hostId);
+    if (!client || !client.isAuthenticated()) {
+      return [];
+    }
+    return this.pairedServerAsks.list(client, botId);
+  }
+
+  async decidePairedServerAsk(
+    hostId: string,
+    messageId: string,
+    decision: PairedServerAskDecision
+  ): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (!client || !client.isAuthenticated()) {
+      return false;
+    }
+    return this.pairedServerAsks.decide(hostId, client, messageId, decision);
   }
 
   async removeHost(host: PairedHost): Promise<void> {
@@ -238,6 +299,8 @@ export class HostConnectionService {
     this.directProbe.stopDirectReturnProbe(host.id);
     this.directProbe.clearHostDiscovery(host.id);
     this.relayLease.clearHost(host.id);
+    this.relayServers.clearHost(host.id);
+    this.pairedServerAsks.clearHost(host.id);
     this.notificationSync.clearHost(host.id);
     this.pathHealth.resetHost(host.id);
 
@@ -261,6 +324,8 @@ export class HostConnectionService {
     this.dialService.clearAll();
     this.directProbe.stopAllProbes(true);
     this.relayLease.clearAll();
+    this.relayServers.clearAll();
+    this.pairedServerAsks.clearAll();
     this.notificationSync.clearAll();
     this.clients.forEach((client: LogicalRpcTransport) => {
       client.onStateChange = () => {};
@@ -274,6 +339,8 @@ export class HostConnectionService {
     if (this.shuttingDown) {
       return;
     }
+    const networkMoved = snapshot.fingerprint !== this.lastNetworkFingerprint;
+    this.lastNetworkFingerprint = snapshot.fingerprint;
     this.pathHealth.onNetworkChanged(snapshot);
     if (!snapshot.online || !this.foreground) {
       return;
@@ -287,14 +354,19 @@ export class HostConnectionService {
       }
       const logical = this.clients.get(host.id);
       if (logical && logical.isAuthenticated()) {
+        const activePath = this.activePaths.get(host.id);
         // Verify active socket on network change unless traffic just arrived within the last 3s.
         if (Date.now() - logical.lastInboundAt >= 3000) {
           logical.probeLivenessNow(6000, 2);
         }
-        void this.directProbe.followDirectEndpoints(host, logical);
-        if (this.activePaths.get(host.id) === 'relay' &&
+        if (networkMoved) {
+          this.directProbe.onNetworkMoved(host, logical, activePath === 'relay');
+        } else {
+          void this.directProbe.followDirectEndpoints(host, logical, activePath === 'relay');
+        }
+        if (activePath === 'relay' &&
           (host.connectionPreference ?? 'auto') === 'auto' &&
-          (snapshot.bearer === 'wifi' || snapshot.bearer === 'ethernet')) {
+          (snapshot.bearer === 'wifi' || snapshot.bearer === 'ethernet' || snapshot.bearer === 'vpn')) {
           this.directProbe.arriveOrStartDirectReturnProbe(host.id);
         }
       } else {
@@ -411,6 +483,10 @@ export class HostConnectionService {
             this.dialService.scheduleReconnect(hostId);
           }
         } else if (state === 'disconnected') {
+          const prevPhysical = logical?.getLastPhysical();
+          if (prevPhysical instanceof RelayTransport && prevPhysical.lastOuterError?.isGoingAway()) {
+            this.dialService.noteRelayGoingAway(hostId);
+          }
           this.pathHealth.notePromotedPathDisconnected(hostId);
           this.directProbe.stopDirectReturnProbe(hostId);
           this.relayLease.clearRelayLeaseTimer(hostId);
@@ -449,6 +525,8 @@ export class HostConnectionService {
     };
 
     const wasAuthenticated = this.clients.get(hostId)?.isAuthenticated() === true;
+    const prevPath = this.activePaths.get(hostId);
+    const fromLiveDirect = wasAuthenticated && prevPath !== undefined && prevPath !== 'relay';
     const logical = this.getOrCreateLogical(hostId);
     logical.migrateTo(physical, path);
 
@@ -459,7 +537,7 @@ export class HostConnectionService {
     }
 
     if (path === 'relay') {
-      this.pathHealth.noteEnteredRelay(hostId);
+      this.pathHealth.noteEnteredRelay(hostId, fromLiveDirect);
       if (pref === 'auto' && this.foreground) {
         this.directProbe.startDirectReturnProbe(hostId);
       } else {

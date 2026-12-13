@@ -1,4 +1,5 @@
 import { sanitizeActivityDetail } from '../../application/activity-ranking';
+import { formatBotCountBadge } from '../../application/bot-management-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { resolveAgentIcon } from '../../mobile/agent-icons';
 import { HomeRow } from '../../mobile/orca-mobile';
@@ -237,7 +238,7 @@ export struct BotRowCard {
           if ((this.row.needsYou ?? 0) > 0 && !this.isRowOffline()) {
             OrcaActivityPill({
               state: 'needs_you',
-              label: String(this.row.needsYou),
+              label: formatBotCountBadge(this.row.needsYou ?? 0),
               solid: true,
               compact: true
             })

@@ -9,6 +9,8 @@ import {
 } from './transport-types';
 
 const CUTOVER_WAIT_TIMEOUT_MS = 4000;
+const UPLOAD_RECONNECT_WAIT_TIMEOUT_MS = 15000;
+const UPLOAD_RECONNECT_MAX_RETRIES = 2;
 
 interface LogicalSubscription {
   logicalId: string;
@@ -106,6 +108,7 @@ export function isIdempotentReadMethod(method: string): boolean {
 
 export class LogicalRpcTransport extends DirectTransport {
   private physical: PhysicalTransport | null = null;
+  private lastPhysical: PhysicalTransport | null = null;
   private generation: number = 0;
   private activePath: ConnectionPath | null = null;
   private cutoverPending: boolean = false;
@@ -146,6 +149,10 @@ export class LogicalRpcTransport extends DirectTransport {
     return this.physical;
   }
 
+  getLastPhysical(): PhysicalTransport | null {
+    return this.physical ?? this.lastPhysical;
+  }
+
   setCutoverPending(pending: boolean): void {
     this.cutoverPending = pending;
     if (!pending) {
@@ -153,11 +160,24 @@ export class LogicalRpcTransport extends DirectTransport {
     }
   }
 
+  /**
+   * Resolves true once an authenticated physical connection is active (immediately if already connected),
+   * or false if the bounded wait expires or the transport closes.
+   */
+  waitForReconnect(timeoutMs: number = UPLOAD_RECONNECT_WAIT_TIMEOUT_MS): Promise<boolean> {
+    if (this.physical && this.physical.isAuthenticated()) {
+      return Promise.resolve(true);
+    }
+    const clampedTimeout = timeoutMs > 0 ? timeoutMs : UPLOAD_RECONNECT_WAIT_TIMEOUT_MS;
+    return this.waitForNextGeneration(this.generation, clampedTimeout);
+  }
+
   migrateTo(next: PhysicalTransport, path: ConnectionPath): void {
     const previous = this.physical;
     this.generation++;
     const nextGeneration = this.generation;
     this.physical = next;
+    this.lastPhysical = next;
     this.activePath = path;
     this.cutoverPending = false;
 
@@ -447,6 +467,51 @@ export class LogicalRpcTransport extends DirectTransport {
       return params;
     }
     return this.applyViewportToParams(rec, viewport);
+  }
+}
+
+export function isTransportCutoverOrInterruptionError(error: Object): boolean {
+  if (error instanceof RpcRefusal) {
+    return error.code === 'closed' ||
+      error.code === 'disconnected' ||
+      error.code === 'send_failed' ||
+      error.deliveryUnknown === true;
+  }
+  if (error instanceof Error) {
+    const msg = error.message.toLowerCase();
+    return msg.includes('disconnected') ||
+      msg.includes('closed') ||
+      msg.includes('cutover') ||
+      msg.includes('suspended');
+  }
+  return false;
+}
+
+/**
+ * Retries a connection-sensitive operation (e.g. chunked image upload) up to `maxRetries` times
+ * across a Wi-Fi/cellular switch by waiting for the logical transport to reconnect.
+ */
+export async function executeWithReconnectRetry<T>(
+  client: LogicalRpcTransport,
+  operation: () => Promise<T>,
+  maxRetries: number = UPLOAD_RECONNECT_MAX_RETRIES,
+  waitTimeoutMs: number = UPLOAD_RECONNECT_WAIT_TIMEOUT_MS
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      const errObj = error as Object;
+      if (attempt >= maxRetries || !isTransportCutoverOrInterruptionError(errObj)) {
+        throw error as Error;
+      }
+      const reconnected = await client.waitForReconnect(waitTimeoutMs);
+      if (!reconnected) {
+        throw error as Error;
+      }
+      attempt++;
+    }
   }
 }
 

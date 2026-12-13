@@ -7,6 +7,79 @@ import {
 import { readTerminalAccepted, RpcResponse } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
+import { classifyPredictiveInputKind } from './terminal-predictive-echo-store';
+
+export interface TerminalPredictiveInputObserver {
+  onPredictiveInput: (data: string, seq: number) => void;
+  onPredictiveAck: (seq: number) => void;
+  onPredictiveReset: () => void;
+}
+
+const predictiveObservers: Map<string, Set<TerminalPredictiveInputObserver>> = new Map();
+let nextPredictiveInputSeq: number = 0;
+
+export function registerTerminalPredictiveObserver(
+  terminal: string,
+  observer: TerminalPredictiveInputObserver
+): () => void {
+  if (!terminal) {
+    return () => {};
+  }
+  let bucket = predictiveObservers.get(terminal);
+  if (!bucket) {
+    bucket = new Set();
+    predictiveObservers.set(terminal, bucket);
+  }
+  bucket.add(observer);
+  return () => {
+    const existing = predictiveObservers.get(terminal);
+    if (!existing) {
+      return;
+    }
+    existing.delete(observer);
+    if (existing.size === 0) {
+      predictiveObservers.delete(terminal);
+    }
+  };
+}
+
+function notifyPredictiveInput(terminal: string, data: string, seq: number): void {
+  const bucket = predictiveObservers.get(terminal);
+  if (!bucket) {
+    return;
+  }
+  bucket.forEach((observer: TerminalPredictiveInputObserver) => {
+    observer.onPredictiveInput(data, seq);
+  });
+}
+
+function notifyPredictiveAck(terminal: string, seq: number): void {
+  const bucket = predictiveObservers.get(terminal);
+  if (!bucket) {
+    return;
+  }
+  bucket.forEach((observer: TerminalPredictiveInputObserver) => {
+    observer.onPredictiveAck(seq);
+  });
+}
+
+function notifyPredictiveReset(terminal: string): void {
+  const bucket = predictiveObservers.get(terminal);
+  if (!bucket) {
+    return;
+  }
+  bucket.forEach((observer: TerminalPredictiveInputObserver) => {
+    observer.onPredictiveReset();
+  });
+}
+
+function notifyAllPredictiveReset(): void {
+  predictiveObservers.forEach((bucket: Set<TerminalPredictiveInputObserver>) => {
+    bucket.forEach((observer: TerminalPredictiveInputObserver) => {
+      observer.onPredictiveReset();
+    });
+  });
+}
 
 export type SendOutcome = 'accepted' | 'rejected' | 'unknown' | 'disconnected' | 'dropped';
 
@@ -102,6 +175,15 @@ export class TerminalInputSender {
     this.trackedBytes += byteCost;
     this.trackedWaiters += 1;
 
+    let predictiveSeq: number | null = null;
+    if (!enter && options?.gestureDeadlineMs === undefined && classifyPredictiveInputKind(text) !== 'boundary') {
+      nextPredictiveInputSeq += 1;
+      predictiveSeq = nextPredictiveInputSeq;
+      notifyPredictiveInput(terminal, text, predictiveSeq);
+    } else {
+      notifyPredictiveReset(terminal);
+    }
+
     let admitted = true;
     const enqueue: InputEnqueueOptions = {
       onAdmission: (accepted: boolean) => {
@@ -121,25 +203,32 @@ export class TerminalInputSender {
         options?.orderedCapable === true,
         enqueue
       );
+      let outcome: SendOutcome;
       if (!admitted) {
-        return 'rejected';
-      }
-      if (!client.isAuthenticated()) {
-        return 'disconnected';
-      }
-      if (deadline !== undefined && Date.now() > deadline && rawReply.ok) {
+        outcome = 'rejected';
+      } else if (!client.isAuthenticated()) {
+        outcome = 'disconnected';
+      } else if (deadline !== undefined && Date.now() > deadline && rawReply.ok) {
         const accepted = readTerminalAccepted(rawReply as RpcResponse);
-        return accepted ? 'accepted' : 'dropped';
-      }
-      if (!rawReply.ok) {
+        outcome = accepted ? 'accepted' : 'dropped';
+      } else if (!rawReply.ok) {
         const code = rawReply.error?.code ?? '';
-        if (code === 'disconnected' || code === 'closed') {
-          return 'disconnected';
-        }
-        return 'rejected';
+        outcome = code === 'disconnected' || code === 'closed' ? 'disconnected' : 'rejected';
+      } else {
+        outcome = readTerminalAccepted(rawReply as RpcResponse) ? 'accepted' : 'rejected';
       }
-      return readTerminalAccepted(rawReply as RpcResponse) ? 'accepted' : 'rejected';
+      if (predictiveSeq !== null) {
+        if (outcome === 'accepted') {
+          notifyPredictiveAck(terminal, predictiveSeq);
+        } else {
+          notifyPredictiveReset(terminal);
+        }
+      }
+      return outcome;
     } catch {
+      if (predictiveSeq !== null) {
+        notifyPredictiveReset(terminal);
+      }
       return client.isAuthenticated() ? 'unknown' : 'disconnected';
     } finally {
       this.trackedBytes = Math.max(0, this.trackedBytes - byteCost);
@@ -150,10 +239,12 @@ export class TerminalInputSender {
   cancelTerminal(terminal: string): void {
     const nextGen = (this.terminalGenerations.get(terminal) ?? 0) + 1;
     this.terminalGenerations.set(terminal, nextGen);
+    notifyPredictiveReset(terminal);
   }
 
   cancelAll(): void {
     this.official.cancelAll();
+    notifyAllPredictiveReset();
     const keys: string[] = [];
     this.terminalGenerations.forEach((_v: number, k: string) => {
       keys.push(k);

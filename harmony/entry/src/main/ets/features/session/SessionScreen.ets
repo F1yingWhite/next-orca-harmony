@@ -7,19 +7,29 @@ import {
   getCachedSessionQuestions
 } from '../../application/chat-transcript';
 import {
+  PairedServerAskDecision,
+  PairedServerAskEntry,
+  pairedServerAskEntryKey
+} from '../../application/host-paired-server-asks-service';
+import {
+  AgentSlashCommandEntry,
   clearTerminalBufferOnClient,
   closeBulkSessionTabsOnClient,
   continueTerminalInChatOnClient,
   createTerminalTabOnClient,
   launchQuickCommandInWorkspace,
   listAiVaultHistorySessions,
+  loadAgentSlashCatalog,
   mutateTerminalQuickCommandsOnClient,
+  parseAgentSessionInteractionCommand,
   QuickCommandMutationDraft,
+  readHostComposerImageUri,
   readTerminalDisplayState,
   renameSessionOnClient,
   resumeHistorySessionOnClient,
   setTerminalDisplayModeOnClient,
-  setWorkerTerminalKeepOpenOnClient
+  setWorkerTerminalKeepOpenOnClient,
+  switchInteractionModeConfirmed
 } from '../../application/session-options-service';
 import { readWorkspaceFilePreview } from '../../application/workspace-tools-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
@@ -76,7 +86,12 @@ import {
   TerminalPanelKind,
   TerminalPanels
 } from '../terminal/TerminalPanels';
-import { ChatEmptyStateView, ChatTimelineRowView, ChatTurnSummaryRowView } from './ChatTimelineRows';
+import {
+  ChatEmptyStateView,
+  ChatTimelineRowView,
+  ChatTurnSummaryRowView,
+  computeReplyActionRowIds
+} from './ChatTimelineRows';
 import {
   buildCollapsedChatTimeline,
   ChatTimelineEntry,
@@ -88,7 +103,11 @@ import {
   toggleExpandedTurnKey
 } from './chat-turn-collapse';
 import { SessionHeaderBar } from './SessionHeaderBar';
-import { InlineApprovalCardsView, InlineQuestionCardsView } from './SessionInteractiveCards';
+import {
+  InlineApprovalCardsView,
+  InlinePairedServerAsksView,
+  InlineQuestionCardsView
+} from './SessionInteractiveCards';
 import { NewAgentChatSheetView, UnifiedPanelSheetView } from './SessionPanelSheets';
 
 @ComponentV2
@@ -128,9 +147,15 @@ export struct SessionScreen {
   @Local private historyScope: HistoryScope = 'workspace';
   @Local private historyScopePaths: string[] = [];
   @Local private attachments: PickedAttachment[] = [];
+  @Local private resolvedThumbnails: Record<string, string> = {};
+  @Local private loadingThumbnailKeys: string[] = [];
   @Local private sessionOptions: SessionOptionsState | null = null;
+  @Local private slashCommands: QuickSlashCommand[] = [];
+  @Local private supportsInteractionMode: boolean = false;
   @Local private optionsLoading: boolean = false;
   private optionsLoadSeq: number = 0;
+  private pendingThumbnailRetry: Map<string, PickedAttachment> = new Map();
+  private lastAttachmentSessionKey: string = '';
   @Local private mentionCandidates: string[] = [];
   @Local private planFirst: boolean = false;
   @Local private firstUnreadRowId: string = '';
@@ -191,6 +216,32 @@ export struct SessionScreen {
   private resumeMutations: Map<string, string> = new Map();
   private composerSelStart: number = -1;
   private composerSelEnd: number = -1;
+  @Local private decidingPairedAskKey: string = '';
+
+  private activePairedServerAsks(): PairedServerAskEntry[] {
+    return this.store.catalogStore.pairedServerAsksForChat(
+      this.store.currentHost?.id ?? null,
+      this.store.currentSession?.providerId ?? ''
+    );
+  }
+
+  private async handleDecidePairedAsk(
+    entry: PairedServerAskEntry,
+    decision: PairedServerAskDecision
+  ): Promise<void> {
+    const key = pairedServerAskEntryKey(entry.hostId, entry.card.messageId);
+    if (this.decidingPairedAskKey === key) {
+      return;
+    }
+    this.decidingPairedAskKey = key;
+    try {
+      await this.store.catalogStore.decidePairedServerAsk(entry.hostId, entry.card.messageId, decision);
+    } finally {
+      if (this.decidingPairedAskKey === key) {
+        this.decidingPairedAskKey = '';
+      }
+    }
+  }
 
   aboutToAppear(): void {
     if (this.routeHostId && this.store.currentHost?.id !== this.routeHostId) {
@@ -437,6 +488,10 @@ export struct SessionScreen {
     if (state !== 'working' && state !== 'monitoring') {
       return false;
     }
+    // Avoid duplicating the live step banner when a running tool row in the transcript already names it.
+    if (this.runningToolName().length > 0) {
+      return false;
+    }
     // Avoid repeating a bare "Working…" / "Responding…" banner when no real step or unarrived preview is active.
     return this.hasLiveStepActivity();
   }
@@ -542,6 +597,26 @@ export struct SessionScreen {
     this.lastSessionKey = sessionKey;
     const hostId = this.store.currentHost?.id ?? '';
     const sessionProviderId = this.store.currentSession?.providerId ?? '';
+    const draftTerminalKey = this.store.currentSession?.terminal || sessionProviderId;
+    const attachKey = `${hostId}|${draftTerminalKey}`;
+    if (attachKey !== this.lastAttachmentSessionKey) {
+      this.lastAttachmentSessionKey = attachKey;
+      this.resolvedThumbnails = {};
+      this.loadingThumbnailKeys = [];
+      this.pendingThumbnailRetry.clear();
+      if (hostId && draftTerminalKey && !this.store.demoModeEnabled) {
+        this.attachments = this.store.drafts?.getAttachments(hostId, draftTerminalKey) ?? [];
+      } else {
+        this.attachments = [];
+      }
+    } else if (hostId && this.pendingThumbnailRetry.size > 0 && this.store.connectedIds.includes(hostId)) {
+      const toRetry: PickedAttachment[] = [];
+      this.pendingThumbnailRetry.forEach((item: PickedAttachment) => toRetry.push(item));
+      this.pendingThumbnailRetry.clear();
+      for (let i = 0; i < toRetry.length; i++) {
+        void this.restoreAttachmentThumbnail(toRetry[i]);
+      }
+    }
     const optKey = `${hostId}|${sessionProviderId}`;
     if (hostId && sessionProviderId && optKey !== this.lastOptionsSessionKey) {
       this.lastOptionsSessionKey = optKey;
@@ -658,10 +733,30 @@ export struct SessionScreen {
     const seq = ++this.optionsLoadSeq;
     this.optionsLoading = true;
     try {
+      const client = this.transportClient(hostId);
+      const agentId = this.store.currentSession?.agent || this.resolvedActiveBot()?.botAgent || '';
+      const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
       const opts = await this.store.loadSessionOptions(hostId, sessionId);
-      if (opts && `${this.store.currentHost?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}` === `${hostId}|${sessionId}`) {
-        this.sessionOptions = opts;
-        this.planFirst = opts.planFirst;
+      void this.store.catalogStore.refreshPairedServerAsks(hostId);
+      const slashCatalog = await loadAgentSlashCatalog(
+        client,
+        sessionId,
+        agentId,
+        worktreeId,
+        this.store.language
+      );
+      if (`${this.store.currentHost?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}` === `${hostId}|${sessionId}`) {
+        if (opts) {
+          this.sessionOptions = opts;
+          this.planFirst = opts.planFirst;
+        }
+        this.supportsInteractionMode = slashCatalog.supportsInteractionMode;
+        this.slashCommands = slashCatalog.commands.map((entry: AgentSlashCommandEntry): QuickSlashCommand => ({
+          id: entry.id,
+          command: entry.command,
+          label: entry.label,
+          description: entry.description
+        }));
       }
     } finally {
       if (seq === this.optionsLoadSeq) {
@@ -1314,13 +1409,130 @@ export struct SessionScreen {
     });
   }
 
+  private persistDraftAttachments(next: PickedAttachment[]): void {
+    this.attachments = next;
+    const hostId = this.store.currentHost?.id ?? '';
+    const key = this.store.currentSession?.terminal || this.store.currentSession?.providerId || '';
+    if (hostId && key && !this.store.demoModeEnabled) {
+      this.store.drafts?.setAttachments(hostId, key, next);
+    }
+  }
+
+  private async restoreAttachmentThumbnail(item: PickedAttachment): Promise<void> {
+    if (item.kind !== 'image' || !item.uri) {
+      return;
+    }
+    if (this.resolvedThumbnails[item.uri] || this.loadingThumbnailKeys.includes(item.uri)) {
+      return;
+    }
+    const hostId = this.store.currentHost?.id ?? '';
+    const client = hostId ? this.transportClient(hostId) : null;
+    if (!hostId || !client || !client.isAuthenticated()) {
+      this.pendingThumbnailRetry.set(item.uri, item);
+      return;
+    }
+    this.loadingThumbnailKeys = this.loadingThumbnailKeys.concat(item.uri);
+    const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
+    try {
+      const resolved = await readHostComposerImageUri(client, worktreeId, item.uri);
+      if (resolved) {
+        const nextMap: Record<string, string> = {};
+        const keys = Object.keys(this.resolvedThumbnails);
+        for (let i = 0; i < keys.length; i++) {
+          nextMap[keys[i]] = this.resolvedThumbnails[keys[i]];
+        }
+        nextMap[item.uri] = resolved;
+        this.resolvedThumbnails = nextMap;
+        this.pendingThumbnailRetry.delete(item.uri);
+      } else if (!client.isAuthenticated()) {
+        this.pendingThumbnailRetry.set(item.uri, item);
+      }
+    } finally {
+      this.loadingThumbnailKeys = this.loadingThumbnailKeys.filter((k: string) => k !== item.uri);
+    }
+  }
+
+  private async handleComposerSend(text: string, picked: PickedAttachment[], enter: boolean): Promise<void> {
+    const hostId = this.store.currentHost?.id ?? '';
+    const session = this.store.currentSession;
+    const isStructuredChat = Boolean(this.store.chatMode && session && !session.terminal && session.providerId);
+    if (isStructuredChat && session && hostId) {
+      const agentId = session.agent || this.resolvedActiveBot()?.botAgent || '';
+      const parsed = parseAgentSessionInteractionCommand(agentId, text);
+      if (parsed !== null) {
+        const isZh = this.store.language.toLowerCase().startsWith('zh');
+        const client = this.transportClient(hostId);
+        if (!client || !client.isAuthenticated()) {
+          this.store.setBanner(
+            isZh ? '当前未连接，未能切换模式，消息未发送。' : 'Not connected; mode was not switched and message was not sent.',
+            true
+          );
+          return;
+        }
+        const switchResult = await switchInteractionModeConfirmed(
+          client,
+          session.providerId,
+          this.store.chatFence,
+          parsed.mode
+        );
+        if (switchResult.status !== 'accepted') {
+          const notice = switchResult.status === 'unconfirmed'
+            ? (isZh ? '未能确认模式切换，消息未发送。' : 'Could not confirm mode switch; message was not sent.')
+            : (switchResult.error || (isZh ? '切换模式失败，消息未发送。' : 'Failed to switch mode; message was not sent.'));
+          this.store.setBanner(notice, true);
+          return;
+        }
+        const nextPlanFirst = parsed.mode === 'plan';
+        this.planFirst = nextPlanFirst;
+        if (this.sessionOptions) {
+          this.sessionOptions = {
+            models: this.sessionOptions.models,
+            efforts: this.sessionOptions.efforts,
+            permissionModes: this.sessionOptions.permissionModes,
+            currentModel: this.sessionOptions.currentModel,
+            currentEffort: this.sessionOptions.currentEffort,
+            currentPermissionMode: this.sessionOptions.currentPermissionMode,
+            planFirst: nextPlanFirst,
+            contextUsage: this.sessionOptions.contextUsage,
+            commands: this.sessionOptions.commands
+          };
+        }
+        void this.refreshSessionOptions(hostId, session.providerId);
+
+        if (parsed.prompt.length === 0 && picked.length === 0) {
+          this.store.updateDraft('');
+          this.store.kits?.haptics.impact('light');
+          this.store.setBanner(
+            nextPlanFirst
+              ? (isZh ? '已切换到计划模式' : 'Switched to Plan mode')
+              : (isZh ? '已切换到默认模式' : 'Switched to Default mode'),
+            false
+          );
+          return;
+        }
+
+        const outcome = await this.store.sendText(parsed.prompt, enter, picked);
+        if (outcome === 'accepted') {
+          this.store.updateDraft('');
+          this.persistDraftAttachments([]);
+        }
+        return;
+      }
+    }
+
+    const outcome = await this.store.sendText(text, enter, picked);
+    if (outcome === 'accepted') {
+      this.persistDraftAttachments([]);
+    }
+  }
+
   private async handlePickFile(): Promise<void> {
     if (!this.store.kits) {
       return;
     }
     const picked = await this.store.kits.files.pickDocuments({ maxSelectNumber: 5 });
     if (picked.length > 0) {
-      this.attachments = this.attachments.concat(picked);
+      this.persistDraftAttachments(this.attachments.concat(picked));
     }
   }
 
@@ -1330,7 +1542,7 @@ export struct SessionScreen {
     }
     const picked = await this.store.kits.photos.pickMedia({ maxSelectNumber: 5, allowVideo: false });
     if (picked.length > 0) {
-      this.attachments = this.attachments.concat(picked);
+      this.persistDraftAttachments(this.attachments.concat(picked));
     }
   }
 
@@ -1780,7 +1992,7 @@ export struct SessionScreen {
       onDiscardAndLeave: () => {
         this.leaveSheetOpen = false;
         this.store.updateDraft('');
-        this.attachments = [];
+        this.persistDraftAttachments([]);
         this.exitSession();
       },
       onContinueEditing: () => {
@@ -1938,6 +2150,11 @@ export struct SessionScreen {
                           demoMode: this.store.demoModeEnabled,
                           hideInlineWorkParts: entry.hideInlineWorkParts,
                           suppressInlineWorkSummary: entry.suppressInlineWorkSummary,
+                          showReplyActions: computeReplyActionRowIds(
+                            this.store.chat,
+                            this.activeLiveState() === 'working'
+                          ).has(entry.row.id),
+                          compactWidth: this.screenWidthVp > 0 && this.screenWidthVp < 360,
                           maskText: (text: string) => this.store.maskText(text),
                           onOpenLink: (url: string) => this.handleChatOpenLink(url, false),
                           onCopyText: (text: string, bannerMsg: string) => {
@@ -1953,7 +2170,12 @@ export struct SessionScreen {
                     if (entry.kind === 'turnSummary') {
                       return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}`;
                     }
-                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}`;
+                    const replyActionBit =
+                      entry.row &&
+                      computeReplyActionRowIds(this.store.chat, this.activeLiveState() === 'working').has(entry.row.id)
+                        ? 1
+                        : 0;
+                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.screenWidthVp > 0 && this.screenWidthVp < 360 ? 1 : 0}`;
                   })
                 }
                 .width('100%')
@@ -2052,7 +2274,12 @@ export struct SessionScreen {
             )
             .alignItems(HorizontalAlign.Start)
 
-            if (this.store.approvals.length > 0 || this.store.workerCards.length > 0 || this.activeQuestions.length > 0) {
+            if (
+              this.store.approvals.length > 0 ||
+              this.store.workerCards.length > 0 ||
+              this.activeQuestions.length > 0 ||
+              this.activePairedServerAsks().length > 0
+            ) {
               Column() {
                 if (this.store.approvals.length > 0 || this.store.workerCards.length > 0) {
                   InlineApprovalCardsView({
@@ -2060,7 +2287,20 @@ export struct SessionScreen {
                     sending: this.store.sending,
                     chatFence: this.store.chatFence,
                     breakpoint: this.currentBreakpoint(),
+                    language: this.store.language,
                     onAnswer: (card, choice) => void this.store.answerApprovalCard(card, choice)
+                  })
+                }
+
+                if (this.activePairedServerAsks().length > 0) {
+                  InlinePairedServerAsksView({
+                    entries: this.activePairedServerAsks(),
+                    decidingKey: this.decidingPairedAskKey,
+                    breakpoint: this.currentBreakpoint(),
+                    language: this.store.language,
+                    onDecide: (entry: PairedServerAskEntry, decision: PairedServerAskDecision) => {
+                      void this.handleDecidePairedAsk(entry, decision);
+                    }
                   })
                 }
 
@@ -2092,10 +2332,14 @@ export struct SessionScreen {
                   supportsDictation: this.store.kits?.dictation.isAvailable() ?? false,
                   supportsAttachments: !!this.store.kits,
                   showRawSend: !!this.store.currentSession?.terminal,
+                  quickCommands: this.slashCommands,
                   sessionOptions: this.sessionOptions,
                   optionsLoading: this.optionsLoading,
                   mentionCandidates: this.mentionCandidates,
                   planFirst: this.planFirst,
+                  supportsInteractionMode: this.supportsInteractionMode,
+                  resolvedThumbnails: this.resolvedThumbnails,
+                  loadingThumbnailKeys: this.loadingThumbnailKeys,
                   onChange: (text: string) => this.store.updateDraft(text),
                   onSelectModel: (modelId: string, effort?: string) => {
                     const hostId = this.store.currentHost?.id ?? '';
@@ -2181,16 +2425,15 @@ export struct SessionScreen {
                     }
                   },
                   onSend: (text: string, picked: PickedAttachment[], enter: boolean) => {
-                    void this.store.sendText(text, enter, picked).then((outcome) => {
-                      if (outcome === 'accepted') {
-                        this.attachments = [];
-                      }
-                    });
+                    void this.handleComposerSend(text, picked, enter);
                   },
                   onPickFile: () => void this.handlePickFile(),
                   onPickImage: () => void this.handlePickImage(),
                   onRemoveAttachment: (uri: string) => {
-                    this.attachments = this.attachments.filter((a: PickedAttachment) => a.uri !== uri);
+                    this.persistDraftAttachments(this.attachments.filter((a: PickedAttachment) => a.uri !== uri));
+                  },
+                  onRequestThumbnailRestore: (item: PickedAttachment) => {
+                    void this.restoreAttachmentThumbnail(item);
                   },
                   onToggleDictation: () => void this.handleToggleDictation(),
                   onSelectionChange: (start: number, end: number) => {

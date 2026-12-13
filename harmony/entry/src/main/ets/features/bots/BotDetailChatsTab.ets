@@ -1,5 +1,5 @@
 import { t } from '../../i18n/harmony-i18n';
-import { BotChatEntry } from '../../mobile/orca-mobile';
+import { BotChatEntry, HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaGroupedCard, OrcaStatusPill } from '../../ui/OrcaPrimitives';
@@ -12,12 +12,15 @@ import {
   orcaScrollBarWidth,
   safeBottomInset
 } from '../../ui/OrcaTheme';
-import { EmptyStateView } from '../../ui/StatusViews';
+import { BotAvatarView, EmptyStateView } from '../../ui/StatusViews';
 
 @ComponentV2
 export struct BotDetailChatsTab {
   @Param chats: BotChatEntry[] = [];
   @Param chatsSupported: boolean = true;
+  @Param activeBot: HomeRow | null = null;
+  @Param botMascot: string = '';
+  @Param botAvatarColor: string = '';
   @Param windowBreakpoint: BreakpointType = 'sm';
 
   @Event onOpenHomeChat: () => void = () => {};
@@ -49,6 +52,15 @@ export struct BotDetailChatsTab {
                 Divider().color($r('app.color.orca_border')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG })
               }
               Row({ space: OrcaSpacing.MD }) {
+                if (chat.home && (this.activeBot || this.botMascot)) {
+                  BotAvatarView({
+                    avatarUri: this.activeBot?.avatarUri ?? '',
+                    mascot: this.botMascot || this.activeBot?.mascot || '',
+                    avatarColor: this.botAvatarColor || this.activeBot?.avatarColor || '',
+                    avatarText: this.activeBot?.avatarText ?? '',
+                    avatarSize: 32
+                  })
+                }
                 Column({ space: OrcaSpacing.XS }) {
                   Row({ space: OrcaSpacing.SM }) {
                     Text(

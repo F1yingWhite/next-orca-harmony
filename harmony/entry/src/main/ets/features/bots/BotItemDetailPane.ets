@@ -1,8 +1,12 @@
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import {
   BotItemActivityEvent,
+  BotItemActivityFoldSplit,
+  formatBotCountBadge,
   isClosedBotItemStatus,
-  isSnoozedBotItem
+  isResolvedBotItemAskEvent,
+  isSnoozedBotItem,
+  splitBotItemActivityBeforeLiveAsk
 } from '../../application/bot-management-service';
 import { formatShortDateTime } from '../../i18n/harmony-date-format';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
@@ -13,9 +17,11 @@ import {
   BotItemReply,
   HomeRow
 } from '../../mobile/orca-mobile';
+import { SystemKitsFacade } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { OrcaMotion } from '../../ui/OrcaMotion';
 import {
   OrcaGroupedCard,
   OrcaIconButton,
@@ -25,6 +31,7 @@ import {
   OrcaTextField
 } from '../../ui/OrcaPrimitives';
 import {
+  OrcaFeedback,
   OrcaIconSize,
   OrcaRadius,
   OrcaSpacing,
@@ -36,6 +43,7 @@ import {
 } from '../../ui/OrcaTheme';
 import { BotAvatarView } from '../../ui/StatusViews';
 import { BotItemStatusPill, EMPTY_BOT_ITEM } from './BotItemStatusPill';
+import { BotVoiceDictationController } from './bot-voice-dictation';
 
 @ComponentV2
 export struct BotItemDetailPane {
@@ -52,6 +60,8 @@ export struct BotItemDetailPane {
   @Param canSkipAsk: boolean = false;
   @Param busy: boolean = false;
   @Param replyDraft: string = '';
+  @Param kits: SystemKitsFacade | null = null;
+  @Param keepScreenOn: boolean = false;
 
   @Event onBack: () => void = () => {};
   @Event onStepItem: (delta: number) => void = () => {};
@@ -59,8 +69,11 @@ export struct BotItemDetailPane {
   @Event onOpenChat: (chatId: string) => void = () => {};
   @Event onRunAction: (action: string, replyText?: string, questionId?: string, skipped?: number[]) => void = () => {};
   @Event onReplyDraftChange: (value: string) => void = () => {};
+  @Event onDictationError: (message: string) => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
+  private readonly scrollController: Scroller = new Scroller();
+  private readonly dictation: BotVoiceDictationController = new BotVoiceDictationController();
   @Local private descriptionExpanded: boolean = false;
   @Local private lastUid: string = '';
   @Local private lastAskId: string = '';
@@ -68,15 +81,27 @@ export struct BotItemDetailPane {
   @Local private multiSkipped: number[] = [];
   @Local private multiReopened: number = -1;
   @Local private multiTick: number = 0;
+  @Local private isDictating: boolean = false;
+  @Local private titleScrolledAway: boolean = false;
+  @Local private askCardFolded: boolean = false;
+  @Local private earlierExpanded: boolean = false;
+  @Local private expandedAskIds: string[] = [];
+  private autoScrolledTailUid: string = '';
 
   aboutToAppear(): void {
     this.lastUid = this.item.uid;
     this.lastAskId = this.askQuestionId;
+    this.scheduleNeedsYouTailScroll();
+  }
+
+  aboutToDisappear(): void {
+    void this.dictation.stop(this.kits, this.keepScreenOn);
   }
 
   @Monitor('item', 'askQuestionId')
   private onItemChanged(): void {
     if (this.item.uid !== this.lastUid || this.askQuestionId !== this.lastAskId) {
+      const uidChanged = this.item.uid !== this.lastUid;
       this.lastUid = this.item.uid;
       this.lastAskId = this.askQuestionId;
       this.descriptionExpanded = false;
@@ -84,7 +109,140 @@ export struct BotItemDetailPane {
       this.multiSkipped = [];
       this.multiReopened = -1;
       this.multiTick++;
+      this.askCardFolded = false;
+      this.earlierExpanded = false;
+      this.expandedAskIds = [];
+      void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+        this.isDictating = listening;
+      });
+      if (uidChanged) {
+        this.titleScrolledAway = false;
+        this.autoScrolledTailUid = '';
+        this.scheduleNeedsYouTailScroll();
+      }
     }
+  }
+
+  @Monitor('detailEvents', 'detailLoading')
+  private onActivityLoaded(): void {
+    this.scheduleNeedsYouTailScroll();
+  }
+
+  private hasActiveOpenAsk(): boolean {
+    return !isClosedBotItemStatus(this.item.status) &&
+      (this.multiAskDecisions().length > 1 || this.decision !== null || this.item.needsYou || this.item.status === 'needs_you');
+  }
+
+  private scheduleNeedsYouTailScroll(): void {
+    if (!this.item.uid || this.autoScrolledTailUid === this.item.uid) {
+      return;
+    }
+    if (!this.hasActiveOpenAsk() || this.detailLoading || this.detailEvents.length === 0) {
+      return;
+    }
+    this.autoScrolledTailUid = this.item.uid;
+    setTimeout(() => {
+      try {
+        this.scrollController.scrollEdge(Edge.Bottom);
+      } catch {
+        // Ignore if scroll view unmounted before timer fired
+      }
+    }, 60);
+  }
+
+  private scrollToTop(): void {
+    systemKits.haptics.impact('selection');
+    try {
+      this.scrollController.scrollEdge(Edge.Top);
+    } catch {
+      // Ignore scroll edge error
+    }
+  }
+
+  private supportsDictation(): boolean {
+    return this.dictation.isAvailable(this.kits);
+  }
+
+  private handleToggleDictation(): void {
+    systemKits.haptics.impact('selection');
+    void this.dictation.toggle(this.kits, this.keepScreenOn, {
+      getBaseDraft: () => this.replyDraft,
+      onDraftChange: (nextText: string) => {
+        this.onReplyDraftChange(nextText);
+      },
+      onListeningChange: (listening: boolean) => {
+        this.isDictating = listening;
+      },
+      onError: (message: string) => {
+        this.onDictationError(message);
+      }
+    });
+  }
+
+  private handleStartOtherDictation(): void {
+    systemKits.haptics.impact('selection');
+    try {
+      this.getUIContext().getFocusController().requestFocus('botItemReplyInput');
+    } catch {
+      // Ignore focus controller fallback
+    }
+    if (!this.isDictating) {
+      void this.dictation.start(this.kits, this.keepScreenOn, {
+        getBaseDraft: () => this.replyDraft,
+        onDraftChange: (nextText: string) => {
+          this.onReplyDraftChange(nextText);
+        },
+        onListeningChange: (listening: boolean) => {
+          this.isDictating = listening;
+        },
+        onError: (message: string) => {
+          this.onDictationError(message);
+        }
+      });
+    }
+  }
+
+  private activityFoldSplit(): BotItemActivityFoldSplit {
+    return splitBotItemActivityBeforeLiveAsk(
+      this.detailEvents,
+      this.askQuestionId,
+      this.hasActiveOpenAsk()
+    );
+  }
+
+  private visibleActivityEvents(): BotItemActivityEvent[] {
+    const split = this.activityFoldSplit();
+    if (this.earlierExpanded || split.earlier.length === 0) {
+      return this.detailEvents;
+    }
+    return split.recent;
+  }
+
+  private isAskEventFolded(ev: BotItemActivityEvent): boolean {
+    if (!isResolvedBotItemAskEvent(ev, this.askQuestionId)) {
+      return false;
+    }
+    return !this.expandedAskIds.includes(ev.id);
+  }
+
+  private expandFoldedAsk(evId: string): void {
+    if (!evId || this.expandedAskIds.includes(evId)) {
+      return;
+    }
+    systemKits.haptics.impact('selection');
+    this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SNAPPY }, () => {
+      this.expandedAskIds = this.expandedAskIds.concat(evId);
+    });
+  }
+
+  private showEarlierLabel(count: number): string {
+    const p: I18nParams = { 'count': count };
+    return t('bots.harmony.itemDetail.showEarlierCount', p);
+  }
+
+  private placeOfLabel(): string {
+    const p: I18nParams = { 'index': this.itemIndex + 1, 'total': this.totalItems };
+    return t('bots.harmony.itemDetail.placeOf', p);
   }
 
   private multiAskDecisions(): BotItemDecision[] {
@@ -230,6 +388,9 @@ export struct BotItemDetailPane {
     if (!combinedText && skippedIndices.length === 0) {
       return;
     }
+    void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+      this.isDictating = listening;
+    });
     this.onRunAction(
       'reply',
       combinedText || t('bots.harmony.itemDetail.skipped'),
@@ -246,6 +407,9 @@ export struct BotItemDetailPane {
   }
 
   private submitReply(): void {
+    void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+      this.isDictating = listening;
+    });
     const trimmed = this.replyDraft.trim();
     if (!trimmed || this.busy) {
       return;
@@ -270,7 +434,7 @@ export struct BotItemDetailPane {
         .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         .layoutWeight(1)
       OrcaStatusPill({
-        label: String(this.detailEvents.length),
+        label: formatBotCountBadge(this.detailEvents.length),
         tone: 'muted'
       })
     }
@@ -415,48 +579,62 @@ export struct BotItemDetailPane {
           symbol: $r('sys.symbol.chevron_backward'),
           iconSize: OrcaIconSize.LG,
           a11yLabel: t('bots.harmony.itemDetail.backToItems'),
-          onTap: () => this.onBack()
+          onTap: () => {
+            void this.dictation.stop(this.kits, this.keepScreenOn);
+            this.onBack();
+          }
         })
 
-        Row({ space: OrcaSpacing.XS }) {
-          if (this.totalItems > 1) {
-            OrcaIconButton({
-              symbol: $r('sys.symbol.chevron_up'),
-              iconSize: OrcaIconSize.MD,
-              buttonSize: 36,
-              isEnabled: this.itemIndex > 0,
-              a11yLabel: t('bots.harmony.itemDetail.prevItem'),
-              onTap: () => this.onStepItem(-1)
-            })
-            Text(`${this.itemIndex + 1} / ${this.totalItems}`)
-              .fontSize($r('app.float.orca_footnote_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_muted'))
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-            OrcaIconButton({
-              symbol: OrcaIcons.CHEVRON_DOWN,
-              iconSize: OrcaIconSize.MD,
-              buttonSize: 36,
-              isEnabled: this.itemIndex >= 0 && this.itemIndex < this.totalItems - 1,
-              a11yLabel: t('bots.harmony.itemDetail.nextItem'),
-              onTap: () => this.onStepItem(1)
-            })
-          } else {
-            Text(this.item.number > 0 ? `#${this.item.number}` : t('bots.harmony.itemDetail.title'))
+        Row({ space: OrcaSpacing.XSM }) {
+          if (this.titleScrolledAway) {
+            Text(this.item.title || t('bots.harmony.itemsSheet.defaultItemTitle'))
+              .layoutWeight(1)
               .fontSize($r('app.float.orca_rowtitle_size'))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            BotItemStatusPill({ item: this.item })
+          } else {
+            if (this.item.number > 0) {
+              Text(`#${this.item.number}`)
+                .fontFamily(OrcaTypography.MONO_FAMILY)
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+            } else {
+              Text(t('bots.harmony.itemDetail.title'))
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+            }
+            BotItemStatusPill({ item: this.item })
           }
         }
         .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
+        .justifyContent(this.titleScrolledAway ? FlexAlign.Start : FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
+        .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS })
+        .accessibilityText(
+          this.titleScrolledAway
+            ? `${this.item.title}, ${t('bots.harmony.itemDetail.scrollToTop')}`
+            : (this.item.number > 0 ? `#${this.item.number}` : t('bots.harmony.itemDetail.title'))
+        )
+        .onClick(() => {
+          if (this.titleScrolledAway) {
+            this.scrollToTop();
+          }
+        })
 
         OrcaIconButton({
           symbol: OrcaIcons.CLOSE,
           iconSize: OrcaIconSize.MD,
           a11yLabel: t('common.close'),
-          onTap: () => this.onClose()
+          onTap: () => {
+            void this.dictation.stop(this.kits, this.keepScreenOn);
+            this.onClose();
+          }
         })
       }
       .width('100%')
@@ -465,7 +643,7 @@ export struct BotItemDetailPane {
 
       Divider().color($r('app.color.orca_separator')).strokeWidth(0.5)
 
-      Scroll() {
+      Scroll(this.scrollController) {
         Column({ space: OrcaSpacing.MD }) {
           OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
             Column({ space: 10 }) {
@@ -539,8 +717,8 @@ export struct BotItemDetailPane {
           }
 
           if (!isClosedBotItemStatus(this.item.status) && this.multiAskDecisions().length > 1) {
-            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
-              Column({ space: 10 }) {
+            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.MD }) {
+              Column({ space: OrcaSpacing.SM }) {
                 Row({ space: OrcaSpacing.SM }) {
                   if (this.activeBot) {
                     BotAvatarView({
@@ -572,11 +750,26 @@ export struct BotItemDetailPane {
                       .fontSize($r('app.float.orca_badge_size'))
                       .fontColor($r('app.color.orca_muted'))
                   }
+                  OrcaIconButton({
+                    symbol: this.askCardFolded ? OrcaIcons.CHEVRON_DOWN : $r('sys.symbol.chevron_up'),
+                    iconSize: OrcaIconSize.SM,
+                    buttonSize: 32,
+                    a11yLabel: this.askCardFolded
+                      ? t('bots.harmony.itemDetail.expandAsk')
+                      : t('bots.harmony.itemDetail.collapseAsk'),
+                    onTap: () => {
+                      systemKits.haptics.impact('selection');
+                      this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SNAPPY }, () => {
+                        this.askCardFolded = !this.askCardFolded;
+                      });
+                    }
+                  })
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
 
-                ForEach(this.multiAskDecisions(), (stepDecision: BotItemDecision, stepIdx: number) => {
+                if (!this.askCardFolded) {
+                  ForEach(this.multiAskDecisions(), (stepDecision: BotItemDecision, stepIdx: number) => {
                   if (this.isMultiStepPicked(stepIdx) && this.activeMultiStepIndex() !== stepIdx) {
                     Row({ space: OrcaSpacing.SM }) {
                       SymbolGlyph($r('sys.symbol.checkmark'))
@@ -630,7 +823,7 @@ export struct BotItemDetailPane {
                       Row({ space: OrcaSpacing.SM }) {
                         Text(stepDecision.question)
                           .layoutWeight(1)
-                          .fontSize($r('app.float.orca_body_size'))
+                          .fontSize($r('app.float.orca_rowtitle_size'))
                           .lineHeight($r('app.float.orca_body_line'))
                           .fontWeight(FontWeight.Medium)
                           .fontColor($r('app.color.orca_foreground'))
@@ -706,22 +899,23 @@ export struct BotItemDetailPane {
                     .width('100%')
                     .alignItems(HorizontalAlign.Start)
                   }
-                }, (stepDecision: BotItemDecision, stepIdx: number) => `${this.item.uid}:step:${stepIdx}:${this.multiTick}`)
+                  }, (stepDecision: BotItemDecision, stepIdx: number) => `${this.item.uid}:step:${stepIdx}:${this.multiTick}`)
 
-                OrcaPrimaryButton({
-                  label: t('bots.harmony.itemDetail.send'),
-                  buttonHeight: 42,
-                  isEnabled: this.canSendMultiAsk(),
-                  loading: this.busy,
-                  onTap: () => this.submitMultiAsk()
-                })
+                  OrcaPrimaryButton({
+                    label: t('bots.harmony.itemDetail.send'),
+                    buttonHeight: 42,
+                    isEnabled: this.canSendMultiAsk(),
+                    loading: this.busy,
+                    onTap: () => this.submitMultiAsk()
+                  })
+                }
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
             }
           } else if (!isClosedBotItemStatus(this.item.status) && this.decision !== null) {
-            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
-              Column({ space: 10 }) {
+            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.MD }) {
+              Column({ space: OrcaSpacing.SM }) {
                 Row({ space: OrcaSpacing.SM }) {
                   if (this.activeBot) {
                     BotAvatarView({
@@ -753,52 +947,124 @@ export struct BotItemDetailPane {
                       .fontSize($r('app.float.orca_badge_size'))
                       .fontColor($r('app.color.orca_muted'))
                   }
+                  OrcaIconButton({
+                    symbol: this.askCardFolded ? OrcaIcons.CHEVRON_DOWN : $r('sys.symbol.chevron_up'),
+                    iconSize: OrcaIconSize.SM,
+                    buttonSize: 32,
+                    a11yLabel: this.askCardFolded
+                      ? t('bots.harmony.itemDetail.expandAsk')
+                      : t('bots.harmony.itemDetail.collapseAsk'),
+                    onTap: () => {
+                      systemKits.haptics.impact('selection');
+                      this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SNAPPY }, () => {
+                        this.askCardFolded = !this.askCardFolded;
+                      });
+                    }
+                  })
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
 
-                if (this.decision!.question) {
-                  Text(this.decision!.question)
-                    .width('100%')
-                    .fontSize($r('app.float.orca_body_size'))
-                    .lineHeight($r('app.float.orca_body_line'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_foreground'))
-                    .copyOption(CopyOptions.LocalDevice)
-                }
+                if (!this.askCardFolded) {
+                  if (this.decision!.question) {
+                    Text(this.decision!.question)
+                      .width('100%')
+                      .fontSize($r('app.float.orca_rowtitle_size'))
+                      .lineHeight($r('app.float.orca_body_line'))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.orca_foreground'))
+                      .copyOption(CopyOptions.LocalDevice)
+                  }
 
-                Column({ space: OrcaSpacing.SM }) {
-                  ForEach(this.decision!.replies, (reply: BotItemReply, idx: number) => {
+                  Column({ space: OrcaSpacing.SM }) {
+                    ForEach(this.decision!.replies, (reply: BotItemReply, idx: number) => {
+                      Row({ space: 10 }) {
+                        Text(String(idx + 1))
+                          .width(22)
+                          .height(22)
+                          .textAlign(TextAlign.Center)
+                          .fontSize($r('app.float.orca_meta_size'))
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(
+                            reply.recommended
+                              ? $r('app.color.orca_button_primary_fg')
+                              : $r('app.color.orca_muted')
+                          )
+                          .backgroundColor(
+                            reply.recommended
+                              ? $r('app.color.orca_blue')
+                              : $r('app.color.orca_accent')
+                          )
+                          .borderRadius(OrcaRadius.MARK)
+
+                        Text(reply.label)
+                          .layoutWeight(1)
+                          .fontSize($r('app.float.orca_footnote_size'))
+                          .lineHeight($r('app.float.orca_footnote_line'))
+                          .fontWeight(reply.recommended ? FontWeight.Medium : FontWeight.Normal)
+                          .fontColor($r('app.color.orca_foreground'))
+
+                        if (reply.recommended) {
+                          OrcaStatusPill({
+                            label: t('bots.harmony.itemDetail.recommended'),
+                            tone: 'accent'
+                          })
+                        }
+                      }
+                      .width('100%')
+                      .constraintSize({ minHeight: 46 })
+                      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 10, bottom: 10 })
+                      .borderRadius(OrcaRadius.CONTROL)
+                      .backgroundColor($r('app.color.orca_button_secondary_bg'))
+                      .border({
+                        width: reply.recommended ? 1 : 0.5,
+                        color: reply.recommended ? $r('app.color.orca_blue') : $r('app.color.orca_border')
+                      })
+                      .alignItems(VerticalAlign.Center)
+                      .enabled(!this.busy)
+                      .stateStyles({
+                        normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
+                        pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                      })
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                      .onClick(() => {
+                        void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+                          this.isDictating = listening;
+                        });
+                        this.onRunAction('reply', reply.label, this.askQuestionId);
+                      })
+                    }, (reply: BotItemReply, idx: number) => `${this.item.uid}:${idx}:${reply.label}:${reply.recommended}`)
+
                     Row({ space: 10 }) {
-                      Text(String(idx + 1))
+                      Text(String(this.decision!.replies.length + 1))
                         .width(22)
                         .height(22)
                         .textAlign(TextAlign.Center)
                         .fontSize($r('app.float.orca_meta_size'))
                         .fontWeight(FontWeight.Bold)
-                        .fontColor(
-                          reply.recommended
-                            ? $r('app.color.orca_button_primary_fg')
-                            : $r('app.color.orca_muted')
-                        )
-                        .backgroundColor(
-                          reply.recommended
-                            ? $r('app.color.orca_blue')
-                            : $r('app.color.orca_accent')
-                        )
+                        .fontColor($r('app.color.orca_muted'))
+                        .backgroundColor($r('app.color.orca_accent'))
                         .borderRadius(OrcaRadius.MARK)
 
-                      Text(reply.label)
+                      Text(t('bots.harmony.itemDetail.other'))
                         .layoutWeight(1)
                         .fontSize($r('app.float.orca_footnote_size'))
-                        .lineHeight($r('app.float.orca_footnote_line'))
-                        .fontWeight(reply.recommended ? FontWeight.Medium : FontWeight.Normal)
-                        .fontColor($r('app.color.orca_foreground'))
+                        .fontColor($r('app.color.orca_muted'))
 
-                      if (reply.recommended) {
-                        OrcaStatusPill({
-                          label: t('bots.harmony.itemDetail.recommended'),
-                          tone: 'accent'
+                      if (this.supportsDictation()) {
+                        Button({ type: ButtonType.Circle }) {
+                          SymbolGlyph(OrcaIcons.VOICE)
+                            .fontSize(OrcaIconSize.MD)
+                            .fontColor([$r('app.color.orca_muted')])
+                        }
+                        .width(32)
+                        .height(32)
+                        .padding(0)
+                        .backgroundColor($r('app.color.orca_accent'))
+                        .accessibilityText(t('bots.harmony.itemDetail.voiceInput'))
+                        .enabled(!this.busy)
+                        .onClick(() => {
+                          this.handleStartOtherDictation();
                         })
                       }
                     }
@@ -806,61 +1072,25 @@ export struct BotItemDetailPane {
                     .constraintSize({ minHeight: 46 })
                     .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 10, bottom: 10 })
                     .borderRadius(OrcaRadius.CONTROL)
-                    .backgroundColor($r('app.color.orca_button_secondary_bg'))
-                    .border({
-                      width: reply.recommended ? 1 : 0.5,
-                      color: reply.recommended ? $r('app.color.orca_blue') : $r('app.color.orca_border')
-                    })
+                    .backgroundColor(Color.Transparent)
+                    .border({ width: 0.5, color: $r('app.color.orca_border') })
                     .alignItems(VerticalAlign.Center)
-                    .enabled(!this.busy)
                     .stateStyles({
-                      normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
+                      normal: { .backgroundColor(Color.Transparent) },
                       pressed: { .backgroundColor($r('app.color.orca_pressed')) }
                     })
                     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                     .onClick(() => {
-                      this.onRunAction('reply', reply.label, this.askQuestionId);
+                      systemKits.haptics.impact('selection');
+                      try {
+                        this.getUIContext().getFocusController().requestFocus('botItemReplyInput');
+                      } catch {
+                        // Ignore focus controller fallback
+                      }
                     })
-                  }, (reply: BotItemReply, idx: number) => `${this.item.uid}:${idx}:${reply.label}:${reply.recommended}`)
-
-                  Row({ space: 10 }) {
-                    Text(String(this.decision!.replies.length + 1))
-                      .width(22)
-                      .height(22)
-                      .textAlign(TextAlign.Center)
-                      .fontSize($r('app.float.orca_meta_size'))
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor($r('app.color.orca_muted'))
-                      .backgroundColor($r('app.color.orca_accent'))
-                      .borderRadius(OrcaRadius.MARK)
-
-                    Text(t('bots.harmony.itemDetail.other'))
-                      .layoutWeight(1)
-                      .fontSize($r('app.float.orca_footnote_size'))
-                      .fontColor($r('app.color.orca_muted'))
                   }
                   .width('100%')
-                  .constraintSize({ minHeight: 46 })
-                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 10, bottom: 10 })
-                  .borderRadius(OrcaRadius.CONTROL)
-                  .backgroundColor(Color.Transparent)
-                  .border({ width: 0.5, color: $r('app.color.orca_border') })
-                  .alignItems(VerticalAlign.Center)
-                  .stateStyles({
-                    normal: { .backgroundColor(Color.Transparent) },
-                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-                  })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-                  .onClick(() => {
-                    systemKits.haptics.impact('selection');
-                    try {
-                      this.getUIContext().getFocusController().requestFocus('botItemReplyInput');
-                    } catch {
-                      // Ignore focus controller fallback
-                    }
-                  })
                 }
-                .width('100%')
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
@@ -979,82 +1209,143 @@ export struct BotItemDetailPane {
             OrcaSkeletonCard({ rowCount: 2 })
           } else if (this.detailEvents.length > 0) {
             this.activitySectionHeader()
+            if (!this.earlierExpanded && this.activityFoldSplit().earlier.length > 0) {
+              Row({ space: OrcaSpacing.XSM }) {
+                SymbolGlyph($r('sys.symbol.clock'))
+                  .fontSize(OrcaIconSize.SM)
+                  .fontColor([$r('app.color.orca_blue')])
+                Text(this.showEarlierLabel(this.activityFoldSplit().earlier.length))
+                  .fontSize($r('app.float.orca_footnote_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_blue'))
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 40 })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .borderRadius(OrcaRadius.CONTROL)
+              .backgroundColor($r('app.color.orca_card'))
+              .border({ width: 0.5, color: $r('app.color.orca_border') })
+              .stateStyles({
+                normal: { .backgroundColor($r('app.color.orca_card')) },
+                pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+              })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SMOOTH }, () => {
+                  this.earlierExpanded = true;
+                });
+              })
+            }
             OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
-              ForEach(this.detailEvents, (ev: BotItemActivityEvent, idx: number) => {
+              ForEach(this.visibleActivityEvents(), (ev: BotItemActivityEvent, idx: number) => {
                 if (idx > 0) {
                   Divider()
                     .color($r('app.color.orca_separator'))
                     .strokeWidth(0.5)
                     .margin({ left: 42 })
                 }
-                Row({ space: 10 }) {
-                  Column({ space: OrcaSpacing.XS }) {
-                    if (this.activeBot) {
-                      BotAvatarView({
-                        avatarUri: this.activeBot.avatarUri ?? '',
-                        mascot: this.activeBot.mascot ?? '',
-                        avatarColor: this.activeBot.avatarColor ?? '',
-                        avatarText: this.activeBot.avatarText ?? '',
-                        avatarSize: 20
-                      })
-                    } else {
-                      Row()
-                        .width(8)
-                        .height(8)
-                        .borderRadius(99)
-                        .backgroundColor($r('app.color.orca_border'))
+                if (this.isAskEventFolded(ev)) {
+                  Row({ space: OrcaSpacing.SM }) {
+                    SymbolGlyph($r('sys.symbol.checkmark'))
+                      .fontSize(OrcaIconSize.SM)
+                      .fontColor([$r('app.color.orca_muted')])
+                    Text(ev.summary || ev.text || t('bots.harmony.itemDetail.answeredAsk'))
+                      .layoutWeight(1)
+                      .fontSize($r('app.float.orca_footnote_size'))
+                      .fontColor($r('app.color.orca_muted'))
+                      .maxLines(2)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (ev.age) {
+                      Text(ev.age)
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontColor($r('app.color.orca_muted'))
                     }
-                    if (idx < this.detailEvents.length - 1) {
-                      Column()
-                        .width(1.5)
-                        .height(14)
-                        .backgroundColor($r('app.color.orca_separator'))
-                    }
+                    SymbolGlyph(OrcaIcons.CHEVRON_RIGHT)
+                      .fontSize(OrcaIconSize.XS)
+                      .fontColor([$r('app.color.orca_muted')])
                   }
-                  .width(20)
-                  .alignItems(HorizontalAlign.Center)
-
-                  Column({ space: OrcaSpacing.XS }) {
-                    Row({ space: OrcaSpacing.SM }) {
-                      Text(ev.actorName || this.botName || 'Bot')
-                        .fontSize($r('app.float.orca_footnote_size'))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor($r('app.color.orca_foreground'))
-                      if (ev.summary) {
-                        Text(ev.summary)
-                          .layoutWeight(1)
-                          .fontSize($r('app.float.orca_meta_size'))
-                          .fontColor($r('app.color.orca_muted'))
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                  .constraintSize({ minHeight: 44 })
+                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.LG, top: 8, bottom: 8 })
+                  .alignItems(VerticalAlign.Center)
+                  .stateStyles({
+                    normal: { .backgroundColor(Color.Transparent) },
+                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                  })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+                  .onClick(() => this.expandFoldedAsk(ev.id))
+                } else {
+                  Row({ space: 10 }) {
+                    Column({ space: OrcaSpacing.XS }) {
+                      if (this.activeBot) {
+                        BotAvatarView({
+                          avatarUri: this.activeBot.avatarUri ?? '',
+                          mascot: this.activeBot.mascot ?? '',
+                          avatarColor: this.activeBot.avatarColor ?? '',
+                          avatarText: this.activeBot.avatarText ?? '',
+                          avatarSize: 20
+                        })
                       } else {
-                        Blank()
+                        Row()
+                          .width(8)
+                          .height(8)
+                          .borderRadius(99)
+                          .backgroundColor($r('app.color.orca_border'))
                       }
-                      if (ev.age) {
-                        Text(ev.age)
-                          .fontSize($r('app.float.orca_badge_size'))
-                          .fontColor($r('app.color.orca_muted'))
+                      if (idx < this.visibleActivityEvents().length - 1) {
+                        Column()
+                          .width(1.5)
+                          .height(14)
+                          .backgroundColor($r('app.color.orca_separator'))
                       }
                     }
-                    .width('100%')
-                    .alignItems(VerticalAlign.Center)
+                    .width(20)
+                    .alignItems(HorizontalAlign.Center)
 
-                    if (ev.text && ev.text.trim().length > 0) {
-                      Text(ev.text)
-                        .width('100%')
-                        .fontSize($r('app.float.orca_footnote_size'))
-                        .lineHeight($r('app.float.orca_footnote_line'))
-                        .fontColor($r('app.color.orca_foreground'))
-                        .copyOption(CopyOptions.LocalDevice)
+                    Column({ space: OrcaSpacing.XS }) {
+                      Row({ space: OrcaSpacing.SM }) {
+                        Text(ev.actorName || this.botName || 'Bot')
+                          .fontSize($r('app.float.orca_footnote_size'))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.orca_foreground'))
+                        if (ev.summary) {
+                          Text(ev.summary)
+                            .layoutWeight(1)
+                            .fontSize($r('app.float.orca_meta_size'))
+                            .fontColor($r('app.color.orca_muted'))
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        } else {
+                          Blank()
+                        }
+                        if (ev.age) {
+                          Text(ev.age)
+                            .fontSize($r('app.float.orca_badge_size'))
+                            .fontColor($r('app.color.orca_muted'))
+                        }
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+
+                      if (ev.text && ev.text.trim().length > 0) {
+                        Text(ev.text)
+                          .width('100%')
+                          .fontSize($r('app.float.orca_footnote_size'))
+                          .lineHeight($r('app.float.orca_footnote_line'))
+                          .fontColor($r('app.color.orca_foreground'))
+                          .copyOption(CopyOptions.LocalDevice)
+                      }
                     }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
                   }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
+                  .width('100%')
+                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+                  .alignItems(VerticalAlign.Top)
                 }
-                .width('100%')
-                .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.LG, top: 10, bottom: 10 })
-                .alignItems(VerticalAlign.Top)
-              }, (ev: BotItemActivityEvent, idx: number) => `ev:${this.item.uid}:${idx}:${ev.id}`)
+              }, (ev: BotItemActivityEvent, idx: number) => `ev:${this.item.uid}:${idx}:${ev.id}:${this.expandedAskIds.includes(ev.id) ? 1 : 0}`)
             }
           }
         }
@@ -1068,37 +1359,130 @@ export struct BotItemDetailPane {
       .scrollBar(orcaScrollBarState(this.metrics.windowBreakpoint, this.metrics.is2in1))
       .scrollBarWidth(orcaScrollBarWidth(this.metrics.windowBreakpoint, this.metrics.is2in1))
       .edgeEffect(EdgeEffect.Spring)
+      .onDidScroll(() => {
+        const yOffset = this.scrollController.currentOffset().yOffset;
+        const nextAway = yOffset > 64;
+        if (nextAway !== this.titleScrolledAway) {
+          this.titleScrolledAway = nextAway;
+        }
+      })
 
-      if (!isClosedBotItemStatus(this.item.status)) {
+      if (!isClosedBotItemStatus(this.item.status) || this.totalItems > 1) {
         Divider().color($r('app.color.orca_separator')).strokeWidth(0.5)
-        Row({ space: OrcaSpacing.SM }) {
-          Column() {
-            OrcaTextField({
-              value: this.replyDraft,
-              placeholder: t('bots.harmony.itemDetail.replyPlaceholder'),
-              fieldHeight: OrcaTouch.ICON_BUTTON,
-              fieldRadius: OrcaRadius.SURFACE,
-              fieldBg: $r('app.color.orca_sheet_group'),
-              onChange: (val: string) => {
-                this.onReplyDraftChange(val);
-              },
-              onSubmit: () => {
-                this.submitReply();
+        Column({ space: OrcaSpacing.XS }) {
+          if (!isClosedBotItemStatus(this.item.status)) {
+            Row({ space: OrcaSpacing.SM }) {
+              Column() {
+                OrcaTextField({
+                  value: this.replyDraft,
+                  placeholder: this.isDictating
+                    ? t('bots.harmony.itemDetail.listeningPlaceholder')
+                    : t('bots.harmony.itemDetail.replyPlaceholder'),
+                  fieldHeight: OrcaTouch.ICON_BUTTON,
+                  fieldRadius: OrcaRadius.SURFACE,
+                  fieldBg: $r('app.color.orca_sheet_group'),
+                  onChange: (val: string) => {
+                    this.onReplyDraftChange(val);
+                  },
+                  onSubmit: () => {
+                    this.submitReply();
+                  }
+                })
               }
-            })
-          }
-          .id('botItemReplyInput')
-          .layoutWeight(1)
+              .id('botItemReplyInput')
+              .layoutWeight(1)
 
-          OrcaPrimaryButton({
-            label: t('bots.harmony.itemDetail.send'),
-            fullWidth: false,
-            buttonHeight: OrcaTouch.ICON_BUTTON,
-            isEnabled: this.replyDraft.trim().length > 0 && !this.busy,
-            onTap: () => {
-              this.submitReply();
+              if (this.supportsDictation()) {
+                Button({ type: ButtonType.Circle }) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    SymbolGlyph(this.isDictating ? OrcaIcons.VOICE_STOP : OrcaIcons.VOICE)
+                      .fontSize(this.isDictating ? OrcaIconSize.SM : OrcaIconSize.LG)
+                      .fontColor([
+                        this.isDictating
+                          ? $r('app.color.orca_on_destructive')
+                          : $r('app.color.orca_foreground')
+                      ])
+                      .symbolEffect(new PulseSymbolEffect(), this.isDictating)
+                  }
+                  .width('100%')
+                  .height('100%')
+                }
+                .width(OrcaTouch.ICON_BUTTON)
+                .height(OrcaTouch.ICON_BUTTON)
+                .padding(0)
+                .backgroundColor(
+                  this.isDictating
+                    ? $r('app.color.orca_destructive')
+                    : $r('app.color.orca_sheet_group')
+                )
+                .border({ width: 0.5, color: $r('app.color.orca_border') })
+                .enabled(!this.busy)
+                .opacity(!this.busy ? 1 : OrcaFeedback.DISABLED_OPACITY)
+                .accessibilityText(
+                  this.isDictating
+                    ? t('bots.harmony.itemDetail.stopVoiceInput')
+                    : t('bots.harmony.itemDetail.voiceInput')
+                )
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+                .onClick(() => {
+                  this.handleToggleDictation();
+                })
+              }
+
+              OrcaPrimaryButton({
+                label: t('bots.harmony.itemDetail.send'),
+                fullWidth: false,
+                buttonHeight: OrcaTouch.ICON_BUTTON,
+                isEnabled: this.replyDraft.trim().length > 0 && !this.busy,
+                onTap: () => {
+                  this.submitReply();
+                }
+              })
             }
-          })
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+          }
+
+          if (this.totalItems > 1) {
+            Row({ space: OrcaSpacing.MD }) {
+              OrcaIconButton({
+                symbol: $r('sys.symbol.chevron_up'),
+                iconSize: OrcaIconSize.MD,
+                buttonSize: 36,
+                isEnabled: this.itemIndex > 0,
+                a11yLabel: t('bots.harmony.itemDetail.prevItem'),
+                onTap: () => {
+                  void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+                    this.isDictating = listening;
+                  });
+                  this.onStepItem(-1);
+                }
+              })
+              Text(this.placeOfLabel())
+                .fontSize($r('app.float.orca_footnote_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_muted'))
+                .maxLines(1)
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+              OrcaIconButton({
+                symbol: OrcaIcons.CHEVRON_DOWN,
+                iconSize: OrcaIconSize.MD,
+                buttonSize: 36,
+                isEnabled: this.itemIndex >= 0 && this.itemIndex < this.totalItems - 1,
+                a11yLabel: t('bots.harmony.itemDetail.nextItem'),
+                onTap: () => {
+                  void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+                    this.isDictating = listening;
+                  });
+                  this.onStepItem(1);
+                }
+              })
+            }
+            .width('100%')
+            .constraintSize({ minHeight: 38 })
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+          }
         }
         .width('100%')
         .padding({

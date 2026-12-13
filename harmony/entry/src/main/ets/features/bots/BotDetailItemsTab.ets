@@ -1,9 +1,11 @@
-import { filterOpenBotItems } from '../../application/bot-management-service';
+import { botItemQuestionSummary, filterOpenBotItems } from '../../application/bot-management-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { BotItemEntry, HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
+import { SystemKitsFacade } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
+import { OrcaIcons } from '../../ui/OrcaIcons';
 import { OrcaMotion } from '../../ui/OrcaMotion';
 import {
   OrcaFilterChip,
@@ -14,6 +16,7 @@ import {
 } from '../../ui/OrcaPrimitives';
 import {
   horizontalInset,
+  OrcaFeedback,
   OrcaIconSize,
   OrcaRadius,
   OrcaSpacing,
@@ -25,6 +28,7 @@ import {
 } from '../../ui/OrcaTheme';
 import { BotAvatarView, EmptyStateView } from '../../ui/StatusViews';
 import { BotItemStatusPill } from './BotItemStatusPill';
+import { BotVoiceDictationController } from './bot-voice-dictation';
 
 @ComponentV2
 export struct BotDetailItemsTab {
@@ -35,15 +39,52 @@ export struct BotDetailItemsTab {
   @Param botMascot: string = '';
   @Param botAvatarColor: string = '';
   @Param windowBreakpoint: BreakpointType = 'sm';
+  @Param kits: SystemKitsFacade | null = null;
+  @Param keepScreenOn: boolean = false;
 
   @Event onOpenHomeChat: () => void = () => {};
   @Event onOpenLinkedChat: (chatId: string) => void = () => {};
   @Event onItemAction: (item: BotItemEntry, action: string, reply?: string) => Promise<void> = async () => {};
+  @Event onDictationError: (message: string) => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
+  private readonly dictation: BotVoiceDictationController = new BotVoiceDictationController();
   @Local private showClosedItems: boolean = false;
   @Local private replyingItemUid: string = '';
   @Local private replyDraft: string = '';
+  @Local private isDictating: boolean = false;
+
+  aboutToDisappear(): void {
+    void this.dictation.stop(this.kits, this.keepScreenOn);
+  }
+
+  private supportsDictation(): boolean {
+    return this.dictation.isAvailable(this.kits);
+  }
+
+  private handleToggleDictation(): void {
+    systemKits.haptics.impact('selection');
+    void this.dictation.toggle(this.kits, this.keepScreenOn, {
+      getBaseDraft: () => this.replyDraft,
+      onDraftChange: (nextText: string) => {
+        this.replyDraft = nextText;
+      },
+      onListeningChange: (listening: boolean) => {
+        this.isDictating = listening;
+      },
+      onError: (message: string) => {
+        this.onDictationError(message);
+      }
+    });
+  }
+
+  private stopDictationIfActive(): void {
+    if (this.isDictating || this.dictation.isListening()) {
+      void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
+        this.isDictating = listening;
+      });
+    }
+  }
 
   @Computed
   private get activeItems(): BotItemEntry[] {
@@ -86,6 +127,7 @@ export struct BotDetailItemsTab {
   }
 
   private async triggerAction(item: BotItemEntry, action: string, reply?: string): Promise<void> {
+    this.stopDictationIfActive();
     await this.onItemAction(item, action, reply);
     if (this.replyingItemUid === item.uid) {
       this.replyingItemUid = '';
@@ -187,6 +229,17 @@ export struct BotDetailItemsTab {
                 .fontWeight(FontWeight.Bold)
                 .fontColor($r('app.color.orca_foreground'))
 
+              if ((item.needsYou || item.status === 'needs_you') && botItemQuestionSummary(item).length > 0) {
+                Text(botItemQuestionSummary(item))
+                  .width('100%')
+                  .fontSize($r('app.float.orca_rowsubtitle_size'))
+                  .lineHeight($r('app.float.orca_rowsubtitle_line'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_question_text'))
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+
               if (item.wait && item.wait.trim().length > 0) {
                 Text(this.waitingOnText(item.wait))
                   .width('100%')
@@ -239,6 +292,7 @@ export struct BotDetailItemsTab {
                     buttonHeight: OrcaTouch.COMPACT_CHIP,
                     isEnabled: !this.actionBusy,
                     onTap: () => {
+                      this.stopDictationIfActive();
                       this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SMOOTH }, () => {
                         if (this.replyingItemUid === item.uid) {
                           this.replyingItemUid = '';
@@ -259,7 +313,9 @@ export struct BotDetailItemsTab {
                   Column() {
                     OrcaTextField({
                       value: this.replyDraft,
-                      placeholder: t('bots.harmony.detailScreen.typeReply'),
+                      placeholder: this.isDictating
+                        ? t('bots.harmony.itemDetail.listeningPlaceholder')
+                        : t('bots.harmony.detailScreen.typeReply'),
                       fieldHeight: OrcaTouch.ICON_BUTTON,
                       fieldRadius: OrcaRadius.SURFACE,
                       fieldBg: $r('app.color.orca_accent'),
@@ -275,6 +331,43 @@ export struct BotDetailItemsTab {
                   }
                   .layoutWeight(1)
 
+                  if (this.supportsDictation()) {
+                    Button({ type: ButtonType.Circle }) {
+                      Stack({ alignContent: Alignment.Center }) {
+                        SymbolGlyph(this.isDictating ? OrcaIcons.VOICE_STOP : OrcaIcons.VOICE)
+                          .fontSize(this.isDictating ? OrcaIconSize.SM : OrcaIconSize.LG)
+                          .fontColor([
+                            this.isDictating
+                              ? $r('app.color.orca_on_destructive')
+                              : $r('app.color.orca_foreground')
+                          ])
+                          .symbolEffect(new PulseSymbolEffect(), this.isDictating)
+                      }
+                      .width('100%')
+                      .height('100%')
+                    }
+                    .width(OrcaTouch.ICON_BUTTON)
+                    .height(OrcaTouch.ICON_BUTTON)
+                    .padding(0)
+                    .backgroundColor(
+                      this.isDictating
+                        ? $r('app.color.orca_destructive')
+                        : $r('app.color.orca_accent')
+                    )
+                    .border({ width: 0.5, color: $r('app.color.orca_border') })
+                    .enabled(!this.actionBusy)
+                    .opacity(!this.actionBusy ? 1 : OrcaFeedback.DISABLED_OPACITY)
+                    .accessibilityText(
+                      this.isDictating
+                        ? t('bots.harmony.itemDetail.stopVoiceInput')
+                        : t('bots.harmony.itemDetail.voiceInput')
+                    )
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+                    .onClick(() => {
+                      this.handleToggleDictation();
+                    })
+                  }
+
                   OrcaPrimaryButton({
                     label: t('bots.harmony.itemDetail.send'),
                     fullWidth: false,
@@ -286,6 +379,7 @@ export struct BotDetailItemsTab {
                   })
                 }
                 .width('100%')
+                .alignItems(VerticalAlign.Center)
               }
 
               if (item.chatId) {

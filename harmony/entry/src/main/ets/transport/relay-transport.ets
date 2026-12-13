@@ -48,6 +48,11 @@ export class RelayOuterError extends OfficialRelayOuterError {
   isHostOffline(): boolean {
     return this.code === MOBILE_RELAY_CLOSE_CODE.HOST_OFFLINE && !this.isAttachTimeout();
   }
+
+  // 1001 ("going away") is no verdict on this phone: earns one quick redial per streak.
+  isGoingAway(): boolean {
+    return !this.rejectedByRelayHello && this.code === 1001;
+  }
 }
 
 export interface RelayHelloAccepted {

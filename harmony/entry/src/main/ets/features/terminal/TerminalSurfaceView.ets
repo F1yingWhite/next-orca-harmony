@@ -1,6 +1,16 @@
+import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { SessionCommandService } from '../../application/session-command-service';
+import {
+  DEFAULT_PREDICTIVE_ECHO_MODE,
+  DEFAULT_PREDICTIVE_ECHO_STYLE,
+  PredictiveEchoMode,
+  PredictiveEchoStyle,
+  TerminalPredictiveEchoSettings,
+  terminalPredictiveEchoStore
+} from '../../application/terminal-predictive-echo-store';
 import { TerminalStreamState } from '../../application/terminal-session-service';
 import {
   TerminalModesState,
@@ -15,6 +25,24 @@ import {
 } from './terminal-bridge';
 
 export { TerminalModesState };
+
+let cachedPredictiveEchoScript: string | null = null;
+
+function loadPredictiveEchoScriptSync(context: common.Context | undefined): string | null {
+  if (cachedPredictiveEchoScript !== null) {
+    return cachedPredictiveEchoScript;
+  }
+  if (!context) {
+    return null;
+  }
+  try {
+    const bytes = context.resourceManager.getRawFileContentSync('predictive-echo.js');
+    cachedPredictiveEchoScript = util.TextDecoder.create('utf-8', { ignoreBOM: true }).decodeToString(bytes);
+    return cachedPredictiveEchoScript;
+  } catch {
+    return null;
+  }
+}
 
 class TerminalWebViewportModifier implements AttributeModifier<WebAttribute> {
   applyNormalAttribute(instance: WebAttribute): void {
@@ -62,6 +90,10 @@ export struct TerminalSurfaceView {
   private bridge: TerminalDocumentBridge = new TerminalDocumentBridge();
   private readonly webViewportModifier: TerminalWebViewportModifier = new TerminalWebViewportModifier();
   private alive: boolean = false;
+  private hostContext: common.Context | undefined = undefined;
+  private predictiveEchoMode: PredictiveEchoMode = DEFAULT_PREDICTIVE_ECHO_MODE;
+  private predictiveEchoStyle: PredictiveEchoStyle = DEFAULT_PREDICTIVE_ECHO_STYLE;
+  private unsubPredictiveEchoSettings: (() => void) | null = null;
   private orchestrator: TerminalSurfaceOrchestrator = new TerminalSurfaceOrchestrator(
     (): TerminalSurfacePropsSnapshot => ({
       client: this.client,
@@ -75,7 +107,9 @@ export struct TerminalSurfaceView {
       isDark: this.isDark,
       terminalTheme: this.terminalTheme,
       keyboardVisible: this.keyboardVisible,
-      appForeground: this.appForeground
+      appForeground: this.appForeground,
+      predictiveEchoMode: this.predictiveEchoMode,
+      predictiveEchoStyle: this.predictiveEchoStyle
     }),
     {
       runJavaScript: async (script: string): Promise<void> => {
@@ -83,6 +117,9 @@ export struct TerminalSurfaceView {
       },
       reloadUrl: (): void => {
         this.controller.loadUrl($rawfile('terminal.html'));
+      },
+      loadPredictiveEchoScript: (): string | null => {
+        return loadPredictiveEchoScriptSync(this.hostContext);
       },
       copyToClipboard: (text: string, cancelSelection: boolean, onCopied: () => void): void => {
         this.copyToClipboard(text, cancelSelection, onCopied);
@@ -102,6 +139,21 @@ export struct TerminalSurfaceView {
 
   aboutToAppear(): void {
     this.alive = true;
+    try {
+      this.hostContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    } catch {
+      this.hostContext = undefined;
+    }
+    const echoSettings = terminalPredictiveEchoStore.ensureLoaded(this.hostContext);
+    this.predictiveEchoMode = echoSettings.mode;
+    this.predictiveEchoStyle = echoSettings.style;
+    this.unsubPredictiveEchoSettings = terminalPredictiveEchoStore.subscribe(
+      (next: TerminalPredictiveEchoSettings) => {
+        this.predictiveEchoMode = next.mode;
+        this.predictiveEchoStyle = next.style;
+        this.orchestrator.setPredictiveEcho(next.mode, next.style);
+      }
+    );
     this.bridge.receive = (message: string) => this.orchestrator.receive(message);
     this.orchestrator.mount();
     this.surfaceController?.attach({
@@ -111,12 +163,26 @@ export struct TerminalSurfaceView {
       clearBuffer: () => this.orchestrator.clearBuffer(),
       resetZoom: () => this.orchestrator.resetZoom(),
       reloadSurface: () => this.orchestrator.reloadSurface(),
-      setInteractionActive: (active: boolean) => this.orchestrator.setInteractionActive(active)
+      setInteractionActive: (active: boolean) => this.orchestrator.setInteractionActive(active),
+      setPredictiveEcho: (mode: PredictiveEchoMode, style: PredictiveEchoStyle) => {
+        this.orchestrator.setPredictiveEcho(mode, style);
+      },
+      notifyPredictiveInput: (data: string, seq?: number) => {
+        this.orchestrator.notifyPredictiveInput(data, seq);
+      },
+      notifyPredictiveAck: (seq: number) => {
+        this.orchestrator.notifyPredictiveAck(seq);
+      },
+      resetPredictiveEcho: () => this.orchestrator.resetPredictiveEcho()
     });
   }
 
   aboutToDisappear(): void {
     this.alive = false;
+    if (this.unsubPredictiveEchoSettings) {
+      this.unsubPredictiveEchoSettings();
+      this.unsubPredictiveEchoSettings = null;
+    }
     this.bridge.receive = () => {};
     this.surfaceController?.detach();
     this.orchestrator.unmount();

@@ -432,6 +432,7 @@ export type HarmonyI18nKey =
   | "bots.harmony.detailScreen.typeReply"
   | "bots.harmony.detailScreen.waitingOnPrefix"
   | "bots.harmony.itemDetail.activity"
+  | "bots.harmony.itemDetail.answeredAsk"
   | "bots.harmony.itemDetail.answeredCount"
   | "bots.harmony.itemDetail.answeredSkippedCount"
   | "bots.harmony.itemDetail.assigneeLabel"
@@ -439,28 +440,39 @@ export type HarmonyI18nKey =
   | "bots.harmony.itemDetail.change"
   | "bots.harmony.itemDetail.chatLabel"
   | "bots.harmony.itemDetail.closeNote"
+  | "bots.harmony.itemDetail.collapseAsk"
   | "bots.harmony.itemDetail.createdLabel"
   | "bots.harmony.itemDetail.doneMeans"
+  | "bots.harmony.itemDetail.expandAsk"
+  | "bots.harmony.itemDetail.hideEarlier"
+  | "bots.harmony.itemDetail.listeningPlaceholder"
   | "bots.harmony.itemDetail.needsYourDecision"
   | "bots.harmony.itemDetail.nextItem"
   | "bots.harmony.itemDetail.other"
+  | "bots.harmony.itemDetail.placeOf"
   | "bots.harmony.itemDetail.prevItem"
   | "bots.harmony.itemDetail.recommended"
   | "bots.harmony.itemDetail.replyPlaceholder"
+  | "bots.harmony.itemDetail.scrollToTop"
   | "bots.harmony.itemDetail.send"
+  | "bots.harmony.itemDetail.showEarlierCount"
   | "bots.harmony.itemDetail.showLess"
   | "bots.harmony.itemDetail.showMore"
   | "bots.harmony.itemDetail.skip"
   | "bots.harmony.itemDetail.skipQuestion"
   | "bots.harmony.itemDetail.skipped"
   | "bots.harmony.itemDetail.statusLabel"
+  | "bots.harmony.itemDetail.stopVoiceInput"
   | "bots.harmony.itemDetail.title"
+  | "bots.harmony.itemDetail.voiceInput"
   | "bots.harmony.itemDetail.waitingOn"
   | "bots.harmony.itemsSheet.defaultItemTitle"
   | "bots.harmony.itemsSheet.noClosed"
   | "bots.harmony.itemsSheet.nothingNeedsYou"
   | "bots.harmony.itemsSheet.openCount"
   | "bots.harmony.itemsSheet.questionUpdated"
+  | "bots.harmony.itemsSheet.questionWithCount"
+  | "bots.harmony.itemsSheet.questionsCount"
   | "bots.harmony.itemsSheet.sectionClosed"
   | "bots.harmony.itemsSheet.sectionInProgress"
   | "bots.harmony.itemsSheet.sectionNeedsYou"
@@ -2594,6 +2606,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.detailScreen.typeReply": "Type a reply…",
   "bots.harmony.detailScreen.waitingOnPrefix": "Waiting on: {{wait}}",
   "bots.harmony.itemDetail.activity": "Activity",
+  "bots.harmony.itemDetail.answeredAsk": "Answered",
   "bots.harmony.itemDetail.answeredCount": "{{count}} of {{total}} answered",
   "bots.harmony.itemDetail.answeredSkippedCount": "{{count}} answered, {{skipped}} skipped",
   "bots.harmony.itemDetail.assigneeLabel": "Assignee",
@@ -2601,28 +2614,39 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.itemDetail.change": "Change",
   "bots.harmony.itemDetail.chatLabel": "Chat",
   "bots.harmony.itemDetail.closeNote": "Close note",
+  "bots.harmony.itemDetail.collapseAsk": "Hide question",
   "bots.harmony.itemDetail.createdLabel": "Created",
   "bots.harmony.itemDetail.doneMeans": "Done means",
+  "bots.harmony.itemDetail.expandAsk": "Show question",
+  "bots.harmony.itemDetail.hideEarlier": "Hide earlier",
+  "bots.harmony.itemDetail.listeningPlaceholder": "Listening…",
   "bots.harmony.itemDetail.needsYourDecision": "Needs you",
   "bots.harmony.itemDetail.nextItem": "Next item",
   "bots.harmony.itemDetail.other": "Other…",
+  "bots.harmony.itemDetail.placeOf": "{{index}} of {{total}}",
   "bots.harmony.itemDetail.prevItem": "Previous item",
   "bots.harmony.itemDetail.recommended": "Recommended",
   "bots.harmony.itemDetail.replyPlaceholder": "Add a reply or comment…",
+  "bots.harmony.itemDetail.scrollToTop": "Scroll to top",
   "bots.harmony.itemDetail.send": "Send",
+  "bots.harmony.itemDetail.showEarlierCount": "Show {{count}} earlier",
   "bots.harmony.itemDetail.showLess": "Show less",
   "bots.harmony.itemDetail.showMore": "Show more",
   "bots.harmony.itemDetail.skip": "Skip",
   "bots.harmony.itemDetail.skipQuestion": "Skip this question",
   "bots.harmony.itemDetail.skipped": "Skipped",
   "bots.harmony.itemDetail.statusLabel": "Status",
+  "bots.harmony.itemDetail.stopVoiceInput": "Stop voice input",
   "bots.harmony.itemDetail.title": "Item Detail",
+  "bots.harmony.itemDetail.voiceInput": "Voice input",
   "bots.harmony.itemDetail.waitingOn": "Waiting on",
   "bots.harmony.itemsSheet.defaultItemTitle": "Bot item",
   "bots.harmony.itemsSheet.noClosed": "No closed items",
   "bots.harmony.itemsSheet.nothingNeedsYou": "Nothing needs you",
   "bots.harmony.itemsSheet.openCount": "{{count}} open",
   "bots.harmony.itemsSheet.questionUpdated": "The agent asked a new question. Read it, then reply.",
+  "bots.harmony.itemsSheet.questionWithCount": "{{question}} · {{count}} questions",
+  "bots.harmony.itemsSheet.questionsCount": "{{count}} questions",
   "bots.harmony.itemsSheet.sectionClosed": "Closed Items",
   "bots.harmony.itemsSheet.sectionInProgress": "In Progress",
   "bots.harmony.itemsSheet.sectionNeedsYou": "Needs You",

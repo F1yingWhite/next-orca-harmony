@@ -158,13 +158,37 @@ export function extractAgcNewFeatures(resolved, maxLen = 500, locale = 'zh') {
       ? resolved.enText || resolved.rawBody || ''
       : resolved.zhText || resolved.rawBody || ''
   ).trim()
-  const normalized = raw
+  const lines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
+    .map((line) => {
+      const h4 = /^####\s+(.+)$/.exec(line)
+      if (!h4) {
+        return line
+      }
+      const title = h4[1].trim()
+      if (!title) {
+        return ''
+      }
+      return title.startsWith('【') && title.endsWith('】') ? title : `【${title}】`
+    })
     .filter((line) => line.length > 0 && !line.startsWith('#'))
-    .join('\n')
+  const normalized = lines.join('\n')
   if (normalized.length <= maxLen) {
     return normalized
+  }
+  const kept = []
+  let usedLen = 0
+  for (const line of lines) {
+    const nextLen = usedLen + (kept.length > 0 ? 1 : 0) + line.length
+    if (nextLen > maxLen - 1) {
+      break
+    }
+    kept.push(line)
+    usedLen = nextLen
+  }
+  if (kept.length > 0) {
+    return `${kept.join('\n').trimEnd()}…`
   }
   return `${normalized.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`
 }
