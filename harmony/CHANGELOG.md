@@ -3,6 +3,18 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.11] - 2026-12-13
+
+### 中文更新说明
+
+- 修复新建 Bot 主对话（New Home Chat）未调用 `bots.chat.reset` 导致只创建普通对话、未切换「主对话 / Home」标记的问题（#5）。
+- 修复关闭 Bot 对话、拉取工作区 Skills、加载 MCP Servers 列表及会话压缩（Compact）的 4 处 Host RPC 接口契约错配（对齐 `agentSession.close`、`skills.discover`、`mcpServers.list`、`agentSession.conversationCommand`）。
+
+### English Release Notes
+
+- Fixed starting a new bot Home Chat calling `bots.session.start` instead of `bots.chat.reset`, so the new session now becomes the bot's Home Chat and demotes the previous one to history (#5).
+- Aligned 4 HarmonyOS client RPC calls with the Host contract: `agentSession.close` (bot chat close), `skills.discover` (workspace skills), `mcpServers.list` (MCP servers), and `agentSession.conversationCommand` with `MutationEnvelope` (session compact).
+
 ## [0.1.10] - 2026-12-13
 
 ### 中文更新说明
