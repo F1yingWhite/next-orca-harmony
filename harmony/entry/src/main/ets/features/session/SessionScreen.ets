@@ -908,6 +908,20 @@ export struct SessionScreen {
     }
   }
 
+  private async startNewBotHomeChat(): Promise<void> {
+    const bot = this.resolvedActiveBot();
+    const hostId = this.store.currentHost?.id ?? '';
+    const botId = bot?.botId || this.store.activeBotId;
+    if (!hostId || !botId) {
+      return;
+    }
+    const ok = await this.store.resetBotHomeChat(hostId, botId);
+    if (ok) {
+      this.splitHandle = '';
+      this.store.kits?.haptics.notify('success');
+    }
+  }
+
   private async startNewBotSideChatFor(peerBotId: string = ''): Promise<void> {
     const bot = this.resolvedActiveBot();
     const hostId = this.store.currentHost?.id ?? '';
@@ -1752,6 +1766,7 @@ export struct SessionScreen {
         this.panelSheetOpen = false;
       },
       onOpenBotLinkedChat: (chatId: string) => this.openBotLinkedChat(chatId),
+      onStartNewBotHomeChat: () => void this.startNewBotHomeChat(),
       onStartNewBotSideChat: () => void this.startNewBotSideChatFor(),
       onStartNewBotSideChatFor: (peerBotId: string) => void this.startNewBotSideChatFor(peerBotId),
       onCreateNewAgentChatById: (agentId: string) => void this.createNewAgentChatById(agentId),

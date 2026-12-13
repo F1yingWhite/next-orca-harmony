@@ -378,30 +378,25 @@ export async function loadBotChats(
   }
 }
 
+export async function resetBotHomeChat(
+  client: DirectTransport,
+  botId: string
+): Promise<string> {
+  const params: Record<string, Object> = { 'botId': botId };
+  const resetRes = readResult(await client.request('bots.chat.reset', params));
+  const sid = resetRes['sessionId'] ?? resetRes['chatId'];
+  return typeof sid === 'string' ? sid : '';
+}
+
 export async function startBotSession(
   client: DirectTransport,
   botId: string,
-  peerBotId?: string
+  agent?: string
 ): Promise<string> {
-  if (peerBotId && peerBotId !== botId) {
-    try {
-      const sideParams: Record<string, Object> = {
-        'botId': botId,
-        'peerBotId': peerBotId,
-        'side': true
-      };
-      const started = readResult(await client.request('bots.session.start', sideParams));
-      const sid = typeof started['sessionId'] === 'string'
-        ? (started['sessionId'] as string)
-        : (typeof started['chatId'] === 'string' ? (started['chatId'] as string) : '');
-      if (sid) {
-        return sid;
-      }
-    } catch {
-      // Fall back to standard bot session start if peerBotId param is unsupported
-    }
+  const params: Record<string, Object> = { 'botId': botId };
+  if (agent && agent.trim().length > 0) {
+    params['agent'] = agent.trim();
   }
-  const params: Record<string, Object> = { 'botId': peerBotId || botId };
   const started = readResult(await client.request('bots.session.start', params));
   const sid = started['sessionId'] ?? started['chatId'];
   return typeof sid === 'string' ? sid : '';
@@ -411,6 +406,14 @@ export async function startBotHomeChat(
   client: DirectTransport,
   botId: string
 ): Promise<string> {
+  try {
+    const resetId = await resetBotHomeChat(client, botId);
+    if (resetId) {
+      return resetId;
+    }
+  } catch {
+    // Fall back to bots.session.start if an older host does not support bots.chat.reset
+  }
   try {
     return await startBotSession(client, botId);
   } catch {

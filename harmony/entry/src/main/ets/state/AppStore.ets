@@ -2673,6 +2673,10 @@ export class AppStore {
     return await this.sessionStore.createMarkdownNoteTab(workspaceId, title);
   }
 
+  async resetBotHomeChat(hostId: string, botId: string): Promise<boolean> {
+    return await this.sessionStore.resetBotHomeChat(hostId, botId);
+  }
+
   async createBotSideChat(hostId: string, botId: string, peerBotId?: string): Promise<boolean> {
     return await this.sessionStore.createBotSideChat(hostId, botId, peerBotId);
   }

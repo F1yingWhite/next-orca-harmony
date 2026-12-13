@@ -48,6 +48,7 @@ export struct UnifiedPanelSheetView {
   @Event onClose: () => void = () => {};
 
   @Event onOpenBotLinkedChat: (chatId: string) => void = () => {};
+  @Event onStartNewBotHomeChat: () => void = () => {};
   @Event onStartNewBotSideChat: () => void = () => {};
   @Event onStartNewBotSideChatFor: (peerBotId: string) => void = () => {};
   @Event onCreateNewAgentChatById: (agentId: string) => void = () => {};
@@ -118,7 +119,7 @@ export struct UnifiedPanelSheetView {
       },
       onNewBotHomeChat: () => {
         this.onClose();
-        this.onStartNewBotSideChat();
+        this.onStartNewBotHomeChat();
       },
       onNewBotSideChat: (peerBotId: string) => {
         this.onClose();

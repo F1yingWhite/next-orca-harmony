@@ -9,7 +9,14 @@ import {
   UploadedSessionAttachment,
   uploadSessionAttachment
 } from '../application/chat-transcript';
-import { filterOpenBotChats, loadBotChats, openBotHomeChat, startBotHomeChat } from '../application/home-catalog';
+import {
+  filterOpenBotChats,
+  loadBotChats,
+  openBotHomeChat,
+  resetBotHomeChat as resetBotHomeChatOnHost,
+  startBotHomeChat,
+  startBotSession
+} from '../application/home-catalog';
 import { HostConnectionService } from '../application/host-connection-service';
 import { SendOutcome, SessionCommandService } from '../application/session-command-service';
 import { AgentSessionCreateOutcome, createAgentSessionOnHost } from '../application/workspace-create-service';
@@ -609,6 +616,61 @@ export class SessionStore {
     }
   }
 
+  private openCreatedBotSessionTab(host: PairedHost, targetBotId: string, sessionId: string): void {
+    const hostBots = this.catalogStore.hostBotsByHost.get(host.id) ?? [];
+    const targetBotRow = hostBots.find((r: HomeRow) => r.botId === targetBotId)
+      ?? this.botDetailStore.activeBotRow;
+    this.botDetailStore.activeBotHostId = host.id;
+    this.botDetailStore.activeBotId = targetBotId;
+    if (targetBotRow) {
+      this.botDetailStore.activeBotRow = targetBotRow;
+    }
+    const paneKey = 'chat:' + sessionId;
+    const title = targetBotRow?.title || 'Bot';
+    const agent = targetBotRow?.botAgent || '';
+    const botTab = new SessionTab(paneKey, title, '', '', agent, sessionId, '', paneKey);
+    const existingOpen = this.openSessionTabs().filter((tItem: SessionTab) => tItem.providerId !== sessionId);
+    this.sessions = existingOpen.concat(botTab);
+    this.prepareSession(botTab);
+    void this.botDetailStore.loadBotDetail(host.id, targetBotId);
+    this.kits?.haptics.impact('light');
+  }
+
+  async resetBotHomeChat(hostId: string, botId: string): Promise<boolean> {
+    if (!this.service || !hostId || !botId) {
+      return false;
+    }
+    const host = this.catalogStore.hosts.find((item: PairedHost) => item.id === hostId);
+    if (!host) {
+      return false;
+    }
+    try {
+      if (this.catalogStore.currentHost?.id !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
+        await this.openHostFn(host);
+      }
+      const client = this.service.client(host.id);
+      const sessionId = await resetBotHomeChatOnHost(client, botId);
+      if (!sessionId) {
+        return false;
+      }
+      const hostBots = this.catalogStore.hostBotsByHost.get(host.id) ?? [];
+      for (let i = 0; i < hostBots.length; i++) {
+        if (hostBots[i].botId === botId) {
+          hostBots[i].botSession = sessionId;
+        }
+      }
+      if (this.botDetailStore.activeBotRow && this.botDetailStore.activeBotRow.botId === botId) {
+        this.botDetailStore.activeBotRow.botSession = sessionId;
+      }
+      this.openCreatedBotSessionTab(host, botId, sessionId);
+      void this.service.refresh(host.id).catch(() => {});
+      return true;
+    } catch (error) {
+      this.bridge.setBanner((error as Error).message, true);
+      return false;
+    }
+  }
+
   async createBotSideChat(hostId: string, botId: string, peerBotId?: string): Promise<boolean> {
     if (!this.service || !hostId || !botId) {
       return false;
@@ -622,45 +684,12 @@ export class SessionStore {
         await this.openHostFn(host);
       }
       const client = this.service.client(host.id);
-      let sessionId = '';
-      if (peerBotId && peerBotId !== botId) {
-        try {
-          const sideParams: Record<string, Object> = {
-            'botId': botId,
-            'peerBotId': peerBotId,
-            'side': true
-          };
-          const started = readResult(await client.request('bots.session.start', sideParams));
-          sessionId = typeof started['sessionId'] === 'string'
-            ? (started['sessionId'] as string)
-            : (typeof started['chatId'] === 'string' ? (started['chatId'] as string) : '');
-        } catch {
-          // Fall back to standard bot session start if host does not support peerBotId param
-        }
-      }
-      if (!sessionId) {
-        sessionId = await startBotHomeChat(client, peerBotId || botId);
-      }
+      const targetBotId = peerBotId || botId;
+      const sessionId = await startBotSession(client, targetBotId);
       if (!sessionId) {
         return false;
       }
-      const targetBotId = peerBotId || botId;
-      const targetBotRow = (this.catalogStore.hostBotsByHost.get(host.id) ?? []).find((r: HomeRow) => r.botId === targetBotId)
-        ?? this.botDetailStore.activeBotRow;
-      this.botDetailStore.activeBotHostId = host.id;
-      this.botDetailStore.activeBotId = targetBotId;
-      if (targetBotRow) {
-        this.botDetailStore.activeBotRow = targetBotRow;
-      }
-      const paneKey = 'chat:' + sessionId;
-      const title = targetBotRow?.title || 'Bot';
-      const agent = targetBotRow?.botAgent || '';
-      const botTab = new SessionTab(paneKey, title, '', '', agent, sessionId, '', paneKey);
-      const existingOpen = this.openSessionTabs().filter((tItem: SessionTab) => tItem.providerId !== sessionId);
-      this.sessions = existingOpen.concat(botTab);
-      this.prepareSession(botTab);
-      void this.botDetailStore.loadBotDetail(host.id, targetBotId);
-      this.kits?.haptics.impact('light');
+      this.openCreatedBotSessionTab(host, targetBotId, sessionId);
       return true;
     } catch (error) {
       this.bridge.setBanner((error as Error).message, true);
