@@ -77,8 +77,15 @@ async function handleUpload(cfg, flags, dryRun) {
 }
 
 const DEFAULT_APP_DESC = {
-  'zh-CN': 'PodPilot 鸿蒙端远程 AI 编程与终端协作客户端。',
-  'en-US': 'PodPilot HarmonyOS client for remote AI coding and terminal workflows.'
+  'zh-CN':
+    'PodPilot 是一款配合 Orca 桌面端使用的鸿蒙（HarmonyOS）配套客户端（社区开源项目），支持远程 AI 智能体协作、审批确认、工作区浏览与终端操作。',
+  'en-US':
+    'PodPilot is a HarmonyOS client for Orca Desktop (community open-source), supporting remote AI agent workflows, approvals, workspace browsing, and terminal sessions.'
+}
+
+const DEFAULT_BRIEF_INFO = {
+  'zh-CN': '配合 Orca 桌面端使用的鸿蒙 AI 编程与终端协作客户端',
+  'en-US': 'HarmonyOS client for Orca Desktop AI coding and terminal workflows'
 }
 
 function clampText(text, maxLen = 500) {
@@ -108,7 +115,8 @@ export function buildAgcTestLanguageEntry({
       : (DEFAULT_APP_DESC[locale] ?? DEFAULT_APP_DESC['zh-CN'])
   const existingName = typeof existing?.appName === 'string' ? existing.appName.trim() : ''
   const appName = existingName || fallbackAppName || ''
-  const briefInfo = typeof existing?.briefInfo === 'string' ? existing.briefInfo.trim() : ''
+  const existingBrief = typeof existing?.briefInfo === 'string' ? existing.briefInfo.trim() : ''
+  const briefInfo = existingBrief || (DEFAULT_BRIEF_INFO[locale] ?? DEFAULT_BRIEF_INFO['zh-CN'])
 
   let newFeatures = clampText(notes, 500)
   if (!newFeatures || newFeatures === appDesc || (briefInfo && newFeatures === briefInfo)) {
