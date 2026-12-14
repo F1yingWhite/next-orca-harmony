@@ -10,6 +10,7 @@ export interface MarkdownBridgeEvent {
   language?: string;
   url?: string;
   message?: string;
+  text?: string;
 }
 
 export interface CodeBlockInfo {
@@ -54,6 +55,9 @@ export function parseMarkdownBridgeEvent(raw: string): MarkdownBridgeEvent | nul
   }
   if (typeof parsed['message'] === 'string') {
     event.message = parsed['message'] as string;
+  }
+  if (typeof parsed['text'] === 'string') {
+    event.text = parsed['text'] as string;
   }
   return event;
 }
@@ -135,6 +139,7 @@ export function buildMarkdownRenderScript(
     'renderId': renderId,
     'copyLabel': t('session.markdown.copy'),
     'shareLabel': t('session.markdown.share'),
+    'quoteLabel': t('session.markdown.quoteReply'),
     'lang': getHarmonyIntlLocale()
   };
   return `window.__orcaRenderMarkdown && window.__orcaRenderMarkdown(${JSON.stringify(payload)});void 0`;

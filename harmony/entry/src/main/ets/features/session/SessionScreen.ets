@@ -79,6 +79,7 @@ import {
 import { hostOfflineDiagnosticText } from '../hosts/host-device-actions';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 import { LeaveDraftSheet } from '../composer/LeaveDraftSheet';
+import { ComposerQuote, formatQuotedPrompt, normalizeQuotedText } from '../composer/quote-reply';
 import { QuickSlashCommand, RichComposer } from '../composer/RichComposer';
 import { TerminalPane } from '../terminal/TerminalPane';
 import {
@@ -157,6 +158,7 @@ export struct SessionScreen {
   @Local private attachments: PickedAttachment[] = [];
   @Local private resolvedThumbnails: Record<string, string> = {};
   @Local private loadingThumbnailKeys: string[] = [];
+  @Local private pendingQuote: ComposerQuote | null = null;
   @Local private sessionOptions: SessionOptionsState | null = null;
   @Local private slashCommands: QuickSlashCommand[] = [];
   @Local private supportsInteractionMode: boolean = false;
@@ -627,6 +629,7 @@ export struct SessionScreen {
         this.newAgentSheetOpen = false;
         this.terminalPanelVisible = false;
         this.firstUnreadRowId = '';
+        this.pendingQuote = null;
       }
       const chatKey = this.currentChatKey();
       const nextFull = getAlwaysShowFullMessages(chatKey);
@@ -1736,8 +1739,12 @@ export struct SessionScreen {
           return;
         }
 
-        const outcome = await this.store.sendText(parsed.prompt, enter, picked);
+        const finalPrompt = this.pendingQuote
+          ? formatQuotedPrompt(this.pendingQuote, parsed.prompt)
+          : parsed.prompt;
+        const outcome = await this.store.sendText(finalPrompt, enter, picked);
         if (outcome === 'accepted') {
+          this.pendingQuote = null;
           this.store.updateDraft('');
           this.persistDraftAttachments([]);
         }
@@ -1745,10 +1752,27 @@ export struct SessionScreen {
       }
     }
 
-    const outcome = await this.store.sendText(text, enter, picked);
+    const finalText = this.pendingQuote ? formatQuotedPrompt(this.pendingQuote, text) : text;
+    const outcome = await this.store.sendText(finalText, enter, picked);
     if (outcome === 'accepted') {
+      this.pendingQuote = null;
       this.persistDraftAttachments([]);
     }
+  }
+
+  private handleQuoteReply(quote: ComposerQuote): void {
+    const normalized = normalizeQuotedText(quote.text);
+    if (!normalized) {
+      return;
+    }
+    this.pendingQuote = {
+      text: normalized,
+      sourceLabel: quote.sourceLabel,
+      rowId: quote.rowId
+    };
+    try {
+      this.getUIContext().getFocusController().requestFocus('orca-composer');
+    } catch {}
   }
 
   private async handlePickFile(): Promise<void> {
@@ -2549,7 +2573,8 @@ export struct SessionScreen {
                             this.store.setBanner(bannerMsg, false);
                           },
                           onShareCode: (code: string, lang: string) => this.shareCodeText(code, lang),
-                          onOpenBotItems: () => this.openPanelSheet(0)
+                          onOpenBotItems: () => this.openPanelSheet(0),
+                          onQuoteReply: (quote: ComposerQuote) => this.handleQuoteReply(quote)
                         })
                       }
                     }
@@ -2734,6 +2759,10 @@ export struct SessionScreen {
                   resolvedThumbnails: this.resolvedThumbnails,
                   loadingThumbnailKeys: this.loadingThumbnailKeys,
                   paneCompact: this.paneCompact,
+                  pendingQuote: this.pendingQuote,
+                  onClearQuote: () => {
+                    this.pendingQuote = null;
+                  },
                   onChange: (text: string) => this.store.updateDraft(text),
                   onStop: () => {
                     void this.store.cancelActiveTurn();

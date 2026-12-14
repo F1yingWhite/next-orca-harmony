@@ -59,7 +59,9 @@
       "stopDictation": "Stop dictation",
       "startDictation": "Voice dictation",
       "sending": "Sending",
-      "sendMessage": "Send message"
+      "sendMessage": "Send message",
+      "replyingToSource": "Replying to {{source}}",
+      "clearQuote": "Clear quote"
     },
     "leaveDraft": {
       "title": "Unsent draft",
@@ -78,7 +80,9 @@
       "share": "Share",
       "shareCode": "Share code",
       "copyMessage": "Copy message",
-      "shareMessage": "Share message"
+      "shareMessage": "Share message",
+      "quoteReply": "Quote reply",
+      "replyingTo": "Replying to"
     },
     "browser": {
       "title": "Browser Preview",

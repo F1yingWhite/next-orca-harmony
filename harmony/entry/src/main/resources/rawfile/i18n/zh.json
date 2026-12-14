@@ -1479,6 +1479,7 @@
     "composer": {
       "addToMessage": "添加到消息",
       "askPlaceholder": "随便问点什么…",
+      "clearQuote": "取消引用",
       "close": "关闭",
       "compact": "压缩",
       "compactDetailHint": "压缩对话以总结历史消息并释放上下文窗口",
@@ -1506,6 +1507,7 @@
       "quickCommands": "快捷指令",
       "rawSend": "纯文本",
       "reasoningEffort": "推理强度",
+      "replyingToSource": "引用回复 {{source}}",
       "sendMessage": "发送消息",
       "sending": "发送中",
       "skillsAndCommands": "技能与快捷指令 (/)",
@@ -1684,6 +1686,8 @@
       "copy": "复制",
       "copyCode": "复制代码",
       "copyMessage": "复制消息",
+      "quoteReply": "引用回复",
+      "replyingTo": "引用回复",
       "share": "分享",
       "shareCode": "分享代码",
       "shareMessage": "分享消息"

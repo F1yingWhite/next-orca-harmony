@@ -322,17 +322,42 @@
         max-width: 100%;
         border-radius: 8px;
       }
+      #orca-quote-btn {
+        position: fixed;
+        z-index: 9999;
+        display: none;
+        align-items: center;
+        padding: 5px 12px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #orca-quote-btn:active {
+        opacity: 0.85;
+        transform: scale(0.96);
+      }
     </style>
   </head>
   <body>
     <div id="root"></div>
+    <button id="orca-quote-btn" type="button"></button>
     <script>
       ;(function () {
         var root = document.getElementById('root')
+        var quoteBtn = document.getElementById('orca-quote-btn')
         var currentRenderId = 0
         var codeStore = []
         var copyLabel = 'Copy'
         var shareLabel = 'Share'
+        var quoteLabel = 'Quote reply'
+        var selTimer = null
 
         function renderCodeActions(cid) {
           return (
@@ -1122,6 +1147,59 @@
           }
         })
 
+        function hideQuoteBtn() {
+          if (quoteBtn) {
+            quoteBtn.style.display = 'none'
+          }
+        }
+
+        function updateQuoteBtn() {
+          if (!quoteBtn) return
+          var sel = window.getSelection ? window.getSelection() : null
+          var selected = sel ? String(sel.toString() || '').trim() : ''
+          if (!selected || !sel || sel.rangeCount === 0) {
+            hideQuoteBtn()
+            return
+          }
+          var rect = sel.getRangeAt(0).getBoundingClientRect()
+          if (!rect || (rect.width === 0 && rect.height === 0)) {
+            hideQuoteBtn()
+            return
+          }
+          quoteBtn.textContent = quoteLabel
+          var left = Math.max(4, Math.min(rect.left, Math.max(4, window.innerWidth - 120)))
+          var top =
+            rect.top > 40 ? rect.top - 36 : Math.min(window.innerHeight - 36, rect.bottom + 6)
+          quoteBtn.style.left = left + 'px'
+          quoteBtn.style.top = Math.max(4, top) + 'px'
+          quoteBtn.style.display = 'inline-flex'
+        }
+
+        document.addEventListener('selectionchange', function () {
+          if (selTimer) {
+            clearTimeout(selTimer)
+          }
+          selTimer = setTimeout(updateQuoteBtn, 80)
+        })
+
+        if (quoteBtn) {
+          quoteBtn.addEventListener('mousedown', function (ev) {
+            ev.preventDefault()
+          })
+          quoteBtn.addEventListener('click', function (ev) {
+            ev.preventDefault()
+            var sel = window.getSelection ? window.getSelection() : null
+            var selected = sel ? String(sel.toString() || '').trim() : ''
+            if (selected) {
+              post({ type: 'quote-text', text: selected })
+            }
+            if (sel && sel.removeAllRanges) {
+              sel.removeAllRanges()
+            }
+            hideQuoteBtn()
+          })
+        }
+
         if (typeof ResizeObserver !== 'undefined') {
           var ro = new ResizeObserver(function () {
             measureAndPost()
@@ -1140,6 +1218,9 @@
             if (typeof payload.shareLabel === 'string' && payload.shareLabel.trim()) {
               shareLabel = payload.shareLabel.trim()
             }
+            if (typeof payload.quoteLabel === 'string' && payload.quoteLabel.trim()) {
+              quoteLabel = payload.quoteLabel.trim()
+            }
             if (payload.theme === 'dark' || payload.theme === 'light') {
               document.documentElement.setAttribute('data-theme', payload.theme)
             }
@@ -1152,6 +1233,7 @@
             }
             currentRenderId =
               typeof payload.renderId === 'number' ? payload.renderId : currentRenderId + 1
+            hideQuoteBtn()
             root.innerHTML = renderMarkdown(payload.content || '')
             measureAndPost()
           } catch (err) {

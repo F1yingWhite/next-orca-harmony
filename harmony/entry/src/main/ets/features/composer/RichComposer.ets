@@ -31,6 +31,7 @@ import {
   ModelEffortSheet,
   PermissionModeSheet
 } from './ComposerOptionSheets';
+import { ComposerQuote } from './quote-reply';
 
 export interface QuickSlashCommand {
   id: string;
@@ -97,6 +98,7 @@ export struct RichComposer {
   @Param resolvedThumbnails: Record<string, string> = {};
   @Param loadingThumbnailKeys: string[] = [];
   @Param paneCompact: boolean = false;
+  @Param pendingQuote: ComposerQuote | null = null;
 
   @Event onChange: (text: string) => void = () => {};
   @Event onSend: (text: string, attachments: PickedAttachment[], enter: boolean) => void = () => {};
@@ -115,6 +117,7 @@ export struct RichComposer {
   @Event onCompact: () => void = () => {};
   @Event onRequestMentions: () => void = () => {};
   @Event onRefreshOptions: () => void = () => {};
+  @Event onClearQuote: () => void = () => {};
 
   @Local private slashMenuForced: boolean = false;
   @Local private mentionTrayOpen: boolean = false;
@@ -203,6 +206,12 @@ export struct RichComposer {
 
   private canSend(): boolean {
     return this.composerEnabled && !this.sending && (this.value.trim().length > 0 || this.attachments.length > 0);
+  }
+
+  private replyingToLabel(source: string): string {
+    const p: I18nParams = {};
+    p['source'] = source;
+    return t('session.composer.replyingToSource', p);
   }
 
   private showsStopButton(): boolean {
@@ -598,6 +607,70 @@ export struct RichComposer {
           .width('100%')
           .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS })
           .alignItems(VerticalAlign.Center)
+        }
+
+        if (this.pendingQuote !== null) {
+          Row({ space: OrcaSpacing.SM }) {
+            Column()
+              .width(3)
+              .constraintSize({ minHeight: 32 })
+              .borderRadius(2)
+              .backgroundColor($r('app.color.orca_blue'))
+            Column({ space: 2 }) {
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.arrowshape_turn_up_left'))
+                  .fontSize(11)
+                  .fontColor([$r('app.color.orca_blue')])
+                Text(this.replyingToLabel(this.pendingQuote.sourceLabel))
+                  .fontSize($r('app.float.orca_badge_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_blue'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .flexShrink(1)
+                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              Text(this.pendingQuote.text)
+                .fontSize($r('app.float.orca_meta_size'))
+                .lineHeight(17)
+                .fontColor($r('app.color.orca_muted'))
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+            .layoutWeight(1)
+            .constraintSize({ minWidth: 0 })
+            .alignItems(HorizontalAlign.Start)
+
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph(OrcaIcons.CLOSE)
+                .fontSize(OrcaIconSize.SM)
+                .fontColor([$r('app.color.orca_muted')])
+            }
+            .width(26)
+            .height(26)
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .responseRegion({ x: -6, y: -6, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .stateEffect(false)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+            .accessibilityText(t('session.composer.clearQuote'))
+            .onClick(() => {
+              systemKits.haptics.impact('selection');
+              this.onClearQuote();
+            })
+          }
+          .width('100%')
+          .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.XSM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+          .margin({ bottom: OrcaSpacing.XS })
+          .backgroundColor($r('app.color.orca_chat_panel'))
+          .borderRadius(OrcaRadius.SURFACE)
+          .border({ width: 0.5, color: $r('app.color.orca_border') })
+          .alignItems(VerticalAlign.Center)
+          .transition(CARD_APPEAR_TRANSITION)
         }
 
         AttachmentStrip({

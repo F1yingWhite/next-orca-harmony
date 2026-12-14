@@ -33,6 +33,7 @@ import {
   OrcaTypography
 } from '../../ui/OrcaTheme';
 import { BotAvatarView } from '../../ui/StatusViews';
+import { ComposerQuote, createQuoteEditMenuOptions } from '../composer/quote-reply';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 
 const TRANSCRIPT_CHEVRON_SIZE: number = 14;
@@ -551,6 +552,7 @@ export struct ChatTimelineRowView {
   @Event onCopyText: (text: string, bannerMsg: string) => void = () => {};
   @Event onShareCode: (code: string, lang: string) => void = () => {};
   @Event onOpenBotItems: () => void = () => {};
+  @Event onQuoteReply: (quote: ComposerQuote) => void = () => {};
 
   @Local private expandedReasoning: boolean = false;
   @Local private expandedEvent: boolean = false;
@@ -577,6 +579,16 @@ export struct ChatTimelineRowView {
 
   private masked(text: string): string {
     return this.demoMode ? this.maskText(text) : text;
+  }
+
+  private quoteSourceLabel(row: ChatRow): string {
+    if (row.role === 'user') {
+      return row.askerLabel || 'You';
+    }
+    if (row.role === 'system') {
+      return row.messageCategory === 'plan' ? t('session.screen.plan') : 'System';
+    }
+    return this.activeBot?.title || agentDisplayLabel(this.sessionAgent) || 'Assistant';
   }
 
   private hasRunningTool(tools: ChatToolItem[]): boolean {
@@ -712,7 +724,10 @@ export struct ChatTimelineRowView {
             fontSize: 13,
             role: 'reasoning',
             showBubble: false,
-            onOpenLink: (url: string) => this.onOpenLink(url)
+            quoteEnabled: true,
+            onOpenLink: (url: string) => this.onOpenLink(url),
+            onQuoteText: (selected: string) =>
+              this.onQuoteReply({ text: selected, sourceLabel: this.quoteSourceLabel(row), rowId: row.id })
           })
         }
         .align(Alignment.TopStart)
@@ -927,6 +942,18 @@ export struct ChatTimelineRowView {
                   .lineHeight($r('app.float.orca_codedense_line'))
                   .fontColor($r('app.color.orca_foreground'))
                   .copyOption(CopyOptions.LocalDevice)
+                  .editMenuOptions(
+                    createQuoteEditMenuOptions(
+                      this.masked(tool.inputDetail),
+                      true,
+                      (selected: string) =>
+                        this.onQuoteReply({
+                          text: selected,
+                          sourceLabel: tool.summary || tool.name || 'Tool',
+                          rowId
+                        })
+                    )
+                  )
               }
               .scrollable(ScrollDirection.Horizontal)
               .constraintSize({ maxHeight: 160 })
@@ -948,6 +975,18 @@ export struct ChatTimelineRowView {
                   .lineHeight($r('app.float.orca_codedense_line'))
                   .fontColor(tool.isError ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground'))
                   .copyOption(CopyOptions.LocalDevice)
+                  .editMenuOptions(
+                    createQuoteEditMenuOptions(
+                      this.masked(tool.output),
+                      true,
+                      (selected: string) =>
+                        this.onQuoteReply({
+                          text: selected,
+                          sourceLabel: tool.summary || tool.name || 'Tool',
+                          rowId
+                        })
+                    )
+                  )
               }
               .scrollable(ScrollDirection.Horizontal)
               .constraintSize({ maxHeight: 200 })
@@ -1125,7 +1164,10 @@ export struct ChatTimelineRowView {
               fontSize: 13,
               role: 'assistant',
               showBubble: false,
-              onOpenLink: (url: string) => this.onOpenLink(url)
+              quoteEnabled: true,
+              onOpenLink: (url: string) => this.onOpenLink(url),
+              onQuoteText: (selected: string) =>
+                this.onQuoteReply({ text: selected, sourceLabel: this.quoteSourceLabel(this.row), rowId: rowId })
             })
           }
         }
@@ -1330,9 +1372,12 @@ export struct ChatTimelineRowView {
                 role: 'assistant',
                 showBubble: false,
                 isBot: this.activeBot !== null,
+                quoteEnabled: true,
                 onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
                 onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
-                onOpenLink: (url: string) => this.onOpenLink(url)
+                onOpenLink: (url: string) => this.onOpenLink(url),
+                onQuoteText: (selected: string) =>
+                  this.onQuoteReply({ text: selected, sourceLabel: this.quoteSourceLabel(row), rowId: row.id })
               })
             }
             .width('100%')
@@ -1372,9 +1417,12 @@ export struct ChatTimelineRowView {
               role: 'assistant',
               showBubble: false,
               isBot: this.activeBot !== null,
+              quoteEnabled: true,
               onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
               onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
-              onOpenLink: (url: string) => this.onOpenLink(url)
+              onOpenLink: (url: string) => this.onOpenLink(url),
+              onQuoteText: (selected: string) =>
+                this.onQuoteReply({ text: selected, sourceLabel: this.quoteSourceLabel(row), rowId: row.id })
             })
           }
         }
@@ -1553,9 +1601,12 @@ export struct ChatTimelineRowView {
           role: 'assistant',
           showBubble: true,
           isBot: sender.isBot,
+          quoteEnabled: true,
           onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
           onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
-          onOpenLink: (url: string) => this.onOpenLink(url)
+          onOpenLink: (url: string) => this.onOpenLink(url),
+          onQuoteText: (selected: string) =>
+            this.onQuoteReply({ text: selected, sourceLabel: sender.name || this.quoteSourceLabel(row), rowId: row.id })
         })
       }
     }
@@ -1636,7 +1687,10 @@ export struct ChatTimelineRowView {
           fontSize: 14,
           role: 'plan',
           showBubble: false,
-          onOpenLink: (url: string) => this.onOpenLink(url)
+          quoteEnabled: true,
+          onOpenLink: (url: string) => this.onOpenLink(url),
+          onQuoteText: (selected: string) =>
+            this.onQuoteReply({ text: selected, sourceLabel: this.quoteSourceLabel(row), rowId: row.id })
         })
       }
       .width('100%')
@@ -1793,9 +1847,12 @@ export struct ChatTimelineRowView {
             role: row.role,
             showBubble: true,
             isBot: this.activeBot !== null,
+            quoteEnabled: true,
             onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
             onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
-            onOpenLink: (url: string) => this.onOpenLink(url)
+            onOpenLink: (url: string) => this.onOpenLink(url),
+            onQuoteText: (selected: string) =>
+              this.onQuoteReply({ text: selected, sourceLabel: this.quoteSourceLabel(row), rowId: row.id })
           })
 
           if (this.showReplyActions) {
@@ -1823,6 +1880,34 @@ export struct ChatTimelineRowView {
               .onClick(() => {
                 systemKits.haptics.impact('selection');
                 this.onCopyText(row.text, t('session.screen.replyCopied'));
+              })
+              Button({ type: ButtonType.Capsule }) {
+                Row({ space: OrcaSpacing.XS }) {
+                  SymbolGlyph($r('sys.symbol.arrowshape_turn_up_left'))
+                    .fontSize(OrcaIconSize.XS)
+                    .fontColor([$r('app.color.orca_muted')])
+                  Text(t('session.markdown.quoteReply'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_muted'))
+                }
+                .alignItems(VerticalAlign.Center)
+              }
+              .height(26)
+              .padding({ left: 10, right: 10 })
+              .backgroundColor(Color.Transparent)
+              .stateEffect(false)
+              .stateStyles({
+                normal: { .backgroundColor(Color.Transparent) },
+                pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+              })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.onQuoteReply({
+                  text: row.text,
+                  sourceLabel: this.quoteSourceLabel(row),
+                  rowId: row.id
+                });
               })
             }
             .padding({ left: OrcaSpacing.XS })
@@ -1885,9 +1970,16 @@ export struct ChatTimelineRowView {
               role: this.row.role,
               showBubble: true,
               isBot: false,
+              quoteEnabled: true,
               onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
               onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
-              onOpenLink: (url: string) => this.onOpenLink(url)
+              onOpenLink: (url: string) => this.onOpenLink(url),
+              onQuoteText: (selected: string) =>
+                this.onQuoteReply({
+                  text: selected,
+                  sourceLabel: this.quoteSourceLabel(this.row),
+                  rowId: this.row.id
+                })
             })
             if (this.row.pending) {
               Row({ space: 5 }) {

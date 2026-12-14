@@ -1506,6 +1506,7 @@
     "composer": {
       "addToMessage": "Add to message",
       "askPlaceholder": "Ask anything…",
+      "clearQuote": "Clear quote",
       "close": "Close",
       "compact": "Compact",
       "compactDetailHint": "Compact conversation to summarize history and free context window",
@@ -1533,6 +1534,7 @@
       "quickCommands": "Quick commands",
       "rawSend": "Raw",
       "reasoningEffort": "Reasoning Effort",
+      "replyingToSource": "Replying to {{source}}",
       "sendMessage": "Send message",
       "sending": "Sending",
       "skillsAndCommands": "Skills & Commands (/)",
@@ -1713,6 +1715,8 @@
       "copy": "Copy",
       "copyCode": "Copy code",
       "copyMessage": "Copy message",
+      "quoteReply": "Quote reply",
+      "replyingTo": "Replying to",
       "share": "Share",
       "shareCode": "Share code",
       "shareMessage": "Share message"

@@ -12,6 +12,7 @@ import {
   MarkdownDocumentBridge,
   parseMarkdownBridgeEvent
 } from './markdown-bridge';
+import { createQuoteEditMenuOptions } from '../composer/quote-reply';
 import { CodeBlockCard } from './CodeBlockCard';
 
 interface MdInlineSpan {
@@ -317,11 +318,13 @@ export struct MarkdownMessageView {
   @Param forceRich: boolean = false;
   @Param showBubble: boolean = true;
   @Param isBot: boolean = false;
+  @Param quoteEnabled: boolean = false;
 
   @Event onCopyCode: (code: string, language: string) => void = () => {};
   @Event onShareCode: (code: string, language: string) => void = () => {};
   @Event onOpenLink: (url: string) => void = () => {};
   @Event onHeightChange: (height: number) => void = () => {};
+  @Event onQuoteText: (text: string) => void = () => {};
 
   private controller: webview.WebviewController = new webview.WebviewController();
   private bridge: MarkdownDocumentBridge = new MarkdownDocumentBridge();
@@ -401,6 +404,11 @@ export struct MarkdownMessageView {
       this.onShareCode(event.code, event.language ?? '');
     } else if (event.type === 'open-link' && typeof event.url === 'string') {
       this.onOpenLink(event.url);
+    } else if (event.type === 'quote-text' && typeof event.text === 'string' && this.quoteEnabled) {
+      const quoted = event.text.trim();
+      if (quoted.length > 0) {
+        this.onQuoteText(quoted);
+      }
     }
   }
 
@@ -470,6 +478,12 @@ export struct MarkdownMessageView {
     return { left: 0, right: 0, top: 0, bottom: 0 };
   }
 
+  private inlinePlainText(raw: string): string {
+    return parseInlineMarkdown(raw)
+      .map((span: MdInlineSpan) => span.text)
+      .join('');
+  }
+
   @Builder
   private inlineTextView(
     raw: string,
@@ -516,6 +530,13 @@ export struct MarkdownMessageView {
     .fontWeight(customWeight ?? FontWeight.Normal)
     .fontColor(customColor ?? this.baseTextColor())
     .copyOption(CopyOptions.LocalDevice)
+    .editMenuOptions(
+      createQuoteEditMenuOptions(
+        this.inlinePlainText(raw),
+        this.quoteEnabled,
+        (selected: string) => this.onQuoteText(selected)
+      )
+    )
   }
 
   @Builder
@@ -618,6 +639,16 @@ export struct MarkdownMessageView {
   @Builder
   private messageContextMenu() {
     Menu() {
+      if (this.quoteEnabled && this.content.trim().length > 0) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrowshape_turn_up_left')),
+          content: t('session.markdown.quoteReply')
+        })
+          .onClick(() => {
+            systemKits.haptics.impact('selection');
+            this.onQuoteText(this.content.trim());
+          })
+      }
       MenuItem({
         symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.doc_text_on_doc_text')),
         content: t('session.markdown.copyMessage')
@@ -647,7 +678,7 @@ export struct MarkdownMessageView {
   @Builder
   private nativeMarkdownBody() {
     Column({ space: OrcaSpacing.SM }) {
-      ForEach(getCachedMarkdownBlocks(this.content), (block: MdBlock) => {
+      ForEach(getCachedMarkdownBlocks(this.content), (block: MdBlock, idx: number) => {
         if (block.kind === 'code') {
           CodeBlockCard({
             code: block.text,
@@ -682,9 +713,21 @@ export struct MarkdownMessageView {
               .borderRadius(2)
               .backgroundColor($r('app.color.orca_blue'))
             Column({ space: 4 }) {
+              if (this.role === 'user' && idx === 0) {
+                Row({ space: 4 }) {
+                  SymbolGlyph($r('sys.symbol.arrowshape_turn_up_left'))
+                    .fontSize(11)
+                    .fontColor([$r('app.color.orca_blue')])
+                  Text(t('session.markdown.replyingTo'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_blue'))
+                }
+                .alignItems(VerticalAlign.Center)
+              }
               ForEach(block.items, (qLine: string) => {
                 this.inlineTextView(qLine, Math.max(13, this.fontSize - 1), FontWeight.Normal, $r('app.color.orca_muted'), true)
-              }, (qLine: string, idx: number) => `q:${idx}:${qLine.length}`)
+              }, (qLine: string, qIdx: number) => `q:${qIdx}:${qLine.length}`)
             }
             .layoutWeight(1)
             .constraintSize({ minWidth: 0 })

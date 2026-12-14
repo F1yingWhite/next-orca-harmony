@@ -96,7 +96,9 @@
       "stopDictation": "停止语音输入",
       "startDictation": "语音输入",
       "sending": "发送中",
-      "sendMessage": "发送消息"
+      "sendMessage": "发送消息",
+      "replyingToSource": "引用回复 {{source}}",
+      "clearQuote": "取消引用"
     },
     "leaveDraft": {
       "title": "有未发送的草稿",
@@ -115,7 +117,9 @@
       "share": "分享",
       "shareCode": "分享代码",
       "copyMessage": "复制消息",
-      "shareMessage": "分享消息"
+      "shareMessage": "分享消息",
+      "quoteReply": "引用回复",
+      "replyingTo": "引用回复"
     },
     "browser": {
       "title": "内置预览浏览器",

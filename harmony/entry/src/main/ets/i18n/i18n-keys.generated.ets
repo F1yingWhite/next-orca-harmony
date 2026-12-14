@@ -1207,6 +1207,7 @@ export type HarmonyI18nKey =
   | "session.browser.title"
   | "session.composer.addToMessage"
   | "session.composer.askPlaceholder"
+  | "session.composer.clearQuote"
   | "session.composer.close"
   | "session.composer.compact"
   | "session.composer.compactDetailHint"
@@ -1234,6 +1235,7 @@ export type HarmonyI18nKey =
   | "session.composer.quickCommands"
   | "session.composer.rawSend"
   | "session.composer.reasoningEffort"
+  | "session.composer.replyingToSource"
   | "session.composer.sendMessage"
   | "session.composer.sending"
   | "session.composer.skillsAndCommands"
@@ -1406,6 +1408,8 @@ export type HarmonyI18nKey =
   | "session.markdown.copy"
   | "session.markdown.copyCode"
   | "session.markdown.copyMessage"
+  | "session.markdown.quoteReply"
+  | "session.markdown.replyingTo"
   | "session.markdown.share"
   | "session.markdown.shareCode"
   | "session.markdown.shareMessage"
@@ -3393,6 +3397,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.browser.title": "Browser Preview",
   "session.composer.addToMessage": "Add to message",
   "session.composer.askPlaceholder": "Ask anything…",
+  "session.composer.clearQuote": "Clear quote",
   "session.composer.close": "Close",
   "session.composer.compact": "Compact",
   "session.composer.compactDetailHint": "Compact conversation to summarize history and free context window",
@@ -3420,6 +3425,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.composer.quickCommands": "Quick commands",
   "session.composer.rawSend": "Raw",
   "session.composer.reasoningEffort": "Reasoning Effort",
+  "session.composer.replyingToSource": "Replying to {{source}}",
   "session.composer.sendMessage": "Send message",
   "session.composer.sending": "Sending",
   "session.composer.skillsAndCommands": "Skills & Commands (/)",
@@ -3592,6 +3598,8 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.markdown.copy": "Copy",
   "session.markdown.copyCode": "Copy code",
   "session.markdown.copyMessage": "Copy message",
+  "session.markdown.quoteReply": "Quote reply",
+  "session.markdown.replyingTo": "Replying to",
   "session.markdown.share": "Share",
   "session.markdown.shareCode": "Share code",
   "session.markdown.shareMessage": "Share message",
