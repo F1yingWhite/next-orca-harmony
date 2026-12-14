@@ -32,6 +32,43 @@ import { BotAvatarView, StatusDot } from '../../ui/StatusViews';
 export const FEED_SUBMIT_MULTI_OPTION_ID: string = '__submit_multi__';
 export const FEED_CUSTOM_REPLY_OPTION_ID: string = '__custom_reply__';
 
+/** Strips common Markdown syntax so single/two-line list previews render clean plain text. */
+export function stripMarkdownPreview(raw: string): string {
+  if (!raw) {
+    return '';
+  }
+  const lines = raw.split(/\r?\n/);
+  const cleanedLines: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
+    if (!line) {
+      continue;
+    }
+    if (/^```/.test(line) || /^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(line)) {
+      continue;
+    }
+    line = line.replace(/^#{1,6}\s+/, '');
+    line = line.replace(/^(?:>\s*)+/, '');
+    if (line.includes('|')) {
+      line = line.replace(/^\|\s*/, '').replace(/\s*\|$/, '').replace(/\s*\|\s*/g, ' · ');
+    }
+    line = line.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+    line = line.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    line = line.replace(/`+([^`]*)`+/g, '$1');
+    line = line.replace(/\*\*([^*]+)\*\*/g, '$1');
+    line = line.replace(/__([^_]+)__/g, '$1');
+    line = line.replace(/~~([^~]+)~~/g, '$1');
+    line = line.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?;:]|$)/g, '$1$2');
+    line = line.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?;:]|$)/g, '$1$2');
+    line = line.replace(/`/g, '');
+    line = line.replace(/\s+/g, ' ').trim();
+    if (line) {
+      cleanedLines.push(line);
+    }
+  }
+  return cleanedLines.join(' ').replace(/\s+/g, ' ').trim();
+}
+
 const EMPTY_HOME_ROW: HomeRow = {
   title: '',
   detail: '',
@@ -183,10 +220,12 @@ export struct FeedActionCard {
 
   private visibleDetailText(): string {
     const pillLabel = this.showStatusPill() ? this.statusPillLabel() : '';
-    return sanitizeActivityDetail(
-      this.item.detail,
-      pillLabel,
-      this.item.category === 'running'
+    return stripMarkdownPreview(
+      sanitizeActivityDetail(
+        this.item.detail,
+        pillLabel,
+        this.item.category === 'running'
+      )
     );
   }
 
@@ -195,10 +234,12 @@ export struct FeedActionCard {
     if (!s) {
       return '';
     }
-    const p = sanitizeActivityDetail(
-      s.promptText,
-      this.showStatusPill() ? this.statusPillLabel() : '',
-      this.item.category === 'running'
+    const p = stripMarkdownPreview(
+      sanitizeActivityDetail(
+        s.promptText,
+        this.showStatusPill() ? this.statusPillLabel() : '',
+        this.item.category === 'running'
+      )
     );
     const d = this.visibleDetailText();
     if (!p) {
@@ -466,6 +507,10 @@ export struct FeedActionCard {
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
     .onClick(() => {
       systemKits.haptics.impact('selection');
+      if (opt.id === 'open-chat') {
+        this.onOpenBody();
+        return;
+      }
       if (this.item.questionMultiSelect) {
         this.onToggleOption(opt.id);
       } else {
@@ -554,6 +599,10 @@ export struct FeedActionCard {
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onClick(() => {
       systemKits.haptics.impact('selection');
+      if (opt.id === 'open-chat') {
+        this.onOpenBody();
+        return;
+      }
       if (this.item.questionMultiSelect) {
         this.onToggleOption(opt.id);
       } else {

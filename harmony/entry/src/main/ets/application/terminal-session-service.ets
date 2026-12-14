@@ -353,7 +353,7 @@ export class TerminalSessionService {
         'rows': viewport.rows,
         'initialData': text,
         'fontScale': fontScale,
-        'preserveScroll': preserveScroll
+        'preserveScroll': preserveScroll || this.initialized
       };
       if (terminalTheme) {
         frame['terminalTheme'] = terminalTheme;
@@ -390,7 +390,7 @@ export class TerminalSessionService {
         if (eventType === 'subscribed') {
           acceptTerminalLayoutSeq(this.layoutMarks, terminal, event as Record<string, object>);
           ackController.start(event as Record<string, object>);
-          if (this.initialized && event['streamId'] !== undefined) {
+          if (this.initialized && event['resumed'] === true && event['streamId'] !== undefined) {
             this.snapshotStreamId = event['streamId'];
           }
           return;

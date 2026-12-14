@@ -2,6 +2,8 @@ import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
+import { OrcaIconButton } from '../../ui/OrcaPrimitives';
+import { OrcaIconSize, OrcaTouch } from '../../ui/OrcaTheme';
 import { OrcaSearchHeader } from '../../ui/StatusViews';
 import {
   HOME_TAB_BOTS,
@@ -25,9 +27,11 @@ export struct HomeTopBar {
   @Param searchTrigger: number = 0;
   @Event onOpenFilter: () => void = () => {};
   @Event onToggleSidebar: () => void = () => {};
+  @Event onOpenPairSheet: () => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
   @Local private resetTrigger: number = 0;
+  @Local private addDeviceBounce: number = 0;
 
   @Monitor('activeTab')
   onTabChanged(): void {
@@ -38,6 +42,10 @@ export struct HomeTopBar {
     return this.hostCount > 0 && this.activeTab !== HOME_TAB_ME && this.activeTab !== HOME_TAB_USAGE;
   }
 
+  private showAddDeviceAction(): boolean {
+    return this.activeTab === HOME_TAB_ME && this.hostCount > 0;
+  }
+
   private searchPlaceholder(): string {
     if (this.activeTab === HOME_TAB_FEED) {
       return t('home.harmony.searchFeed');
@@ -46,6 +54,23 @@ export struct HomeTopBar {
       return t('home.bots.search');
     }
     return t('agents.search.placeholder');
+  }
+
+  @Builder
+  private trailingActions() {
+    if (this.showAddDeviceAction()) {
+      OrcaIconButton({
+        symbol: $r('sys.symbol.plus'),
+        iconSize: OrcaIconSize.XL,
+        buttonSize: OrcaTouch.ICON_BUTTON,
+        bounceTrigger: this.addDeviceBounce,
+        a11yLabel: t('hosts.tab.addDevice'),
+        onTap: () => {
+          this.addDeviceBounce++;
+          this.onOpenPairSheet();
+        }
+      })
+    }
   }
 
   build() {
@@ -70,6 +95,9 @@ export struct HomeTopBar {
       searchInputIdPrefix: `orca_home_top_search_${this.activeTab}`,
       searchTrigger: this.searchTrigger,
       resetTrigger: this.resetTrigger,
+      trailingSlot: () => {
+        this.trailingActions();
+      },
       onSearchChange: (q: string) => {
         this.store.setSearchQueryForTab(this.activeTab, q);
       },

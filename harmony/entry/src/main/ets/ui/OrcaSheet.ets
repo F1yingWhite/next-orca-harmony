@@ -1,5 +1,6 @@
 import { BreakpointType } from '../navigation/Routes';
 import { systemKits } from '../platform/system-kits-facade';
+import { getWindowMetrics } from '../state/WindowMetricsState';
 import { OrcaFeedback, OrcaSpacing, OrcaTouch, OrcaTypography } from './OrcaTheme';
 
 export function orcaSheetOptions(
@@ -7,13 +8,15 @@ export function orcaSheetOptions(
   height: SheetSize | Length = SheetSize.LARGE,
   onDisappear?: () => void
 ): SheetOptions {
+  const metrics = getWindowMetrics();
+  const useBottomSheet = breakpoint === 'sm' || metrics.windowHeightCompact || metrics.isFloatingWindow;
   const options: SheetOptions = {
     height: height,
     dragBar: true,
     showClose: false,
     blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
     backgroundColor: $r('app.color.orca_sheet_surface'),
-    preferType: breakpoint !== 'sm' ? SheetType.CENTER : SheetType.BOTTOM,
+    preferType: useBottomSheet ? SheetType.BOTTOM : SheetType.CENTER,
     shouldDismiss: (sheetDismiss: SheetDismiss) => {
       sheetDismiss.dismiss();
     }

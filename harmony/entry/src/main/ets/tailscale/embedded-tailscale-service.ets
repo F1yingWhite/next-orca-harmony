@@ -283,6 +283,8 @@ export class EmbeddedTailscaleService {
 
     if (this.config.enabled && this.snapshot.state === 'stopped') {
       void this.start();
+    } else {
+      void this.refreshStatus();
     }
     this.notifyInitComplete();
   }
@@ -625,7 +627,12 @@ export class EmbeddedTailscaleService {
           if (!parsed.state) {
             return;
           }
-          this.applySnapshot(parseSnapshot(parsed, this.snapshot));
+          const prevStatus = this.snapshot.state;
+          const nextSnap = parseSnapshot(parsed, this.snapshot);
+          this.applySnapshot(nextSnap);
+          if (nextSnap.state === 'running' && (prevStatus !== 'running' || !nextSnap.selfIp || !nextSnap.tailnetName)) {
+            void this.refreshStatus();
+          }
         } catch {
           // Ignore malformed native event
         }

@@ -38,6 +38,10 @@ interface FormRouterPayload {
   paneKey?: string;
 }
 
+const FLOATING_DECOR_FALLBACK_VP = 40;
+const FULLSCREEN_STATUS_BAR_FALLBACK_VP = 38;
+const WINDOW_INSET_RESYNC_DELAY_MS = 150;
+
 export default class EntryAbility extends UIAbility {
   private mainWin: window.Window | null = null;
   private currentColorMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
@@ -45,6 +49,13 @@ export default class EntryAbility extends UIAbility {
   private foldListenerRegistered: boolean = false;
   private deferredServicesStarted: boolean = false;
   private deferredServicesTimer: number = -1;
+  private insetResyncTimer: number = -1;
+  private rawStatusBarHeightVp: number = 0;
+  private lastKnownFullscreenStatusBarHeightVp: number = 0;
+  private currentWindowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
+  private currentDecorHeightVp: number = 0;
+  private layoutFullScreenActive: boolean = false;
+  private lastLoggedEffectiveStatusBarVp: number = -1;
   private readonly foldStatusHandler = (status: display.FoldStatus): void => {
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.FOLD_STATUS, status);
   };
@@ -53,10 +64,8 @@ export default class EntryAbility extends UIAbility {
       return;
     }
     if (data.type === window.AvoidAreaType.TYPE_SYSTEM) {
-      setWindowStorageNumber(
-        WINDOW_STORAGE_KEYS.STATUS_BAR_HEIGHT_VP,
-        this.pxToVp(this.mainWin, data.area.topRect.height)
-      );
+      this.rawStatusBarHeightVp = this.pxToVp(this.mainWin, data.area.topRect.height);
+      this.syncEffectiveStatusBarHeight();
     } else if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
       setWindowStorageNumber(
         WINDOW_STORAGE_KEYS.NAV_INDICATOR_HEIGHT_VP,
@@ -83,7 +92,17 @@ export default class EntryAbility extends UIAbility {
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.WINDOW_HEIGHT_VP, heightVp);
     setWindowStorageBoolean(WINDOW_STORAGE_KEYS.WINDOW_HEIGHT_COMPACT, heightVp > 0 && heightVp < 500);
     setWindowBreakpointStorage(computeBreakpoint(widthVp));
+    this.syncAvoidAreas(this.mainWin);
     this.syncKeyboardAvoidMode(this.mainWin);
+  };
+  private readonly windowStatusHandler = (status: window.WindowStatusType): void => {
+    if (!this.mainWin) {
+      return;
+    }
+    this.applyWindowStatus(this.mainWin, status, true);
+    this.syncAvoidAreas(this.mainWin);
+    this.syncWindowMetrics(this.mainWin);
+    this.scheduleInsetResync();
   };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -157,12 +176,21 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    this.rawStatusBarHeightVp = 0;
+    this.lastKnownFullscreenStatusBarHeightVp = 0;
+    this.currentWindowStatus = window.WindowStatusType.UNDEFINED;
+    this.currentDecorHeightVp = 0;
+    this.layoutFullScreenActive = false;
+    this.lastLoggedEffectiveStatusBarVp = -1;
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.STATUS_BAR_HEIGHT_VP, 0);
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.NAV_INDICATOR_HEIGHT_VP, 0);
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.CUTOUT_LEFT_VP, 0);
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.CUTOUT_RIGHT_VP, 0);
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.WINDOW_WIDTH_VP, 0);
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.WINDOW_HEIGHT_VP, 0);
+    setWindowStorageNumber(WINDOW_STORAGE_KEYS.WINDOW_STATUS, window.WindowStatusType.UNDEFINED);
+    setWindowStorageBoolean(WINDOW_STORAGE_KEYS.IS_FLOATING_WINDOW, false);
+    setWindowStorageNumber(WINDOW_STORAGE_KEYS.DECOR_HEIGHT_VP, 0);
     setWindowBreakpointStorage('sm');
     setWindowStorageBoolean(WINDOW_STORAGE_KEYS.IS_FOLDABLE, false);
     setWindowStorageNumber(WINDOW_STORAGE_KEYS.FOLD_STATUS, 0);
@@ -173,15 +201,16 @@ export default class EntryAbility extends UIAbility {
       systemKits.attachWindow(mainWindow);
       if (this.is2in1Device()) {
         this.apply2in1WindowPolicy(mainWindow);
+        this.syncWindowStatus(mainWindow);
         this.syncAvoidAreas(mainWindow);
         this.syncWindowMetrics(mainWindow);
       } else {
-        void mainWindow.setWindowLayoutFullScreen(true).then(() => {
-          this.syncAvoidAreas(mainWindow);
-          this.syncWindowMetrics(mainWindow);
-        }).catch(() => {});
+        this.syncWindowStatus(mainWindow, true);
+        this.syncAvoidAreas(mainWindow);
+        this.syncWindowMetrics(mainWindow);
       }
       this.applySystemBarAppearance();
+      this.syncWindowStatus(mainWindow);
       this.syncAvoidAreas(mainWindow);
       this.syncWindowMetrics(mainWindow);
       try {
@@ -194,6 +223,11 @@ export default class EntryAbility extends UIAbility {
       } catch {
         // Ignore if windowSizeChange listener registration fails
       }
+      try {
+        mainWindow.on('windowStatusChange', this.windowStatusHandler);
+      } catch {
+        // Ignore if windowStatusChange listener registration fails
+      }
     }).catch(() => {});
     // Register embedded Tailscale bridge before loading Index so cold-start dials wait for tsnet readiness.
     registerTailscaleBridge(embeddedTailscaleBridge);
@@ -203,6 +237,7 @@ export default class EntryAbility extends UIAbility {
           if (this.is2in1Device()) {
             this.apply2in1WindowPolicy(this.mainWin);
           }
+          this.syncWindowStatus(this.mainWin);
           this.syncAvoidAreas(this.mainWin);
           this.syncWindowMetrics(this.mainWin);
           this.syncKeyboardAvoidMode(this.mainWin);
@@ -314,10 +349,115 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private syncEffectiveStatusBarHeight(): void {
+    const isFloating = this.currentWindowStatus === window.WindowStatusType.FLOATING;
+    let effective = this.rawStatusBarHeightVp;
+    if (!this.is2in1Device()) {
+      if (isFloating) {
+        effective = this.layoutFullScreenActive
+          ? Math.max(this.rawStatusBarHeightVp, this.currentDecorHeightVp)
+          : 0;
+      } else if (this.rawStatusBarHeightVp > 0) {
+        this.lastKnownFullscreenStatusBarHeightVp = this.rawStatusBarHeightVp;
+        effective = this.rawStatusBarHeightVp;
+      } else if (
+        this.currentWindowStatus === window.WindowStatusType.FULL_SCREEN ||
+        this.currentWindowStatus === window.WindowStatusType.UNDEFINED
+      ) {
+        effective = this.lastKnownFullscreenStatusBarHeightVp > 0
+          ? this.lastKnownFullscreenStatusBarHeightVp
+          : FULLSCREEN_STATUS_BAR_FALLBACK_VP;
+      } else {
+        effective = 0;
+      }
+    }
+    if (effective !== this.lastLoggedEffectiveStatusBarVp) {
+      this.lastLoggedEffectiveStatusBarVp = effective;
+      diagnosticLogService.info(
+        'OrcaWindow',
+        `statusBarVp=${effective} raw=${this.rawStatusBarHeightVp} status=${this.currentWindowStatus} fullScreen=${this.layoutFullScreenActive}`
+      );
+    }
+    setWindowStorageNumber(WINDOW_STORAGE_KEYS.STATUS_BAR_HEIGHT_VP, effective);
+  }
+
+  private applyLayoutFullScreenPolicy(win: window.Window, shouldFullScreen: boolean): void {
+    if (this.is2in1Device()) {
+      return;
+    }
+    void win.setWindowLayoutFullScreen(shouldFullScreen).then(() => {
+      if (this.mainWin !== win) {
+        return;
+      }
+      this.layoutFullScreenActive = shouldFullScreen;
+      this.syncAvoidAreas(win);
+      this.syncWindowMetrics(win);
+    }).catch(() => {
+      if (this.mainWin !== win) {
+        return;
+      }
+      this.syncAvoidAreas(win);
+    });
+  }
+
+  private scheduleInsetResync(): void {
+    if (this.insetResyncTimer !== -1) {
+      clearTimeout(this.insetResyncTimer);
+      this.insetResyncTimer = -1;
+    }
+    this.insetResyncTimer = setTimeout(() => {
+      this.insetResyncTimer = -1;
+      if (!this.mainWin) {
+        return;
+      }
+      this.syncWindowStatus(this.mainWin);
+      this.syncAvoidAreas(this.mainWin);
+      this.syncWindowMetrics(this.mainWin);
+    }, WINDOW_INSET_RESYNC_DELAY_MS);
+  }
+
+  private queryDecorHeightVp(win: window.Window, isFloating: boolean): number {
+    try {
+      const decorVp = win.getWindowDecorHeight();
+      if (decorVp > 0) {
+        return decorVp;
+      }
+    } catch {
+      // Fall back below when getWindowDecorHeight is unavailable before loadContent or on this device
+    }
+    return isFloating ? FLOATING_DECOR_FALLBACK_VP : 0;
+  }
+
+  private applyWindowStatus(win: window.Window, status: window.WindowStatusType, forceLayoutPolicy: boolean = false): void {
+    const statusChanged = this.currentWindowStatus !== status;
+    this.currentWindowStatus = status;
+    const isFloating = status === window.WindowStatusType.FLOATING;
+    this.currentDecorHeightVp = isFloating ? this.queryDecorHeightVp(win, true) : 0;
+    setWindowStorageNumber(WINDOW_STORAGE_KEYS.WINDOW_STATUS, status);
+    setWindowStorageBoolean(WINDOW_STORAGE_KEYS.IS_FLOATING_WINDOW, isFloating);
+    setWindowStorageNumber(WINDOW_STORAGE_KEYS.DECOR_HEIGHT_VP, this.currentDecorHeightVp);
+    if (!this.is2in1Device() && (forceLayoutPolicy || statusChanged)) {
+      this.applyLayoutFullScreenPolicy(win, !isFloating);
+    }
+    this.syncEffectiveStatusBarHeight();
+  }
+
+  private syncWindowStatus(win: window.Window, forceLayoutPolicy: boolean = false): void {
+    try {
+      const status = win.getWindowStatus();
+      this.applyWindowStatus(win, status, forceLayoutPolicy);
+    } catch {
+      if (forceLayoutPolicy) {
+        this.applyLayoutFullScreenPolicy(win, true);
+      }
+    }
+  }
+
   private syncAvoidAreas(win: window.Window): void {
     try {
       const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-      setWindowStorageNumber(WINDOW_STORAGE_KEYS.STATUS_BAR_HEIGHT_VP, this.pxToVp(win, sysArea.topRect.height));
+      this.rawStatusBarHeightVp = this.pxToVp(win, sysArea.topRect.height);
+      this.syncEffectiveStatusBarHeight();
     } catch {
       // Ignore if TYPE_SYSTEM avoid area is unavailable
     }
@@ -396,6 +536,12 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     diagnosticLogService.info('OrcaLifecycle', 'onForeground');
     setWindowStorageBoolean(WINDOW_STORAGE_KEYS.APP_FOREGROUND, true);
+    if (this.mainWin) {
+      this.syncWindowStatus(this.mainWin, true);
+      this.syncAvoidAreas(this.mainWin);
+      this.syncWindowMetrics(this.mainWin);
+      this.scheduleInsetResync();
+    }
     networkMonitor.start();
     networkBoostObserver.setLowPowerMode(false);
     appLifecycleBus.notifyForeground();
@@ -416,6 +562,10 @@ export default class EntryAbility extends UIAbility {
       clearTimeout(this.deferredServicesTimer);
       this.deferredServicesTimer = -1;
     }
+    if (this.insetResyncTimer !== -1) {
+      clearTimeout(this.insetResyncTimer);
+      this.insetResyncTimer = -1;
+    }
     if (this.foldListenerRegistered) {
       try {
         display.off('foldStatusChange', this.foldStatusHandler);
@@ -432,6 +582,11 @@ export default class EntryAbility extends UIAbility {
       }
       try {
         this.mainWin.off('windowSizeChange', this.windowSizeHandler);
+      } catch {
+        // Ignore cleanup failure
+      }
+      try {
+        this.mainWin.off('windowStatusChange', this.windowStatusHandler);
       } catch {
         // Ignore cleanup failure
       }

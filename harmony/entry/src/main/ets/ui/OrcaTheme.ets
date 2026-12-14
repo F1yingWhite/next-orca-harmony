@@ -79,12 +79,6 @@ export class OrcaTypography {
 }
 
 export class OrcaShadow {
-  static readonly HAIRLINE: ShadowOptions = {
-    radius: 4,
-    color: $r('app.color.orca_shadow_floating'),
-    offsetX: 0,
-    offsetY: 1
-  };
   static readonly RAISED: ShadowOptions = {
     radius: 12,
     color: $r('app.color.orca_shadow_floating'),
@@ -103,6 +97,8 @@ export class OrcaShadow {
     offsetX: 0,
     offsetY: 8
   };
+  /** @deprecated Consolidated into 3 elevation tiers; use hairline borders or OrcaShadow.RAISED. */
+  static readonly HAIRLINE: ShadowOptions = OrcaShadow.RAISED;
 }
 
 export function concentricRadius(parentRadius: number, inset: number): number {
@@ -122,7 +118,10 @@ export function contentMaxWidth(breakpoint: BreakpointType): Length {
   return '100%';
 }
 
-export function horizontalInset(breakpoint: BreakpointType): number {
+export function horizontalInset(breakpoint: BreakpointType, inSplitPane: boolean = false): number {
+  if (inSplitPane) {
+    return OrcaSpacing.MD;
+  }
   if (breakpoint === 'sm') {
     return OrcaSpacing.LG;
   }

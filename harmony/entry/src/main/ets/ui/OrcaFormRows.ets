@@ -4,47 +4,54 @@ import { OrcaFeedback, OrcaIconSize, OrcaRadius, OrcaSpacing, OrcaTouch, OrcaTyp
 
 export type OrcaBannerTone = 'info' | 'warning' | 'error' | 'success';
 
-@Builder
-function formRowLeadingBadge(symbol: Resource, iconColor: Resource) {
-  Stack({ alignContent: Alignment.Center }) {
-    SymbolGlyph(symbol)
-      .fontSize(OrcaIconSize.LG)
-      .fontColor([iconColor])
+@ComponentV2
+struct FormRowLeadingBadge {
+  @Param symbol: Resource = $r('sys.symbol.gearshape');
+  @Param iconColor: Resource = $r('app.color.orca_blue');
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      SymbolGlyph(this.symbol)
+        .fontSize(OrcaIconSize.LG)
+        .fontColor([this.iconColor])
+    }
+    .width(32)
+    .height(32)
+    .borderRadius(OrcaRadius.TILE)
+    .backgroundColor($r('app.color.orca_accent'))
   }
-  .width(32)
-  .height(32)
-  .borderRadius(OrcaRadius.TILE)
-  .backgroundColor($r('app.color.orca_accent'))
 }
 
-@Builder
-function formRowTextColumn(
-  title: string,
-  subtitle: string,
-  titleBold: boolean,
-  monospaceTitle: boolean,
-  subtitleMaxLines: number = 4
-) {
-  Column({ space: OrcaSpacing.XXS }) {
-    Text(title)
-      .fontSize($r('app.float.orca_rowtitle_size'))
-      .lineHeight($r('app.float.orca_rowtitle_line'))
-      .fontWeight(titleBold ? FontWeight.Medium : FontWeight.Normal)
-      .fontFamily(monospaceTitle ? OrcaTypography.MONO_FAMILY : undefined)
-      .fontColor($r('app.color.orca_foreground'))
-      .maxLines(2)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-    if (subtitle) {
-      Text(subtitle)
-        .fontSize($r('app.float.orca_meta_size'))
-        .lineHeight($r('app.float.orca_meta_line'))
-        .fontColor($r('app.color.orca_muted'))
-        .maxLines(subtitleMaxLines > 0 ? subtitleMaxLines : undefined)
-        .textOverflow(subtitleMaxLines > 0 ? { overflow: TextOverflow.Ellipsis } : undefined)
+@ComponentV2
+struct FormRowTextColumn {
+  @Param title: string = '';
+  @Param subtitle: string = '';
+  @Param titleBold: boolean = false;
+  @Param monospaceTitle: boolean = false;
+  @Param subtitleMaxLines: number = 4;
+
+  build() {
+    Column({ space: OrcaSpacing.XXS }) {
+      Text(this.title)
+        .fontSize($r('app.float.orca_rowtitle_size'))
+        .lineHeight($r('app.float.orca_rowtitle_line'))
+        .fontWeight(this.titleBold ? FontWeight.Medium : FontWeight.Normal)
+        .fontFamily(this.monospaceTitle ? OrcaTypography.MONO_FAMILY : undefined)
+        .fontColor($r('app.color.orca_foreground'))
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.subtitle) {
+        Text(this.subtitle)
+          .fontSize($r('app.float.orca_meta_size'))
+          .lineHeight($r('app.float.orca_meta_line'))
+          .fontColor($r('app.color.orca_muted'))
+          .maxLines(this.subtitleMaxLines > 0 ? this.subtitleMaxLines : undefined)
+          .textOverflow(this.subtitleMaxLines > 0 ? { overflow: TextOverflow.Ellipsis } : undefined)
+      }
     }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
   }
-  .layoutWeight(1)
-  .alignItems(HorizontalAlign.Start)
 }
 
 @ComponentV2
@@ -66,10 +73,19 @@ export struct OrcaToggleRow {
     Column() {
       Row({ space: OrcaSpacing.MD }) {
         if (this.leadingSymbol !== null) {
-          formRowLeadingBadge(this.leadingSymbol, this.leadingSymbolColor)
+          FormRowLeadingBadge({
+            symbol: this.leadingSymbol,
+            iconColor: this.leadingSymbolColor
+          })
         }
 
-        formRowTextColumn(this.title, this.subtitle, true, this.monospaceTitle, this.subtitleMaxLines)
+        FormRowTextColumn({
+          title: this.title,
+          subtitle: this.subtitle,
+          titleBold: true,
+          monospaceTitle: this.monospaceTitle,
+          subtitleMaxLines: this.subtitleMaxLines
+        })
 
         Toggle({ type: ToggleType.Switch, isOn: this.isOn })
           .selectedColor($r('app.color.orca_blue'))
@@ -120,10 +136,18 @@ export struct OrcaSelectRow {
     Column() {
       Row({ space: OrcaSpacing.MD }) {
         if (this.leadingSymbol !== null) {
-          formRowLeadingBadge(this.leadingSymbol, this.leadingSymbolColor)
+          FormRowLeadingBadge({
+            symbol: this.leadingSymbol,
+            iconColor: this.leadingSymbolColor
+          })
         }
 
-        formRowTextColumn(this.title, this.subtitle, this.selected, false)
+        FormRowTextColumn({
+          title: this.title,
+          subtitle: this.subtitle,
+          titleBold: this.selected,
+          monospaceTitle: false
+        })
 
         if (this.selected) {
           SymbolGlyph($r('sys.symbol.checkmark'))

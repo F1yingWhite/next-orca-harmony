@@ -5,9 +5,10 @@ import { HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { SPRING_SNAPPY } from '../../ui/OrcaMotion';
 import { OrcaBadgeIconButton, OrcaIconButton } from '../../ui/OrcaPrimitives';
 import { OrcaActivityGlyph, OrcaLiveState } from '../../ui/OrcaStatusIndicator';
-import { OrcaIconSize, OrcaSpacing, OrcaTypography } from '../../ui/OrcaTheme';
+import { OrcaIconSize, OrcaSpacing, OrcaTouch, OrcaTypography } from '../../ui/OrcaTheme';
 import { BotAvatarView } from '../../ui/StatusViews';
 
 @ComponentV2
@@ -19,6 +20,7 @@ export struct SessionHeaderBar {
   @Param activeBot: HomeRow | null = null;
   @Param agentId: string = '';
   @Param breakpoint: BreakpointType = 'sm';
+  @Param paneCompact: boolean = false;
   @Param botPendingCount: number = 0;
   @Param hasHost: boolean = false;
   @Param tabCount: number = 0;
@@ -40,10 +42,19 @@ export struct SessionHeaderBar {
   @Param alwaysShowFullMessages: boolean = false;
   @Param canStop: boolean = false;
   @Param stoppingTurn: boolean = false;
+  @Param showSidebarToggle: boolean = false;
+  @Param sidebarCollapsed: boolean = false;
+  @Param hostDisconnected: boolean = false;
+  @Param hostAuthFailed: boolean = false;
+  @Param hostReconnecting: boolean = false;
+  @Param hostStatusText: string = '';
 
   @Local private backBounceTrigger: number = 0;
+  @Local private titleSwipeOffsetX: number = 0;
 
   @Event onBackTap: () => void = () => {};
+  @Event onSwipeTab: (delta: number) => void = (_delta: number) => {};
+  @Event onToggleSidebar: () => void = () => {};
   @Event onCloseHub: () => void = () => {};
   @Event onOpenBotItems: () => void = () => {};
   @Event onOpenBotChats: () => void = () => {};
@@ -87,19 +98,21 @@ export struct SessionHeaderBar {
               .onClick(() => this.onContinueInChat())
           }
           MenuItem({
-            startIcon: this.terminalMode === 'desktop' ? $r('app.media.orca_phone') : $r('app.media.orca_desktop'),
+            symbolStartIcon: new SymbolGlyphModifier(
+              this.terminalMode === 'desktop' ? $r('sys.symbol.phone') : $r('sys.symbol.desktop')
+            ),
             content: this.terminalMode === 'desktop'
               ? t('session.screen.switchToPhone')
               : t('session.screen.switchToDesktop')
           })
             .onClick(() => this.onToggleDisplayMode())
           MenuItem({
-            startIcon: $r('app.media.orca_rename'),
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')),
             content: t('session.screen.rename')
           })
             .onClick(() => this.onRename())
           MenuItem({
-            startIcon: $r('app.media.orca_erase'),
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.eraser_line')),
             content: t('session.screen.clearTerminal')
           })
             .onClick(() => this.onClearTerminal())
@@ -122,7 +135,7 @@ export struct SessionHeaderBar {
           }
           if (this.canRenameChatSession) {
             MenuItem({
-              startIcon: $r('app.media.orca_rename'),
+              symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')),
               content: t('session.screen.rename')
             })
               .onClick(() => this.onRename())
@@ -133,15 +146,23 @@ export struct SessionHeaderBar {
       if (
         (this.workspaceMenuAllowed && this.supportsAiVault) ||
         this.workspaceMenuAllowed ||
-        this.hasMultipleTerminalOrSplit
+        this.hasMultipleTerminalOrSplit ||
+        (this.isCompactPane() && !this.activeBot)
       ) {
         MenuItemGroup() {
-          if (this.workspaceMenuAllowed && this.supportsAiVault) {
+          if ((this.workspaceMenuAllowed && this.supportsAiVault) || (this.isCompactPane() && !this.activeBot)) {
             MenuItem({
               symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
               content: t('session.screen.agentHistory')
             })
               .onClick(() => this.onOpenHistory())
+          }
+          if (this.isCompactPane() && !this.activeBot) {
+            MenuItem({
+              symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.FILES),
+              content: t('session.screen.files')
+            })
+              .onClick(() => this.onOpenFiles())
           }
           if (this.workspaceMenuAllowed) {
             MenuItem({
@@ -152,7 +173,7 @@ export struct SessionHeaderBar {
           }
           if (this.hasMultipleTerminalOrSplit) {
             MenuItem({
-              startIcon: $r('app.media.orca_columns'),
+              symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_split_3x1')),
               content: t('session.screen.terminalLayout')
             })
               .onClick(() => this.onOpenLayout())
@@ -191,14 +212,16 @@ export struct SessionHeaderBar {
       if (this.canCloseCurrentTab) {
         MenuItemGroup() {
           MenuItem({
-            startIcon: $r('app.media.orca_close'),
+            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.CLOSE)
+              .fontColor([$r('app.color.orca_destructive')]),
             content: t('session.screen.closeTab')
           })
             .contentFontColor($r('app.color.orca_destructive'))
             .onClick(() => this.onCloseCurrentTab())
           if (this.hasOtherClosableTabs) {
             MenuItem({
-              startIcon: $r('app.media.orca_copyx'),
+              symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.xmark_circle'))
+                .fontColor([$r('app.color.orca_destructive')]),
               content: t('session.screen.closeOtherTabs')
             })
               .contentFontColor($r('app.color.orca_destructive'))
@@ -214,70 +237,81 @@ export struct SessionHeaderBar {
   private botSecondaryMenu() {
     Menu() {
       if (this.canStop) {
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.VOICE_STOP)
-            .fontColor([$r('app.color.orca_destructive')]),
-          content: this.stoppingTurn ? t('chat.stopButton.stoppingState') : t('session.screen.stopTurn')
-        })
-          .contentFontColor($r('app.color.orca_destructive'))
-          .enabled(!this.stoppingTurn)
-          .onClick(() => {
-            if (!this.stoppingTurn) {
-              this.onStopTurn();
-            }
+        MenuItemGroup() {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.VOICE_STOP)
+              .fontColor([$r('app.color.orca_destructive')]),
+            content: this.stoppingTurn ? t('chat.stopButton.stoppingState') : t('session.screen.stopTurn')
           })
+            .contentFontColor($r('app.color.orca_destructive'))
+            .enabled(!this.stoppingTurn)
+            .onClick(() => {
+              if (!this.stoppingTurn) {
+                this.onStopTurn();
+              }
+            })
+        }
       }
-      MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
-        content: t('session.screen.chatsHistory')
-      })
-        .onClick(() => this.onOpenBotChats())
-      MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.FILES),
-        content: t('session.screen.files')
-      })
-        .onClick(() => this.onOpenBotFiles())
-      MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.AUTOMATIONS),
-        content: t('session.screen.automations')
-      })
-        .onClick(() => this.onOpenBotAutomations())
-      if (this.chatMode) {
+      MenuItemGroup() {
+        if (this.isCompactPane() && this.botPendingCount === 0) {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.ITEMS),
+            content: t('session.screen.botItems')
+          })
+            .onClick(() => this.onOpenBotItems())
+        }
         MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier(
-            this.alwaysShowFullMessages ? $r('sys.symbol.checkmark_circle_fill') : OrcaIcons.PLAN
-          ).fontColor([
-            this.alwaysShowFullMessages ? $r('app.color.orca_blue') : $r('app.color.orca_foreground')
-          ]),
-          content: t('session.screen.alwaysShowFullMessages')
+          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
+          content: t('session.screen.chatsHistory')
         })
-          .onClick(() => this.onToggleAlwaysShowFullMessages())
+          .onClick(() => this.onOpenBotChats())
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.FILES),
+          content: t('session.screen.files')
+        })
+          .onClick(() => this.onOpenBotFiles())
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.AUTOMATIONS),
+          content: t('session.screen.automations')
+        })
+          .onClick(() => this.onOpenBotAutomations())
+      }
+      if (this.chatMode) {
+        MenuItemGroup() {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier(
+              this.alwaysShowFullMessages ? $r('sys.symbol.checkmark_circle_fill') : OrcaIcons.PLAN
+            ).fontColor([
+              this.alwaysShowFullMessages ? $r('app.color.orca_blue') : $r('app.color.orca_foreground')
+            ]),
+            content: t('session.screen.alwaysShowFullMessages')
+          })
+            .onClick(() => this.onToggleAlwaysShowFullMessages())
+        }
       }
     }
   }
 
-  @Builder
-  private agentSecondaryMenu() {
-    Menu() {
-      MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
-        content: t('session.screen.agentHistory')
-      })
-        .onClick(() => this.onOpenHistory())
-      MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.FILES),
-        content: t('session.screen.files')
-      })
-        .onClick(() => this.onOpenFiles())
+  private isCompactPane(): boolean {
+    return this.paneCompact || this.breakpoint === 'sm';
+  }
+
+  private resetTitleSwipeOffset(): void {
+    try {
+      this.getUIContext().animateTo({ curve: SPRING_SNAPPY }, () => {
+        this.titleSwipeOffsetX = 0;
+      });
+    } catch {
+      this.titleSwipeOffsetX = 0;
     }
   }
 
   build() {
-    Row({ space: this.breakpoint === 'sm' ? OrcaSpacing.XS : OrcaSpacing.SM }) {
+    Row({ space: this.isCompactPane() ? OrcaSpacing.XS : OrcaSpacing.SM }) {
       OrcaIconButton({
         symbol: $r('sys.symbol.chevron_backward'),
         iconSize: OrcaIconSize.XL,
-        buttonSize: this.breakpoint === 'sm' ? 36 : 40,
+        buttonSize: this.isCompactPane() ? 36 : 40,
         glass: true,
         bounceTrigger: this.backBounceTrigger,
         a11yLabel: t('session.screen.back'),
@@ -287,6 +321,20 @@ export struct SessionHeaderBar {
           this.onBackTap();
         }
       })
+
+      if (this.showSidebarToggle) {
+        OrcaIconButton({
+          symbol: this.sidebarCollapsed ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.close_sidebar'),
+          iconSize: OrcaIconSize.LG,
+          buttonSize: this.isCompactPane() ? 36 : 40,
+          glass: true,
+          a11yLabel: this.sidebarCollapsed ? t('home.harmony.toggleSidebar') : t('home.sidebar.closeSidebar'),
+          onTap: () => {
+            this.onCloseHub();
+            this.onToggleSidebar();
+          }
+        })
+      }
 
       if (this.activeBot) {
         BotAvatarView({
@@ -309,18 +357,35 @@ export struct SessionHeaderBar {
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.orca_foreground'))
           .maxLines(1)
+          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (!getWindowMetrics().windowHeightCompact) {
           Row({ space: 5 }) {
-            if (this.liveState === 'working' || this.liveState === 'monitoring' || this.liveState === 'needs_you') {
+            if (this.hostDisconnected) {
+              SymbolGlyph(
+                this.hostReconnecting
+                  ? $r('sys.symbol.arrow_clockwise')
+                  : $r('sys.symbol.exclamationmark_triangle_fill')
+              )
+                .fontSize(11)
+                .fontColor([
+                  this.hostAuthFailed
+                    ? $r('app.color.orca_destructive')
+                    : $r('app.color.orca_question')
+                ])
+            } else if (this.liveState === 'working' || this.liveState === 'monitoring' || this.liveState === 'needs_you') {
               OrcaActivityGlyph({
                 state: this.liveState,
                 glyphSize: 11
               })
             }
-            Text(this.subtitle)
+            Text(this.hostDisconnected && this.hostStatusText ? this.hostStatusText : this.subtitle)
               .fontSize($r('app.float.orca_badge_size'))
-              .fontColor($r('app.color.orca_muted'))
+              .fontColor(
+                this.hostDisconnected
+                  ? (this.hostAuthFailed ? $r('app.color.orca_destructive') : $r('app.color.orca_question'))
+                  : $r('app.color.orca_muted')
+              )
               .maxLines(1)
               .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -333,25 +398,49 @@ export struct SessionHeaderBar {
       .layoutWeight(1)
       .constraintSize({ minWidth: 0 })
       .alignItems(HorizontalAlign.Start)
+      .translate({ x: this.titleSwipeOffsetX })
       .onTouch(() => {
         this.onCloseHub();
       })
+      .gesture(
+        PanGesture({ direction: PanDirection.Horizontal, distance: 40 })
+          .onActionUpdate((event: GestureEvent) => {
+            if (this.tabCount <= 1) {
+              this.titleSwipeOffsetX = Math.max(-10, Math.min(10, event.offsetX * 0.2));
+              return;
+            }
+            this.titleSwipeOffsetX = Math.max(-28, Math.min(28, event.offsetX * 0.35));
+          })
+          .onActionEnd((event: GestureEvent) => {
+            const offsetX = event.offsetX;
+            this.resetTitleSwipeOffset();
+            if (this.tabCount <= 1 || Math.abs(offsetX) < 40) {
+              return;
+            }
+            this.onSwipeTab(offsetX > 0 ? -1 : 1);
+          })
+          .onActionCancel(() => {
+            this.resetTitleSwipeOffset();
+          })
+      )
       .bindMenu(this.sessionMenu())
 
       if (this.activeBot) {
-        OrcaBadgeIconButton({
-          symbol: OrcaIcons.ITEMS,
-          badgeCount: this.botPendingCount,
-          badgeTone: 'question',
-          iconSize: OrcaIconSize.LG,
-          buttonSize: this.breakpoint === 'sm' ? 36 : 40,
-          glass: true,
-          iconColor: $r('app.color.orca_button_secondary_fg'),
-          a11yLabel: t('session.screen.botItems'),
-          onTap: () => this.onOpenBotItems()
-        })
+        if (!this.isCompactPane() || this.botPendingCount > 0) {
+          OrcaBadgeIconButton({
+            symbol: OrcaIcons.ITEMS,
+            badgeCount: this.botPendingCount,
+            badgeTone: 'question',
+            iconSize: OrcaIconSize.LG,
+            buttonSize: this.isCompactPane() ? 36 : 40,
+            glass: true,
+            iconColor: $r('app.color.orca_button_secondary_fg'),
+            a11yLabel: t('session.screen.botItems'),
+            onTap: () => this.onOpenBotItems()
+          })
+        }
 
-        if (this.breakpoint !== 'sm') {
+        if (!this.isCompactPane()) {
           OrcaIconButton({
             symbol: OrcaIcons.HISTORY,
             iconSize: OrcaIconSize.LG,
@@ -388,9 +477,10 @@ export struct SessionHeaderBar {
             .width('100%')
             .height('100%')
           }
-          .width(this.breakpoint === 'sm' ? 36 : 40)
-          .height(this.breakpoint === 'sm' ? 36 : 40)
+          .width(this.isCompactPane() ? 36 : 40)
+          .height(this.isCompactPane() ? 36 : 40)
           .padding(0)
+          .responseRegion({ x: -4, y: -4, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
           .accessibilityText(t('session.screen.botTools'))
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
           .border({ width: 0.5, color: $r('app.color.orca_border') })
@@ -404,7 +494,59 @@ export struct SessionHeaderBar {
           .bindMenu(this.botSecondaryMenu())
         }
       } else {
-        if (this.showSessionMenu) {
+        if (this.isTerminalSession && this.chatAction === 'toggle' && this.hasProviderId) {
+          if (!this.isCompactPane()) {
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 5 }) {
+                SymbolGlyph(this.chatMode ? OrcaIcons.TUI : OrcaIcons.CHAT)
+                  .fontSize(OrcaIconSize.MD)
+                  .fontColor([$r('app.color.orca_button_secondary_fg')])
+                Text(this.chatMode ? 'TUI' : t('terminal.hub.chat'))
+                  .fontSize($r('app.float.orca_buttoncompact_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_button_secondary_fg'))
+                  .maxLines(1)
+                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+              }
+              .alignItems(VerticalAlign.Center)
+              .justifyContent(FlexAlign.Center)
+            }
+            .height(40)
+            .padding({ left: 10, right: 10 })
+            .responseRegion({ x: -2, y: -2, width: '106%', height: OrcaTouch.ICON_BUTTON })
+            .backgroundColor($r('app.color.orca_button_secondary_bg'))
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .enabled(this.menuEnabled)
+            .opacity(this.menuEnabled ? 1 : 0.45)
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
+              pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .hoverEffect(HoverEffect.Scale)
+            .accessibilityText(this.chatMode ? t('session.screen.switchToTui') : t('session.screen.switchToChat'))
+            .onClick(() => {
+              this.onCloseHub();
+              this.onToggleChatMode();
+            })
+          } else {
+            OrcaIconButton({
+              symbol: this.chatMode ? OrcaIcons.TUI : OrcaIcons.CHAT,
+              iconSize: OrcaIconSize.LG,
+              buttonSize: 36,
+              glass: true,
+              isEnabled: this.menuEnabled,
+              a11yLabel: this.chatMode ? t('session.screen.switchToTui') : t('session.screen.switchToChat'),
+              onTap: () => {
+                this.onCloseHub();
+                this.onToggleChatMode();
+              }
+            })
+          }
+        }
+
+        if (this.showSessionMenu || this.isCompactPane()) {
           Button({ type: ButtonType.Circle }) {
             Stack({ alignContent: Alignment.Center }) {
               SymbolGlyph($r('sys.symbol.ellipsis_circle'))
@@ -414,9 +556,10 @@ export struct SessionHeaderBar {
             .width('100%')
             .height('100%')
           }
-          .width(this.breakpoint === 'sm' ? 36 : 40)
-          .height(this.breakpoint === 'sm' ? 36 : 40)
+          .width(this.isCompactPane() ? 36 : 40)
+          .height(this.isCompactPane() ? 36 : 40)
           .padding(0)
+          .responseRegion({ x: -4, y: -4, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
           .accessibilityText(t('common.more'))
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
           .border({ width: 0.5, color: $r('app.color.orca_border') })
@@ -430,7 +573,7 @@ export struct SessionHeaderBar {
           .bindMenu(this.sessionMenu())
         }
 
-        if (this.breakpoint !== 'sm') {
+        if (!this.isCompactPane()) {
           OrcaIconButton({
             symbol: OrcaIcons.HISTORY,
             iconSize: OrcaIconSize.LG,
@@ -451,36 +594,12 @@ export struct SessionHeaderBar {
             a11yLabel: t('session.screen.files'),
             onTap: () => this.onOpenFiles()
           })
-        } else {
-          Button({ type: ButtonType.Circle }) {
-            Stack({ alignContent: Alignment.Center }) {
-              SymbolGlyph($r('sys.symbol.square_grid_2x2'))
-                .fontSize(OrcaIconSize.LG)
-                .fontColor([$r('app.color.orca_button_secondary_fg')])
-            }
-            .width('100%')
-            .height('100%')
-          }
-          .width(this.breakpoint === 'sm' ? 36 : 40)
-          .height(this.breakpoint === 'sm' ? 36 : 40)
-          .padding(0)
-          .accessibilityText(t('session.screen.workspaceTools'))
-          .backgroundColor($r('app.color.orca_button_secondary_bg'))
-          .border({ width: 0.5, color: $r('app.color.orca_border') })
-          .stateEffect(false)
-          .stateStyles({
-            normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
-            pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-          })
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
-          .onTouch(() => this.onCloseHub())
-          .bindMenu(this.agentSecondaryMenu())
         }
       }
 
       if (this.hasHost) {
         Button({ type: ButtonType.Capsule }) {
-          Row({ space: 5 }) {
+          Row({ space: this.isCompactPane() ? 4 : 5 }) {
             SymbolGlyph(OrcaIcons.TABS)
               .fontSize(OrcaIconSize.MD)
               .fontColor([$r('app.color.orca_button_secondary_fg')])
@@ -492,9 +611,10 @@ export struct SessionHeaderBar {
           .alignItems(VerticalAlign.Center)
           .justifyContent(FlexAlign.Center)
         }
-        .constraintSize({ minWidth: this.breakpoint === 'sm' ? 46 : 52 })
-        .height(this.breakpoint === 'sm' ? 36 : 40)
-        .padding({ left: this.breakpoint === 'sm' ? 8 : 10, right: this.breakpoint === 'sm' ? 8 : 10 })
+        .constraintSize({ minWidth: this.isCompactPane() ? 42 : 52 })
+        .height(this.isCompactPane() ? 36 : 40)
+        .padding({ left: this.isCompactPane() ? 7 : 10, right: this.isCompactPane() ? 7 : 10 })
+        .responseRegion({ x: -2, y: -4, width: '108%', height: OrcaTouch.ICON_BUTTON })
         .backgroundColor($r('app.color.orca_button_secondary_bg'))
         .border({ width: 0.5, color: $r('app.color.orca_border') })
         .stateEffect(false)
@@ -510,7 +630,11 @@ export struct SessionHeaderBar {
     }
     .width('100%')
     .height((getWindowMetrics().windowHeightCompact ? 46 : 56) + getWindowMetrics().statusBarHeightVp)
-    .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: getWindowMetrics().statusBarHeightVp })
+    .padding({
+      left: OrcaSpacing.SM + getWindowMetrics().cutoutLeftVp,
+      right: OrcaSpacing.SM + getWindowMetrics().cutoutRightVp,
+      top: getWindowMetrics().statusBarHeightVp
+    })
     .backgroundColor(this.chatMode ? $r('app.color.orca_chat_canvas') : $r('app.color.orca_background'))
     .border({ width: { bottom: 0.5 }, color: $r('app.color.orca_separator') })
   }

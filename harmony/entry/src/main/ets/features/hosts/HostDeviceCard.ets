@@ -332,6 +332,7 @@ export struct HostDeviceCardActions {
       }
       .layoutWeight(1)
       .height(38)
+      .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
       .backgroundColor($r('app.color.orca_button_secondary_bg'))
       .stateEffect(false)
       .stateStyles({
@@ -354,6 +355,7 @@ export struct HostDeviceCardActions {
       )
         .layoutWeight(1)
         .height(38)
+        .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
         .fontSize($r('app.float.orca_meta_size'))
         .fontWeight(FontWeight.Medium)
         .backgroundColor($r('app.color.orca_button_secondary_bg'))

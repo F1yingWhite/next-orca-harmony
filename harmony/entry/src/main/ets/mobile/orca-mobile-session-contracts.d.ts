@@ -67,6 +67,7 @@ export type MobileNativeChatSnapshot = {
 
 export type MobileChatSubscriptionController = {
   loadEarlier(): Promise<boolean>
+  reacquireHold?: () => void
   dispose(): void
 }
 
@@ -76,6 +77,7 @@ export type MobileStructuredChatControllerArgs = {
   capabilities?: string[]
   onUpdate: (snapshot: MobileStructuredChatSnapshot) => void
   onMethodNotFound: () => void
+  subscribeRetryNow?: (retryNow: () => void) => () => void
 }
 
 export type MobileNativeChatControllerArgs = {

@@ -21,7 +21,7 @@ import {
   safeBottomInset
 } from '../../ui/OrcaTheme';
 import { EmptyStateView, OfflineBanner, SectionHeaderView } from '../../ui/StatusViews';
-import { FeedActionCard, FEED_SUBMIT_MULTI_OPTION_ID } from './FeedActionCard';
+import { FeedActionCard, FEED_SUBMIT_MULTI_OPTION_ID, stripMarkdownPreview } from './FeedActionCard';
 
 function feedItemRenderKey(item: FeedItemModel, idx: number): string {
   const stripBusy = item.actionStrip?.busy ? 1 : 0;
@@ -120,7 +120,7 @@ export struct FeedTabView {
   }
 
   private horizontalPadding(): number {
-    return horizontalInset(this.effectiveBreakpoint());
+    return horizontalInset(this.effectiveBreakpoint(), this.inSplitPane);
   }
 
   private maskFeedTextField(text: string, rawHostName: string, maskedHostName: string): string {
@@ -314,7 +314,7 @@ export struct FeedTabView {
               .width('100%')
 
             if (((this.customReplyItem?.actionStrip?.promptText || this.customReplyItem?.detail) ?? '').trim().length > 0) {
-              Text(this.store.maskText((this.customReplyItem?.actionStrip?.promptText || this.customReplyItem?.detail) ?? ''))
+              Text(stripMarkdownPreview(this.store.maskText((this.customReplyItem?.actionStrip?.promptText || this.customReplyItem?.detail) ?? '')))
                 .fontSize($r('app.float.orca_meta_size'))
                 .lineHeight($r('app.float.orca_meta_line'))
                 .fontColor($r('app.color.orca_muted'))

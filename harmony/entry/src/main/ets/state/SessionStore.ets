@@ -53,6 +53,7 @@ import { DraftStore } from '../persistence/draft-store';
 import { findNotificationPaneTab } from '../notifications/notification-route';
 import { PairedHost } from '../persistence/host-store';
 import { executeWithReconnectRetry } from '../transport/logical-transport';
+import { appLifecycleBus } from '../transport/network-monitor';
 import { AgentSessionCreateRequest, PickedAttachment, SystemKitsFacade } from '../platform/contracts';
 import { BotSettingsPatch } from '../application/home-catalog';
 import { readResult, RpcRefusal } from '../protocol/reply-readers';
@@ -123,7 +124,9 @@ export class SessionStore {
   private chatRevision: number = 0;
   private chatTimer: number = -1;
   private chatController: MobileChatSubscriptionController | null = null;
+  private chatConnectionUnsub: (() => void) | null = null;
   private chatPollingFallback: boolean = false;
+  private chatPollPermanentFailure: boolean = false;
   private lastChatError: string = '';
   private chatPollFailures: number = 0;
   private workerStream: string = '';
@@ -1409,12 +1412,29 @@ export class SessionStore {
       return;
     }
     const revision = this.chatRevision;
-    const rpcClient = toRpcClientPort(service.client(host.id));
+    const transport = service.client(host.id);
+    const rpcClient = toRpcClientPort(transport);
     if (!session.terminal) {
       this.chatController = createMobileStructuredChatController({
         client: rpcClient,
         sessionId: session.providerId,
         capabilities: service.capabilities.get(host.id) ?? [],
+        subscribeRetryNow: (retryNow: () => void): (() => void) => {
+          const unsubForeground = appLifecycleBus.subscribe((fg: boolean) => {
+            if (fg) {
+              retryNow();
+            }
+          });
+          const unsubConnected = transport.addConnectionListener((connected: boolean) => {
+            if (connected) {
+              retryNow();
+            }
+          });
+          return () => {
+            unsubForeground();
+            unsubConnected();
+          };
+        },
         onUpdate: (snap: MobileStructuredChatSnapshot) => {
           if (revision !== this.chatRevision || !this.currentSession) {
             return;
@@ -1457,9 +1477,19 @@ export class SessionStore {
           if (revision !== this.chatRevision) {
             return;
           }
+          if (this.chatConnectionUnsub) {
+            this.chatConnectionUnsub();
+            this.chatConnectionUnsub = null;
+          }
           this.chatController = null;
           this.chatPollingFallback = true;
+          this.chatPollPermanentFailure = false;
           void this.refreshChat(revision);
+        }
+      });
+      this.chatConnectionUnsub = transport.addConnectionListener((connected: boolean) => {
+        if (connected && revision === this.chatRevision && this.chatController?.reacquireHold) {
+          this.chatController.reacquireHold();
         }
       });
     } else {
@@ -1533,11 +1563,16 @@ export class SessionStore {
   stopChat(): void {
     this.chatRevision++;
     clearTimeout(this.chatTimer);
+    if (this.chatConnectionUnsub) {
+      this.chatConnectionUnsub();
+      this.chatConnectionUnsub = null;
+    }
     if (this.chatController) {
       this.chatController.dispose();
       this.chatController = null;
     }
     this.chatPollingFallback = false;
+    this.chatPollPermanentFailure = false;
     this.lastChatError = '';
     this.chatPollFailures = 0;
     this.chatHasOlder = false;
@@ -1603,6 +1638,9 @@ export class SessionStore {
           this.chatPollFailures++;
           const errMsg = (error as Error).message || '';
           const permanent = this.isPermanentChatPollError(error as Object);
+          if (permanent) {
+            this.chatPollPermanentFailure = true;
+          }
           hilog.warn(
             0x0001,
             'OrcaChat',
@@ -1626,6 +1664,25 @@ export class SessionStore {
           }
         }
       }
+    }
+  }
+
+  resumeChatPollingIfStopped(hostId?: string): void {
+    if (
+      !this.chatPollingFallback ||
+      this.chatPollPermanentFailure ||
+      !this.currentSession ||
+      this.currentSession.terminal
+    ) {
+      return;
+    }
+    if (hostId && this.catalogStore.currentHost?.id !== hostId) {
+      return;
+    }
+    if (this.chatPollFailures >= 3 || (hostId !== undefined && this.chatPollFailures > 0)) {
+      this.chatPollFailures = 0;
+      clearTimeout(this.chatTimer);
+      void this.refreshChat(this.chatRevision);
     }
   }
 
@@ -1742,7 +1799,7 @@ export class SessionStore {
     const key = session.terminal || session.providerId;
     const client = this.service.client(host.id);
 
-    if (session.terminal && !this.chatMode) {
+    if (session.terminal) {
       if (attachments.length > 0) {
         this.bridge.setBanner(t('session.failure.attachmentUnsupportedType'), true);
         return 'rejected';

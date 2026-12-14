@@ -12,6 +12,7 @@ export const ROUTE_FILES: string = 'files';
 export const ROUTE_MCP: string = 'mcp';
 export const ROUTE_BROWSER: string = 'browser';
 export const ROUTE_SETTINGS: string = 'settings';
+export const ROUTE_SETTINGS_DEFAULT_AGENT_VIEW: string = 'settings/default-agent-view';
 export const ROUTE_SETTINGS_APPEARANCE: string = 'settings/appearance';
 export const ROUTE_SETTINGS_NOTIFICATIONS: string = 'settings/notifications';
 export const ROUTE_SETTINGS_TERMINAL: string = 'settings/terminal';

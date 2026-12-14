@@ -471,7 +471,13 @@ export struct MarkdownMessageView {
   }
 
   @Builder
-  private inlineTextView(raw: string, customSize?: number, customWeight?: FontWeight, customColor?: Resource) {
+  private inlineTextView(
+    raw: string,
+    customSize?: number,
+    customWeight?: FontWeight,
+    customColor?: Resource,
+    fillWidth: boolean = false
+  ) {
     Text() {
       ForEach(parseInlineMarkdown(raw), (span: MdInlineSpan) => {
         if (span.kind === 'code') {
@@ -502,6 +508,9 @@ export struct MarkdownMessageView {
         }
       }, (span: MdInlineSpan, idx: number) => `${idx}:${span.kind}:${span.text.length}`)
     }
+    .width(fillWidth ? '100%' : undefined)
+    .constraintSize({ maxWidth: '100%' })
+    .wordBreak(WordBreak.BREAK_WORD)
     .fontSize(customSize ?? this.fontSize)
     .lineHeight(Math.round((customSize ?? this.fontSize) * 1.48))
     .fontWeight(customWeight ?? FontWeight.Normal)
@@ -528,9 +537,10 @@ export struct MarkdownMessageView {
           ])
           .margin({ top: 3 })
         Column() {
-          this.inlineTextView(itemText.replace(/^\[([ xX])\]\s+/, ''))
+          this.inlineTextView(itemText.replace(/^\[([ xX])\]\s+/, ''), undefined, undefined, undefined, true)
         }
         .layoutWeight(1)
+        .constraintSize({ minWidth: 0 })
         .alignItems(HorizontalAlign.Start)
       } else {
         Text(ordered ? `${itemIndex + 1}.` : '•')
@@ -540,13 +550,15 @@ export struct MarkdownMessageView {
           .fontColor($r('app.color.orca_muted'))
           .constraintSize({ minWidth: ordered ? 18 : 10 })
         Column() {
-          this.inlineTextView(itemText)
+          this.inlineTextView(itemText, undefined, undefined, undefined, true)
         }
         .layoutWeight(1)
+        .constraintSize({ minWidth: 0 })
         .alignItems(HorizontalAlign.Start)
       }
     }
     .width('100%')
+    .constraintSize({ maxWidth: '100%' })
     .alignItems(VerticalAlign.Top)
     .padding({ left: 2 })
   }
@@ -650,7 +662,8 @@ export struct MarkdownMessageView {
               block.text,
               this.headingFontSize(block.level),
               FontWeight.Bold,
-              $r('app.color.orca_foreground')
+              $r('app.color.orca_foreground'),
+              true
             )
           }
           .width('100%')
@@ -670,13 +683,15 @@ export struct MarkdownMessageView {
               .backgroundColor($r('app.color.orca_blue'))
             Column({ space: 4 }) {
               ForEach(block.items, (qLine: string) => {
-                this.inlineTextView(qLine, Math.max(13, this.fontSize - 1), FontWeight.Normal, $r('app.color.orca_muted'))
+                this.inlineTextView(qLine, Math.max(13, this.fontSize - 1), FontWeight.Normal, $r('app.color.orca_muted'), true)
               }, (qLine: string, idx: number) => `q:${idx}:${qLine.length}`)
             }
             .layoutWeight(1)
+            .constraintSize({ minWidth: 0 })
             .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
+          .constraintSize({ maxWidth: '100%' })
           .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
           .borderRadius(OrcaRadius.SURFACE)
           .backgroundColor($r('app.color.orca_chat_panel'))
@@ -697,6 +712,8 @@ export struct MarkdownMessageView {
         }
       }, (block: MdBlock, idx: number) => `${idx}:${block.kind}:${block.text.length}:${block.items.length}`)
     }
+    .width(this.role === 'user' ? undefined : '100%')
+    .constraintSize({ maxWidth: '100%' })
     .alignItems(HorizontalAlign.Start)
     .padding(this.bubblePadding())
     .backgroundColor(this.bubbleBackground())

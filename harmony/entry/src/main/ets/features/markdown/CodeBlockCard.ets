@@ -30,6 +30,73 @@ export struct CodeBlockCard {
     }
   }
 
+  private isDiffBlock(): boolean {
+    const lang = this.language.trim().toLowerCase();
+    if (lang === 'diff' || lang === 'patch' || lang === 'udiff') {
+      return true;
+    }
+    if (lang !== '' && lang !== 'text' && lang !== 'txt') {
+      return false;
+    }
+    const lines = this.code.split('\n');
+    let hasHunk = false;
+    let hasOldFile = false;
+    let hasNewFile = false;
+    let hasAddOrDel = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.startsWith('diff --git ')) {
+        return true;
+      }
+      if (line.startsWith('@@ ') && line.indexOf(' @@', 3) > 0) {
+        hasHunk = true;
+      } else if (line.startsWith('--- ')) {
+        hasOldFile = true;
+      } else if (line.startsWith('+++ ')) {
+        hasNewFile = true;
+      } else if (line.startsWith('+') || line.startsWith('-')) {
+        hasAddOrDel = true;
+      }
+    }
+    return (hasHunk && hasAddOrDel) || (hasOldFile && hasNewFile && hasAddOrDel);
+  }
+
+  private diffLines(): string[] {
+    return this.code.split('\n');
+  }
+
+  private diffLineColor(line: string): ResourceColor {
+    if (line.startsWith('@@')) {
+      return $r('app.color.orca_diff_fold_text');
+    }
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git ') || line.startsWith('index ')) {
+      return $r('app.color.orca_text_tertiary');
+    }
+    if (line.startsWith('+')) {
+      return $r('app.color.orca_diff_added_sign');
+    }
+    if (line.startsWith('-')) {
+      return $r('app.color.orca_diff_deleted_sign');
+    }
+    return $r('app.color.orca_foreground');
+  }
+
+  private diffLineBackground(line: string): ResourceColor {
+    if (line.startsWith('@@')) {
+      return $r('app.color.orca_diff_fold_bg');
+    }
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git ') || line.startsWith('index ')) {
+      return Color.Transparent;
+    }
+    if (line.startsWith('+')) {
+      return $r('app.color.orca_diff_added_bg');
+    }
+    if (line.startsWith('-')) {
+      return $r('app.color.orca_diff_deleted_bg');
+    }
+    return Color.Transparent;
+  }
+
   private handleCopy(): void {
     systemKits.haptics.impact('selection');
     pasteboard.getSystemPasteboard()
@@ -129,19 +196,44 @@ export struct CodeBlockCard {
       .border({ width: { bottom: 0.5 }, color: $r('app.color.orca_separator') })
 
       Scroll() {
-        Text(this.code)
-          .fontFamily(OrcaTypography.MONO_FAMILY)
-          .fontSize($r('app.float.orca_codedense_size'))
-          .lineHeight($r('app.float.orca_codedense_line'))
-          .fontColor($r('app.color.orca_foreground'))
-          .copyOption(CopyOptions.LocalDevice)
-          .padding(12)
+        if (this.isDiffBlock()) {
+          Column() {
+            ForEach(this.diffLines(), (line: string, index: number) => {
+              Text(line.length > 0 ? line : ' ')
+                .fontFamily(OrcaTypography.MONO_FAMILY)
+                .fontSize($r('app.float.orca_codedense_size'))
+                .lineHeight($r('app.float.orca_codedense_line'))
+                .fontColor(this.diffLineColor(line))
+                .backgroundColor(this.diffLineBackground(line))
+                .textAlign(TextAlign.Start)
+                .maxLines(1)
+                .padding({ left: 12, right: 12 })
+                .constraintSize({ minWidth: '100%' })
+                .copyOption(CopyOptions.LocalDevice)
+            }, (line: string, index: number) => `${index}:${line}`)
+          }
+          .padding({ top: 10, bottom: 10 })
+          .alignItems(HorizontalAlign.Start)
+          .constraintSize({ minWidth: '100%' })
+        } else {
+          Text(this.code)
+            .fontFamily(OrcaTypography.MONO_FAMILY)
+            .fontSize($r('app.float.orca_codedense_size'))
+            .lineHeight($r('app.float.orca_codedense_line'))
+            .fontColor($r('app.color.orca_foreground'))
+            .textAlign(TextAlign.Start)
+            .constraintSize({ minWidth: '100%' })
+            .copyOption(CopyOptions.LocalDevice)
+            .padding(12)
+        }
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
       .width('100%')
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
     .borderRadius(OrcaRadius.SURFACE)
     .clip(true)
     .backgroundColor($r('app.color.orca_chat_panel'))

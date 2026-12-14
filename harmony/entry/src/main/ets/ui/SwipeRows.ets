@@ -6,6 +6,7 @@ export struct SettingsRowItem {
   @Param title: string = '';
   @Param subtitle: string = '';
   @Param trailingValue: string = '';
+  @Param trailingDotColor: Resource | null = null;
   @Param showChevron: boolean = true;
   @Param destructive: boolean = false;
   @Param grouped: boolean = false;
@@ -20,12 +21,12 @@ export struct SettingsRowItem {
       if (this.leadingSymbol !== null) {
         Stack({ alignContent: Alignment.Center }) {
           SymbolGlyph(this.leadingSymbol)
-            .fontSize(OrcaIconSize.LG)
+            .fontSize(OrcaIconSize.MD)
             .fontColor([this.destructive ? $r('app.color.orca_destructive') : this.leadingSymbolColor])
         }
-        .width(32)
-        .height(32)
-        .borderRadius(10)
+        .width(28)
+        .height(28)
+        .borderRadius(7)
         .backgroundColor($r('app.color.orca_accent'))
       }
       Column({ space: 2 }) {
@@ -47,13 +48,33 @@ export struct SettingsRowItem {
       .alignItems(HorizontalAlign.Start)
 
       if (this.trailingValue) {
-        Text(this.trailingValue)
-          .fontSize($r('app.float.orca_rowsubtitle_size'))
-          .fontColor($r('app.color.orca_muted'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .textAlign(TextAlign.End)
-          .constraintSize({ maxWidth: '40%' })
+        if (this.trailingDotColor !== null) {
+          Row({ space: OrcaSpacing.XSM }) {
+            Row()
+              .width(7)
+              .height(7)
+              .borderRadius(99)
+              .backgroundColor(this.trailingDotColor)
+            Text(this.trailingValue)
+              .fontSize($r('app.float.orca_rowsubtitle_size'))
+              .fontColor($r('app.color.orca_muted'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .textAlign(TextAlign.End)
+              .flexShrink(1)
+              .constraintSize({ minWidth: 0 })
+          }
+          .alignItems(VerticalAlign.Center)
+          .constraintSize({ maxWidth: '42%' })
+        } else {
+          Text(this.trailingValue)
+            .fontSize($r('app.float.orca_rowsubtitle_size'))
+            .fontColor($r('app.color.orca_muted'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .textAlign(TextAlign.End)
+            .constraintSize({ maxWidth: '40%' })
+        }
       }
       if (this.showChevron) {
         SymbolGlyph($r('sys.symbol.chevron_right'))
@@ -62,7 +83,7 @@ export struct SettingsRowItem {
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: 56 })
+    .constraintSize({ minHeight: 52 })
     .padding({ left: 16, right: 16, top: 10, bottom: 10 })
     .backgroundColor(this.grouped ? Color.Transparent : $r('app.color.orca_card'))
     .borderRadius(this.grouped ? 0 : this.cornerRadius)

@@ -746,8 +746,16 @@ function buildStripFromApproval(
   strip.supportsFeedback = true;
   strip.supportsOpenChat = true;
   strip.options = approval.options.map((opt: ApprovalChoice): FeedQuickActionOption => {
-    const isDeny = opt.send === 'deny' || opt.send === 'reject';
-    const isAllow = opt.send === 'allow' || opt.send === 'allow_once';
+    const trimmed = opt.send.trim();
+    const colonIdx = trimmed.lastIndexOf(':');
+    const normalized = (colonIdx >= 0 ? trimmed.slice(colonIdx + 1) : trimmed).toLowerCase();
+    const isDeny =
+      normalized === 'deny' ||
+      normalized === 'decline' ||
+      normalized === 'reject_once' ||
+      normalized === 'reject';
+    const isAllow =
+      normalized === 'allow' || normalized === 'accept' || normalized === 'allow_once';
     return {
       id: opt.send,
       label: opt.label,

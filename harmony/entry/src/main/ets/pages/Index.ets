@@ -8,7 +8,7 @@ import {
   WINDOW_STORAGE_KEYS
 } from '../state/WindowStorageKeys';
 import { AppNavigator } from '../navigation/AppNavigator';
-import { AppRouteCommand, BotDetailRouteParam, BreakpointType, BrowserRouteParam, HostRouteParam, ROUTE_BOT_DETAIL, ROUTE_BROWSER, ROUTE_CONFIRM, ROUTE_DETAIL_HOME, ROUTE_FILES, ROUTE_HOST, ROUTE_MCP, ROUTE_ONBOARDING, ROUTE_PAIR, ROUTE_SESSION, ROUTE_SETTINGS, ROUTE_SETTINGS_ABOUT, ROUTE_SETTINGS_APPEARANCE, ROUTE_SETTINGS_DEMO_MODE, ROUTE_SETTINGS_DEVICES, ROUTE_SETTINGS_DIAGNOSTICS, ROUTE_SETTINGS_NOTIFICATIONS, ROUTE_SETTINGS_SECURITY, ROUTE_SETTINGS_TAILSCALE, ROUTE_SETTINGS_TERMINAL, ROUTE_SETTINGS_WORKSPACES, ROUTE_SOURCE_CONTROL, ROUTE_TASKS, SessionRouteParam, TasksRouteParam, WorkspaceToolParam } from '../navigation/Routes';
+import { AppRouteCommand, BotDetailRouteParam, BreakpointType, BrowserRouteParam, HostRouteParam, ROUTE_BOT_DETAIL, ROUTE_BROWSER, ROUTE_CONFIRM, ROUTE_DETAIL_HOME, ROUTE_FILES, ROUTE_HOST, ROUTE_MCP, ROUTE_ONBOARDING, ROUTE_PAIR, ROUTE_SESSION, ROUTE_SETTINGS, ROUTE_SETTINGS_ABOUT, ROUTE_SETTINGS_APPEARANCE, ROUTE_SETTINGS_DEFAULT_AGENT_VIEW, ROUTE_SETTINGS_DEMO_MODE, ROUTE_SETTINGS_DEVICES, ROUTE_SETTINGS_DIAGNOSTICS, ROUTE_SETTINGS_NOTIFICATIONS, ROUTE_SETTINGS_SECURITY, ROUTE_SETTINGS_TAILSCALE, ROUTE_SETTINGS_TERMINAL, ROUTE_SETTINGS_WORKSPACES, ROUTE_SOURCE_CONTROL, ROUTE_TASKS, SessionRouteParam, TasksRouteParam, WorkspaceToolParam } from '../navigation/Routes';
 import { t } from '../i18n/harmony-i18n';
 import { buildI18nParams } from '../state/SettingsState';
 import { PairedHost } from '../persistence/host-store';
@@ -21,12 +21,16 @@ import {
   OrcaRadius,
   OrcaSpacing,
   OrcaTouch,
+  OrcaTypography,
   orcaScrollBarState,
   orcaScrollBarWidth
 } from '../ui/OrcaTheme';
+import { OrcaActivityGlyph, OrcaLiveState, normalizeOrcaLiveState } from '../ui/OrcaStatusIndicator';
 import { StatusDot } from '../ui/StatusViews';
 import { OnboardingScreen } from '../features/onboarding/OnboardingScreen';
-import { relativePathInsideRoot } from '../mobile/orca-mobile';
+import { HomeRow, relativePathInsideRoot } from '../mobile/orca-mobile';
+import { resolveAgentIcon } from '../mobile/agent-icons';
+import { FeedItemModel } from '../application/feed-action-service';
 import { Workspace } from '../application/agent-catalog-service';
 import { HomeScreen } from '../features/home/HomeScreen';
 import { WorkspacesScreen } from '../features/home/WorkspacesScreen';
@@ -43,6 +47,7 @@ import { FilesScreen } from '../features/files/FilesScreen';
 import { McpServersScreen } from '../features/mcp/McpServersScreen';
 import { BrowserScreen } from '../features/browser/BrowserScreen';
 import { SettingsScreen } from '../features/settings/SettingsScreen';
+import { DefaultAgentViewSettings } from '../features/settings/DefaultAgentViewSettings';
 import { AppearanceSettings } from '../features/settings/AppearanceSettings';
 import { NotificationSettings } from '../features/settings/NotificationSettings';
 import { TerminalSettings } from '../features/settings/TerminalSettings';
@@ -54,6 +59,18 @@ import { DemoModeSettings } from '../features/settings/DemoModeSettings';
 import { LegalDocumentKind } from '../features/legal/legal-content';
 import { LegalDocumentSheet } from '../features/legal/LegalDocumentSheet';
 import { PrivacyConsentDialog } from '../features/legal/PrivacyConsentDialog';
+
+interface QuickResumeEntry {
+  key: string;
+  title: string;
+  subtitle: string;
+  age: string;
+  liveState: OrcaLiveState;
+  needsYou: boolean;
+  agentId: string;
+  feedItem: FeedItemModel | null;
+  catalogRow: HomeRow | null;
+}
 
 @Entry
 @ComponentV2
@@ -74,6 +91,7 @@ struct Index {
   @Local private showOnboarding: boolean = false;
   @Local private navDepth: number = 0;
   @Local private sidebarBounce: number = 0;
+  @Local private splitSidebarCollapsed: boolean = false;
 
   private storeInitialized: boolean = false;
   private syncingSplitDetailRoot: boolean = false;
@@ -86,6 +104,16 @@ struct Index {
   @Computed
   private get is2in1(): boolean {
     return this.metrics.is2in1;
+  }
+
+  @Computed
+  private get isFloatingWindow(): boolean {
+    return this.metrics.isFloatingWindow;
+  }
+
+  @Computed
+  private get windowWidthVp(): number {
+    return this.metrics.windowWidthVp;
   }
 
   @Computed
@@ -128,10 +156,29 @@ struct Index {
     return this.store.catalogStore.deviceSidebarOpen;
   }
 
+  private isXlSplit(): boolean {
+    return !this.isFloatingWindow && this.breakpoint === 'xl';
+  }
+
+  private isSplitEligible(): boolean {
+    if (this.isFloatingWindow) {
+      return false;
+    }
+    if (this.breakpoint === 'xl' || this.breakpoint === 'lg') {
+      return true;
+    }
+    return this.breakpoint === 'md' && this.windowWidthVp >= 720;
+  }
+
+  private showEmbeddedXlSidebar(): boolean {
+    return this.isXlSplit() && !this.splitSidebarCollapsed;
+  }
+
   private shouldShowFloatingSidebarButton(): boolean {
-    return this.breakpoint !== 'xl' &&
+    return !this.isXlSplit() &&
+      !this.splitSidebarCollapsed &&
       this.store.isSidebarVisibleTab(this.activeTab) &&
-      (this.navDepth === 0 || this.deviceSidebarOpen || this.breakpoint !== 'sm');
+      (this.navDepth === 0 || this.deviceSidebarOpen || this.isSplitEligible());
   }
 
   @Computed
@@ -161,10 +208,13 @@ struct Index {
       const prevDepth = this.navDepth;
       this.navDepth = this.nav.depth();
       this.store.setNavDepth(this.navDepth);
-      if (this.navDepth > prevDepth && this.breakpoint === 'sm' && this.store.deviceSidebarOpen) {
+      if (this.navDepth === 0 || this.nav.currentRoute() === ROUTE_DETAIL_HOME) {
+        this.splitSidebarCollapsed = false;
+      }
+      if (this.navDepth > prevDepth && !this.isSplitEligible() && this.store.deviceSidebarOpen) {
         this.store.setDeviceSidebarOpen(false);
       }
-      if (!this.syncingSplitDetailRoot && this.breakpoint === 'xl' && !this.showPrivacyConsent && !this.showOnboarding && this.navDepth === 0) {
+      if (!this.syncingSplitDetailRoot && this.isXlSplit() && !this.showPrivacyConsent && !this.showOnboarding && this.navDepth === 0) {
         this.ensureSplitDetailRoot();
       }
     });
@@ -211,6 +261,7 @@ struct Index {
         });
       } else if (
         route === 'settings' ||
+        route === ROUTE_SETTINGS_DEFAULT_AGENT_VIEW ||
         route === ROUTE_SETTINGS_APPEARANCE ||
         route === ROUTE_SETTINGS_NOTIFICATIONS ||
         route === ROUTE_SETTINGS_TERMINAL ||
@@ -389,10 +440,13 @@ struct Index {
     this.nav.dispatch(command);
   }
 
-  @Monitor('breakpoint')
+  @Monitor('breakpoint', 'isFloatingWindow')
   private onBreakpointChange(): void {
-    if (this.breakpoint === 'sm' && this.navDepth > 0 && this.store.deviceSidebarOpen) {
-      this.store.setDeviceSidebarOpen(false);
+    if (!this.isSplitEligible()) {
+      this.splitSidebarCollapsed = false;
+      if (this.navDepth > 0 && this.store.deviceSidebarOpen) {
+        this.store.setDeviceSidebarOpen(false);
+      }
     }
     this.ensureSplitDetailRoot();
   }
@@ -401,7 +455,7 @@ struct Index {
     if (this.showPrivacyConsent || this.showOnboarding || this.syncingSplitDetailRoot) {
       return;
     }
-    if (this.breakpoint === 'xl') {
+    if (this.isXlSplit()) {
       if (this.nav.depth() === 0) {
         this.syncingSplitDetailRoot = true;
         try {
@@ -410,10 +464,12 @@ struct Index {
           this.syncingSplitDetailRoot = false;
         }
       }
-    } else if (this.nav.depth() === 1 && this.nav.currentRoute() === ROUTE_DETAIL_HOME) {
+    } else if (this.nav.pathStack.getAllPathName().includes(ROUTE_DETAIL_HOME)) {
       this.syncingSplitDetailRoot = true;
       try {
-        this.nav.pop(false);
+        this.nav.pathStack.removeByName(ROUTE_DETAIL_HOME);
+        this.navDepth = this.nav.depth();
+        this.store.setNavDepth(this.navDepth);
       } finally {
         this.syncingSplitDetailRoot = false;
       }
@@ -491,12 +547,15 @@ struct Index {
       this.ensureSplitDetailRoot();
       return true;
     }
-    if (this.breakpoint !== 'xl' && this.deviceSidebarOpen && this.store.isSidebarVisibleTab(this.activeTab)) {
+    if (!this.isXlSplit() && this.deviceSidebarOpen && this.store.isSidebarVisibleTab(this.activeTab)) {
       this.store.setDeviceSidebarOpen(false);
       return true;
     }
-    if (this.breakpoint === 'xl' && this.navDepth <= 1 && this.nav.currentRoute() === ROUTE_DETAIL_HOME) {
+    if (this.isXlSplit() && this.navDepth <= 1 && this.nav.currentRoute() === ROUTE_DETAIL_HOME) {
       return false;
+    }
+    if (this.nav.currentRoute() === ROUTE_SESSION && this.store.onSessionBackRequest) {
+      return this.store.onSessionBackRequest();
     }
     return this.nav.pop();
   }
@@ -511,6 +570,114 @@ struct Index {
       }
     } else if (!res.cancelled) {
       this.store.setBanner(res.message || t('home.harmony.scanFailed'), true);
+    }
+  }
+
+  private quickResumeEntries(): QuickResumeEntry[] {
+    const entries: QuickResumeEntry[] = [];
+    const seenKeys = new Set<string>();
+    const maxItems = 4;
+
+    const feedItems = this.store.feedItems;
+    for (let i = 0; i < feedItems.length && entries.length < maxItems; i++) {
+      const item = feedItems[i];
+      if (item.sourceKind === 'bot-access') {
+        continue;
+      }
+      const dedupeKey = item.botId
+        ? `bot:${item.hostId}:${item.botId}`
+        : `row:${item.hostId}:${item.workspace}:${item.pane || item.id}`;
+      if (seenKeys.has(dedupeKey)) {
+        continue;
+      }
+      seenKeys.add(dedupeKey);
+      const hostLabel = item.hostName ? this.store.displayHostName(item.hostId, item.hostName) : '';
+      const rawSub = item.subtitle || item.detail || '';
+      const subParts: string[] = [];
+      if (hostLabel) {
+        subParts.push(hostLabel);
+      }
+      if (rawSub) {
+        subParts.push(this.store.maskText(rawSub));
+      }
+      entries.push({
+        key: `feed:${item.id}:${item.state}:${item.needsYou}`,
+        title: this.store.maskText(item.title || t('session.screen.terminal')),
+        subtitle: subParts.join(' · '),
+        age: item.age || '',
+        liveState: item.category === 'needs-you' ? 'needs_you' : normalizeOrcaLiveState(item.state),
+        needsYou: item.category === 'needs-you' || item.needsYou > 0,
+        agentId: item.agentType || item.botAgent || '',
+        feedItem: item,
+        catalogRow: null
+      });
+    }
+
+    if (entries.length < maxItems) {
+      const catalogRows = this.store.catalogStore.agentCatalog('').slice();
+      catalogRows.sort((a: HomeRow, b: HomeRow) => {
+        const aOnline = a.hostId && this.store.connectedIds.includes(a.hostId) ? 1 : 0;
+        const bOnline = b.hostId && this.store.connectedIds.includes(b.hostId) ? 1 : 0;
+        if (aOnline !== bOnline) {
+          return bOnline - aOnline;
+        }
+        return (b.activityAt ?? 0) - (a.activityAt ?? 0);
+      });
+      for (let i = 0; i < catalogRows.length && entries.length < maxItems; i++) {
+        const row = catalogRows[i];
+        const hostId = row.hostId ?? '';
+        const dedupeKey = row.botId
+          ? `bot:${hostId}:${row.botId}`
+          : `row:${hostId}:${row.workspace}:${row.pane || row.key || row.title}`;
+        if (seenKeys.has(dedupeKey)) {
+          continue;
+        }
+        seenKeys.add(dedupeKey);
+        const hostLabel = row.desktopName ? this.store.displayHostName(hostId, row.desktopName) : '';
+        const placeOrDetail = row.place || row.detail || '';
+        const subParts: string[] = [];
+        if (hostLabel) {
+          subParts.push(hostLabel);
+        }
+        if (placeOrDetail) {
+          subParts.push(this.store.maskText(placeOrDetail));
+        }
+        const liveState = normalizeOrcaLiveState(row.state ?? '');
+        entries.push({
+          key: `cat:${dedupeKey}:${row.state ?? ''}`,
+          title: this.store.maskText(row.title || t('session.screen.terminal')),
+          subtitle: subParts.join(' · '),
+          age: row.age ?? '',
+          liveState,
+          needsYou: (row.needsYou ?? 0) > 0 || Boolean(row.asking) || liveState === 'needs_you',
+          agentId: row.agentType || row.botAgent || '',
+          feedItem: null,
+          catalogRow: row
+        });
+      }
+    }
+
+    return entries;
+  }
+
+  private async openQuickResumeEntry(entry: QuickResumeEntry): Promise<void> {
+    systemKits.haptics.impact('selection');
+    if (entry.feedItem !== null) {
+      await this.store.openFeedItem(entry.feedItem);
+      return;
+    }
+    if (entry.catalogRow !== null) {
+      if (!entry.catalogRow.botId) {
+        this.store.clearActiveBotState();
+      }
+      const opened = await this.store.openCatalogRow(entry.catalogRow);
+      if (opened) {
+        this.nav.openSession(
+          this.store.currentHost?.id ?? '',
+          this.store.selectedWorkspace,
+          this.store.currentSession?.id ?? ''
+        );
+      }
     }
   }
 
@@ -545,6 +712,112 @@ struct Index {
             .textAlign(TextAlign.Center)
         }
         .alignItems(HorizontalAlign.Center)
+
+        if (this.quickResumeEntries().length > 0) {
+          Column({ space: OrcaSpacing.SM }) {
+            Row({ space: OrcaSpacing.SM }) {
+              Text(
+                this.quickResumeEntries().some((item: QuickResumeEntry) => item.needsYou)
+                  ? t('home.feed.needsYourAction')
+                  : t('home.workspaces.recent')
+              )
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_text_tertiary'))
+                .maxLines(1)
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                .layoutWeight(1)
+              Text(String(this.quickResumeEntries().length))
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_muted'))
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+            }
+            .width('100%')
+            .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS })
+
+            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
+              ForEach(this.quickResumeEntries(), (entry: QuickResumeEntry, idx: number) => {
+                if (idx > 0) {
+                  Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 48 })
+                }
+                Row({ space: OrcaSpacing.MD }) {
+                  if (entry.agentId && resolveAgentIcon(entry.agentId) !== undefined) {
+                    Image(resolveAgentIcon(entry.agentId) as Resource)
+                      .width(OrcaIconSize.LG)
+                      .height(OrcaIconSize.LG)
+                      .accessibilityText(entry.agentId)
+                  } else {
+                    OrcaActivityGlyph({
+                      state: entry.liveState,
+                      glyphSize: 14
+                    })
+                  }
+                  Column({ space: OrcaSpacing.XXS }) {
+                    Text(entry.title)
+                      .fontSize($r('app.float.orca_rowtitle_size'))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.orca_foreground'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (entry.subtitle) {
+                      Text(entry.subtitle)
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .fontColor($r('app.color.orca_muted'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+
+                  if (entry.needsYou) {
+                    Text(t('home.feed.needsYou'))
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.orca_question'))
+                      .backgroundColor($r('app.color.orca_question_tint'))
+                      .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+                      .borderRadius(OrcaRadius.PILL)
+                      .maxLines(1)
+                      .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  } else if (entry.liveState === 'working' || entry.liveState === 'monitoring') {
+                    OrcaActivityGlyph({
+                      state: entry.liveState,
+                      glyphSize: 12
+                    })
+                  } else if (entry.age) {
+                    Text(entry.age)
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontColor($r('app.color.orca_muted'))
+                      .maxLines(1)
+                      .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  }
+
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(OrcaIconSize.MD)
+                    .fontColor([$r('app.color.orca_muted')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+                .alignItems(VerticalAlign.Center)
+                .stateStyles({
+                  normal: { .backgroundColor(Color.Transparent) },
+                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                .hoverEffect(HoverEffect.Highlight)
+                .accessibilityGroup(true)
+                .onClick(() => {
+                  void this.openQuickResumeEntry(entry);
+                })
+              }, (entry: QuickResumeEntry) => entry.key)
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
 
         if (this.store.hosts.length > 0) {
           OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
@@ -726,6 +999,12 @@ struct Index {
           routeHostId: (param as SessionRouteParam | null)?.hostId ?? '',
           routeWorktreeId: (param as SessionRouteParam | null)?.worktreeId ?? '',
           routeSessionKey: (param as SessionRouteParam | null)?.sessionKey ?? '',
+          canToggleSplitSidebar: this.isSplitEligible(),
+          splitSidebarCollapsed: this.splitSidebarCollapsed,
+          onToggleSplitSidebar: () => {
+            this.store.kits?.haptics.impact('selection');
+            this.splitSidebarCollapsed = !this.splitSidebarCollapsed;
+          },
           onBack: () => {
             this.nav.pop();
           },
@@ -828,6 +1107,13 @@ struct Index {
             this.nav.push(route);
           }
         })
+      } else if (name === ROUTE_SETTINGS_DEFAULT_AGENT_VIEW) {
+        DefaultAgentViewSettings({
+          store: this.store,
+          onBack: () => {
+            this.nav.pop();
+          }
+        })
       } else if (name === ROUTE_SETTINGS_APPEARANCE) {
         AppearanceSettings({
           store: this.store,
@@ -922,10 +1208,19 @@ struct Index {
     .hideTitleBar(true)
     .backgroundColor($r('app.color.orca_background'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .onBackPressed(() => {
+      if (name === ROUTE_SESSION && this.store.onSessionBackRequest) {
+        return this.store.onSessionBackRequest();
+      }
+      return false;
+    })
     .onDisAppear(() => {
       this.navDepth = this.nav.depth();
       this.store.setNavDepth(this.navDepth);
-      if (!this.syncingSplitDetailRoot && this.breakpoint === 'xl' && !this.showPrivacyConsent && !this.showOnboarding && this.navDepth === 0) {
+      if (this.navDepth === 0 || this.nav.currentRoute() === ROUTE_DETAIL_HOME) {
+        this.splitSidebarCollapsed = false;
+      }
+      if (!this.syncingSplitDetailRoot && this.isXlSplit() && !this.showPrivacyConsent && !this.showOnboarding && this.navDepth === 0) {
         this.ensureSplitDetailRoot();
       }
     })
@@ -955,7 +1250,7 @@ struct Index {
         Stack({ alignContent: Alignment.TopStart }) {
           Row() {
             Column() {
-              if (this.breakpoint === 'xl') {
+              if (this.showEmbeddedXlSidebar()) {
                 DeviceSidebar({
                   store: this.store,
                   breakpoint: this.breakpoint,
@@ -973,7 +1268,7 @@ struct Index {
                 })
               }
             }
-            .width(this.breakpoint === 'xl' ? 256 : 0)
+            .width(this.showEmbeddedXlSidebar() ? 256 : 0)
             .height('100%')
             .clip(true)
 
@@ -1013,7 +1308,7 @@ struct Index {
                 })
               }
               .mode(
-                (this.breakpoint === 'xl' || (this.breakpoint !== 'sm' && this.navDepth > 0))
+                !this.splitSidebarCollapsed && (this.isXlSplit() || (this.isSplitEligible() && this.navDepth > 0))
                   ? NavigationMode.Split
                   : NavigationMode.Stack
               )
@@ -1035,7 +1330,7 @@ struct Index {
           .height('100%')
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-          if (this.breakpoint !== 'xl' && this.deviceSidebarOpen && this.store.isSidebarVisibleTab(this.activeTab)) {
+          if (!this.isXlSplit() && this.deviceSidebarOpen && this.store.isSidebarVisibleTab(this.activeTab)) {
             Column()
               .width('100%')
               .height('100%')
@@ -1130,10 +1425,26 @@ struct Index {
       }
     })
     .keyboardShortcut(FunctionKey.ESC, [], () => {
+      if (
+        !this.legalSheetOpen &&
+        !this.showPrivacyConsent &&
+        !this.showOnboarding &&
+        !(
+          !this.isXlSplit() &&
+          this.deviceSidebarOpen &&
+          this.store.isSidebarVisibleTab(this.activeTab)
+        ) &&
+        this.nav.currentRoute() === ROUTE_SESSION &&
+        this.store.onSessionEscapeKey
+      ) {
+        if (this.store.onSessionEscapeKey()) {
+          return;
+        }
+      }
       this.onBackPress();
     })
     .keyboardShortcut('b', [ModifierKey.CTRL], () => {
-      if (!this.showPrivacyConsent && !this.showOnboarding && this.breakpoint !== 'xl' && this.store.isSidebarVisibleTab(this.activeTab)) {
+      if (!this.showPrivacyConsent && !this.showOnboarding && !this.isXlSplit() && this.store.isSidebarVisibleTab(this.activeTab)) {
         this.store.kits?.haptics.impact('light');
         this.store.toggleDeviceSidebar();
       }

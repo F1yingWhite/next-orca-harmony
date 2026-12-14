@@ -10,11 +10,11 @@ import {
 } from '../../tailscale/tailscale-types';
 import { OrcaInlineBanner, OrcaToggleRow } from '../../ui/OrcaFormRows';
 import {
-  OrcaGroupedCard,
   OrcaPrimaryButton,
   OrcaSecondaryButton,
   OrcaStatusPill
 } from '../../ui/OrcaPrimitives';
+import { OrcaSettingsDivider } from '../../ui/OrcaSettingsShell';
 import { OrcaRadius, OrcaSpacing, OrcaTouch, OrcaTypography } from '../../ui/OrcaTheme';
 import { StatusDot } from '../../ui/StatusViews';
 import { isDemoModeEffective, maskDemoIp, maskDemoTailnet } from '../../state/demo-mode-mask';
@@ -220,18 +220,19 @@ export struct TailscaleSection {
   }
 
   build() {
-    OrcaGroupedCard() {
+    Column() {
       OrcaToggleRow({
         title: t('hosts.tailscale.title'),
         subtitle: t('hosts.tailscale.subtitle'),
         isOn: this.isDemoShowcase() ? true : this.tailscaleEnabled,
         isEnabled: !this.isDemoShowcase() && !this.busy && embeddedTailscaleService.isAvailable(),
         grouped: true,
-        showDivider: true,
+        showDivider: false,
         onChange: (isOn: boolean) => {
           void this.toggleEnabled(isOn);
         }
       })
+      OrcaSettingsDivider()
 
       Column({ space: 10 }) {
         // Status row
@@ -328,5 +329,6 @@ export struct TailscaleSection {
       .padding(OrcaSpacing.LG)
       .alignItems(HorizontalAlign.Start)
     }
+    .width('100%')
   }
 }

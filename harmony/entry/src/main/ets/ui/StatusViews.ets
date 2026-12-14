@@ -487,6 +487,7 @@ export struct OrcaSearchHeader {
   @Param searchTrigger: number = 0;
   @Param resetTrigger: number = 0;
   @BuilderParam leadingSlot: () => void = this.emptyLeadingSlot;
+  @BuilderParam trailingSlot: () => void = this.emptyLeadingSlot;
   @Event onSearchChange: (query: string) => void = () => {};
   @Event onSearchSubmit: (query: string) => void = () => {};
   @Event onOpenFilter: () => void = () => {};
@@ -726,6 +727,8 @@ export struct OrcaSearchHeader {
             }
           })
         }
+
+        this.trailingSlot()
       }
       .width('100%')
       .height(this.title ? 56 : undefined)

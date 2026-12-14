@@ -31,7 +31,6 @@ import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaToggleRow } from '../../ui/OrcaFormRows';
 import {
   OrcaFilterChip,
-  OrcaGroupedCard,
   OrcaIconButton,
   OrcaPrimaryButton,
   OrcaSecondaryButton,
@@ -39,17 +38,18 @@ import {
   OrcaTextArea
 } from '../../ui/OrcaPrimitives';
 import {
+  OrcaSettingsDivider,
+  OrcaSettingsPage,
+  OrcaSettingsSection,
+  SETTINGS_DIVIDER_INSET_ICON
+} from '../../ui/OrcaSettingsShell';
+import {
   OrcaRadius,
   OrcaSpacing,
   OrcaTouch,
-  OrcaTypography,
-  contentMaxWidth,
-  horizontalInset,
-  orcaScrollBarState,
-  orcaScrollBarWidth,
-  safeBottomInset
+  OrcaTypography
 } from '../../ui/OrcaTheme';
-import { PageHeaderBar, StatusDot } from '../../ui/StatusViews';
+import { StatusDot } from '../../ui/StatusViews';
 import { SettingsRowItem } from '../../ui/SwipeRows';
 
 interface FeedbackCategoryOption {
@@ -456,552 +456,467 @@ export struct DiagnosticsSettings {
   }
 
   build() {
-    Column({ space: 0 }) {
-      PageHeaderBar({
-        title: t('settings.harmony.diagnostics.title'),
-        onBack: () => this.onBack()
-      })
+    OrcaSettingsPage({
+      title: t('settings.harmony.diagnostics.title'),
+      breakpoint: this.breakpoint,
+      onBack: () => this.onBack()
+    }) {
+      OrcaSettingsSection({
+        title: t('settings.harmony.diagnostics.clientRuntime')
+      }) {
+        Row({ space: OrcaSpacing.SM }) {
+          Text(t('settings.harmony.diagnostics.appVersion'))
+            .fontSize($r('app.float.orca_rowtitle_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_foreground'))
+            .layoutWeight(1)
+          Text(`${APP_VERSION} · API ${HARMONY_API_VERSION}`)
+            .fontSize($r('app.float.orca_rowsubtitle_size'))
+            .fontColor($r('app.color.orca_muted'))
+            .constraintSize({ maxWidth: '55%' })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 52 })
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
 
-      Scroll() {
-        Column() {
-          Column({ space: OrcaSpacing.LG }) {
-            Column() {
-              Text(t('settings.harmony.diagnostics.clientRuntime'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
+        OrcaSettingsDivider()
 
-              OrcaGroupedCard() {
-                Row({ space: OrcaSpacing.SM }) {
-                  Text(t('settings.harmony.diagnostics.appVersion'))
-                    .fontSize($r('app.float.orca_rowtitle_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_foreground'))
-                    .layoutWeight(1)
-                  Text(`${APP_VERSION} · API ${HARMONY_API_VERSION}`)
-                    .fontSize($r('app.float.orca_rowsubtitle_size'))
-                    .fontColor($r('app.color.orca_muted'))
-                    .constraintSize({ maxWidth: '55%' })
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .width('100%')
-                .constraintSize({ minHeight: 52 })
-                .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+        Row({ space: OrcaSpacing.SM }) {
+          Text(t('settings.harmony.diagnostics.protocolAndBaseline'))
+            .fontSize($r('app.float.orca_rowtitle_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_foreground'))
+            .layoutWeight(1)
+          Text(`v${MOBILE_PROTOCOL} · ${ORCA_BASELINE.slice(0, 8)}`)
+            .fontSize($r('app.float.orca_rowsubtitle_size'))
+            .fontFamily(OrcaTypography.MONO_FAMILY)
+            .fontColor($r('app.color.orca_muted'))
+            .constraintSize({ maxWidth: '55%' })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 52 })
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+      }
 
-                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
+      OrcaSettingsSection({
+        title: t('settings.harmony.diagnostics.feedbackAndLogsTitle')
+      }) {
+        OrcaToggleRow({
+          title: t('settings.harmony.diagnostics.collectLogsTitle'),
+          subtitle: t('settings.harmony.diagnostics.collectLogsDesc'),
+          subtitleMaxLines: 0,
+          isOn: this.store.diagnosticLogsEnabled,
+          grouped: true,
+          showDivider: false,
+          onChange: (checked: boolean) => {
+            this.toggleDiagnosticLogs(checked);
+          }
+        })
+        OrcaSettingsDivider()
 
-                Row({ space: OrcaSpacing.SM }) {
-                  Text(t('settings.harmony.diagnostics.protocolAndBaseline'))
-                    .fontSize($r('app.float.orca_rowtitle_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_foreground'))
-                    .layoutWeight(1)
-                  Text(`v${MOBILE_PROTOCOL} · ${ORCA_BASELINE.slice(0, 8)}`)
-                    .fontSize($r('app.float.orca_rowsubtitle_size'))
-                    .fontFamily(OrcaTypography.MONO_FAMILY)
-                    .fontColor($r('app.color.orca_muted'))
-                    .constraintSize({ maxWidth: '55%' })
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .width('100%')
-                .constraintSize({ minHeight: 52 })
-                .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
-              }
+        Column({ space: OrcaSpacing.MD }) {
+          Text(this.statsSummaryText())
+            .fontSize($r('app.float.orca_badge_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.store.diagnosticLogsEnabled ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+            .width('100%')
+
+          Column({ space: OrcaSpacing.SM }) {
+            Text(t('settings.harmony.diagnostics.feedbackComposerTitle'))
+              .fontSize($r('app.float.orca_rowsubtitle_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_muted'))
+              .width('100%')
+
+            Flex({
+              wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) }
+            }) {
+              ForEach(FEEDBACK_CATEGORIES, (opt: FeedbackCategoryOption) => {
+                OrcaFilterChip({
+                  label: t(opt.labelKey),
+                  selected: this.selectedCategory === opt.id,
+                  onTap: () => {
+                    this.selectedCategory = this.selectedCategory === opt.id ? '' : opt.id;
+                  }
+                })
+              }, (opt: FeedbackCategoryOption) => opt.id)
             }
             .width('100%')
 
-            Column() {
-              Text(t('settings.harmony.diagnostics.feedbackAndLogsTitle'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
+            OrcaTextArea({
+              value: this.feedbackNote,
+              placeholder: t('settings.harmony.diagnostics.feedbackNotePlaceholder'),
+              maxLength: 800,
+              areaHeight: 92,
+              onChange: (next: string) => {
+                this.feedbackNote = next;
+              }
+            })
 
-              OrcaGroupedCard() {
-                OrcaToggleRow({
-                  title: t('settings.harmony.diagnostics.collectLogsTitle'),
-                  subtitle: t('settings.harmony.diagnostics.collectLogsDesc'),
-                  subtitleMaxLines: 0,
-                  isOn: this.store.diagnosticLogsEnabled,
-                  grouped: true,
-                  showDivider: true,
-                  onChange: (checked: boolean) => {
-                    this.toggleDiagnosticLogs(checked);
-                  }
-                })
-
-                Column({ space: OrcaSpacing.MD }) {
-                  Text(this.statsSummaryText())
-                    .fontSize($r('app.float.orca_badge_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.store.diagnosticLogsEnabled ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
-                    .width('100%')
-
-                  Column({ space: OrcaSpacing.SM }) {
-                    Text(t('settings.harmony.diagnostics.feedbackComposerTitle'))
-                      .fontSize($r('app.float.orca_rowsubtitle_size'))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.orca_muted'))
-                      .width('100%')
-
-                    Flex({
-                      wrap: FlexWrap.Wrap,
-                      space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) }
-                    }) {
-                      ForEach(FEEDBACK_CATEGORIES, (opt: FeedbackCategoryOption) => {
-                        OrcaFilterChip({
-                          label: t(opt.labelKey),
-                          selected: this.selectedCategory === opt.id,
-                          onTap: () => {
-                            this.selectedCategory = this.selectedCategory === opt.id ? '' : opt.id;
-                          }
-                        })
-                      }, (opt: FeedbackCategoryOption) => opt.id)
+            if (this.store.kits) {
+              if (this.effectiveBreakpoint() === 'sm') {
+                Column({ space: OrcaSpacing.SM }) {
+                  OrcaPrimaryButton({
+                    label: this.exportingLogs
+                      ? t('settings.harmony.diagnostics.exporting')
+                      : t('settings.harmony.diagnostics.exportShareLogTitle'),
+                    leadingSymbol: $r('sys.symbol.share'),
+                    loading: this.exportingLogs,
+                    buttonHeight: OrcaTouch.ICON_BUTTON,
+                    onTap: () => {
+                      void this.exportAndShareLogs();
                     }
-                    .width('100%')
-
-                    OrcaTextArea({
-                      value: this.feedbackNote,
-                      placeholder: t('settings.harmony.diagnostics.feedbackNotePlaceholder'),
-                      maxLength: 800,
-                      areaHeight: 92,
-                      onChange: (next: string) => {
-                        this.feedbackNote = next;
+                  })
+                  OrcaSecondaryButton({
+                    label: t('settings.harmony.diagnostics.copySummaryButton'),
+                    leadingSymbol: $r('sys.symbol.doc_text_on_doc_text'),
+                    buttonHeight: OrcaTouch.ICON_BUTTON,
+                    onTap: () => {
+                      void this.copyDiagnosticSummary();
+                    }
+                  })
+                }
+                .width('100%')
+              } else {
+                Row({ space: OrcaSpacing.MD }) {
+                  Column() {
+                    OrcaPrimaryButton({
+                      label: this.exportingLogs
+                        ? t('settings.harmony.diagnostics.exporting')
+                        : t('settings.harmony.diagnostics.exportShareLogTitle'),
+                      leadingSymbol: $r('sys.symbol.share'),
+                      loading: this.exportingLogs,
+                      buttonHeight: OrcaTouch.ICON_BUTTON,
+                      onTap: () => {
+                        void this.exportAndShareLogs();
                       }
                     })
+                  }
+                  .layoutWeight(1)
 
-                    if (this.store.kits) {
-                      if (this.effectiveBreakpoint() === 'sm') {
-                        Column({ space: OrcaSpacing.SM }) {
-                          OrcaPrimaryButton({
-                            label: this.exportingLogs
-                              ? t('settings.harmony.diagnostics.exporting')
-                              : t('settings.harmony.diagnostics.exportShareLogTitle'),
-                            leadingSymbol: $r('sys.symbol.share'),
-                            loading: this.exportingLogs,
-                            buttonHeight: OrcaTouch.ICON_BUTTON,
-                            onTap: () => {
-                              void this.exportAndShareLogs();
-                            }
-                          })
-                          OrcaSecondaryButton({
-                            label: t('settings.harmony.diagnostics.copySummaryButton'),
-                            leadingSymbol: $r('sys.symbol.doc_text_on_doc_text'),
-                            buttonHeight: OrcaTouch.ICON_BUTTON,
-                            onTap: () => {
-                              void this.copyDiagnosticSummary();
-                            }
-                          })
-                        }
-                        .width('100%')
-                      } else {
-                        Row({ space: OrcaSpacing.MD }) {
-                          Column() {
-                            OrcaPrimaryButton({
-                              label: this.exportingLogs
-                                ? t('settings.harmony.diagnostics.exporting')
-                                : t('settings.harmony.diagnostics.exportShareLogTitle'),
-                              leadingSymbol: $r('sys.symbol.share'),
-                              loading: this.exportingLogs,
-                              buttonHeight: OrcaTouch.ICON_BUTTON,
-                              onTap: () => {
-                                void this.exportAndShareLogs();
-                              }
-                            })
-                          }
-                          .layoutWeight(1)
-
-                          Column() {
-                            OrcaSecondaryButton({
-                              label: t('settings.harmony.diagnostics.copySummaryButton'),
-                              leadingSymbol: $r('sys.symbol.doc_text_on_doc_text'),
-                              buttonHeight: OrcaTouch.ICON_BUTTON,
-                              onTap: () => {
-                                void this.copyDiagnosticSummary();
-                              }
-                            })
-                          }
-                          .layoutWeight(1)
-                        }
-                        .width('100%')
+                  Column() {
+                    OrcaSecondaryButton({
+                      label: t('settings.harmony.diagnostics.copySummaryButton'),
+                      leadingSymbol: $r('sys.symbol.doc_text_on_doc_text'),
+                      buttonHeight: OrcaTouch.ICON_BUTTON,
+                      onTap: () => {
+                        void this.copyDiagnosticSummary();
                       }
+                    })
+                  }
+                  .layoutWeight(1)
+                }
+                .width('100%')
+              }
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+
+        OrcaSettingsDivider()
+
+        SettingsRowItem({
+          title: t('settings.harmony.diagnostics.submitFeedbackTitle'),
+          subtitle: t('settings.harmony.diagnostics.submitFeedbackSubtitle'),
+          leadingSymbol: $r('sys.symbol.ellipsis_bubble'),
+          leadingSymbolColor: $r('app.color.orca_done'),
+          grouped: true,
+          onTap: () => {
+            void this.submitFeedbackIssue();
+          }
+        })
+
+        OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
+
+        SettingsRowItem({
+          title: t('settings.harmony.diagnostics.clearLogsTitle'),
+          subtitle: t('settings.harmony.diagnostics.clearLogsSubtitle'),
+          leadingSymbol: $r('sys.symbol.trash'),
+          leadingSymbolColor: $r('app.color.orca_muted'),
+          grouped: true,
+          onTap: () => {
+            void this.clearCollectedLogs();
+          }
+        })
+      }
+
+      OrcaSettingsSection({
+        title: t('settings.harmony.diagnostics.logViewerTitle')
+      }) {
+        Row({ space: OrcaSpacing.MD }) {
+          Column({ space: OrcaSpacing.XXS }) {
+            Text(this.logViewerExpanded
+              ? t('settings.harmony.diagnostics.logViewerCollapse')
+              : t('settings.harmony.diagnostics.logViewerExpand'))
+              .fontSize($r('app.float.orca_rowtitle_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_foreground'))
+            Text(t('settings.harmony.diagnostics.logViewerSubtitle'))
+              .fontSize($r('app.float.orca_rowsubtitle_size'))
+              .fontColor($r('app.color.orca_muted'))
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          SymbolGlyph($r(this.logViewerExpanded ? 'sys.symbol.chevron_up' : 'sys.symbol.chevron_down'))
+            .fontSize(16)
+            .fontColor([$r('app.color.orca_muted')])
+        }
+        .width('100%')
+        .constraintSize({ minHeight: OrcaTouch.MIN_TARGET })
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+        .onClick(() => {
+          this.toggleLogViewer();
+        })
+
+        if (this.logViewerExpanded) {
+          OrcaSettingsDivider()
+
+          Column({ space: OrcaSpacing.SM }) {
+            Row({ space: OrcaSpacing.SM }) {
+              Flex({
+                wrap: FlexWrap.Wrap,
+                space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) }
+              }) {
+                ForEach(LOG_FILTER_OPTIONS, (filterOption: DiagnosticLogFilter) => {
+                  OrcaFilterChip({
+                    label: this.logFilterLabel(filterOption),
+                    selected: this.logFilter === filterOption,
+                    onTap: () => {
+                      this.setLogViewerFilter(filterOption);
                     }
+                  })
+                }, (filterOption: DiagnosticLogFilter) => filterOption)
+              }
+              .layoutWeight(1)
+
+              OrcaIconButton({
+                symbol: $r('sys.symbol.arrow_clockwise'),
+                a11yLabel: t('settings.harmony.diagnostics.refreshLogs'),
+                onTap: () => {
+                  this.refreshLogStats();
+                }
+              })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Column({ space: OrcaSpacing.XS }) {
+              if (this.previewEntries.length === 0) {
+                Text(t('settings.harmony.diagnostics.logViewerEmpty'))
+                  .fontSize($r('app.float.orca_rowsubtitle_size'))
+                  .fontColor($r('app.color.orca_muted'))
+                  .width('100%')
+                  .padding(OrcaSpacing.MD)
+              } else {
+                Scroll() {
+                  Column({ space: OrcaSpacing.XS }) {
+                    ForEach(this.previewEntries, (line: string, idx: number) => {
+                      Text(line)
+                        .fontSize(11)
+                        .lineHeight(16)
+                        .fontFamily(OrcaTypography.MONO_FAMILY)
+                        .fontColor($r('app.color.orca_foreground'))
+                        .width('100%')
+                        .wordBreak(WordBreak.BREAK_ALL)
+                    }, (line: string, idx: number) => `${idx}:${line.slice(0, 24)}`)
                   }
                   .width('100%')
                   .alignItems(HorizontalAlign.Start)
+                  .padding(OrcaSpacing.MD)
+                }
+                .width('100%')
+                .constraintSize({ maxHeight: 280 })
+                .edgeEffect(EdgeEffect.Spring)
+              }
+            }
+            .width('100%')
+            .backgroundColor($r('app.color.orca_composer_control'))
+            .borderRadius(OrcaRadius.CONTROL)
+            .border({ width: 0.5, color: $r('app.color.orca_separator') })
+          }
+          .width('100%')
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+        }
+      }
+
+      OrcaSettingsSection({
+        title: t('settings.harmony.diagnostics.pairedComputers')
+      }) {
+        if (this.store.hosts.length === 0) {
+          Text(t('settings.harmony.diagnostics.noPairedComputers'))
+            .fontSize($r('app.float.orca_rowsubtitle_size'))
+            .fontColor($r('app.color.orca_muted'))
+            .width('100%')
+            .padding(OrcaSpacing.LG)
+        } else {
+          Repeat(this.store.hosts)
+            .each((hostWrap: RepeatItem<PairedHost>) => {
+              Column() {
+                if (hostWrap.index > 0) {
+                  OrcaSettingsDivider()
+                }
+                Column({ space: OrcaSpacing.XS }) {
+                  Row({ space: 10 }) {
+                    StatusDot({
+                      state: this.store.connectedIds.includes(hostWrap.item.id) ? 'connected' : 'inactive',
+                      dotSize: 8
+                    })
+                    Column({ space: OrcaSpacing.XXS }) {
+                      Text(this.store.displayHostName(hostWrap.item.id, hostWrap.item.name))
+                        .fontSize($r('app.float.orca_rowtitle_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_foreground'))
+                      Text(`${connectionStateLabel(this.store.hostStates.get(hostWrap.item.id) ?? 'disconnected', this.store.language)} · ${connectionPathLabel(this.store.hostPath(hostWrap.item.id), this.store.language)}`)
+                        .fontSize($r('app.float.orca_rowsubtitle_size'))
+                        .fontColor($r('app.color.orca_muted'))
+                    }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+
+                    OrcaStatusPill({
+                      label: `${(this.store.service?.capabilities.get(hostWrap.item.id) ?? []).length} caps`,
+                      tone: this.store.connectedIds.includes(hostWrap.item.id) ? 'accent' : 'muted'
+                    })
+                  }
+                  .width('100%')
+
+                  Text(`${t('settings.harmony.diagnostics.mode')}: ${connectionPreferenceLabel(hostWrap.item.connectionPreference ?? 'auto', this.store.language)}`)
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_muted'))
+                    .padding({ left: 18 })
+                  if (hostWrap.item.vpnEndpoint) {
+                    Text(`${t('hosts.networkSheet.privateMeshLabel')}: ${this.store.displayEndpoint(hostWrap.item.vpnEndpoint, hostWrap.item.id)}`)
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontFamily(OrcaTypography.MONO_FAMILY)
+                      .fontColor($r('app.color.orca_muted'))
+                      .padding({ left: 18 })
+                      .wordBreak(WordBreak.BREAK_ALL)
+                  }
+                  if (hostWrap.item.relay) {
+                    Text(`Relay: ${isDemoModeEffective(this.store.demoModeEnabled) ? 'demo-relay-host' : hostWrap.item.relay.relayHostId} · ${this.store.displayEndpoint(hostWrap.item.relay.cellUrl, hostWrap.item.id)} (ep ${hostWrap.item.relay.assignmentEpoch})`)
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontFamily(OrcaTypography.MONO_FAMILY)
+                      .fontColor($r('app.color.orca_muted'))
+                      .padding({ left: 18 })
+                      .wordBreak(WordBreak.BREAK_ALL)
+                  }
                 }
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
                 .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
-
-                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                SettingsRowItem({
-                  title: t('settings.harmony.diagnostics.submitFeedbackTitle'),
-                  subtitle: t('settings.harmony.diagnostics.submitFeedbackSubtitle'),
-                  leadingSymbol: $r('sys.symbol.ellipsis_bubble'),
-                  leadingSymbolColor: $r('app.color.orca_done'),
-                  grouped: true,
-                  onTap: () => {
-                    void this.submitFeedbackIssue();
-                  }
-                })
-
-                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                SettingsRowItem({
-                  title: t('settings.harmony.diagnostics.clearLogsTitle'),
-                  subtitle: t('settings.harmony.diagnostics.clearLogsSubtitle'),
-                  leadingSymbol: $r('sys.symbol.trash'),
-                  leadingSymbolColor: $r('app.color.orca_muted'),
-                  grouped: true,
-                  onTap: () => {
-                    void this.clearCollectedLogs();
-                  }
-                })
-              }
-            }
-            .width('100%')
-
-            Column() {
-              Text(t('settings.harmony.diagnostics.logViewerTitle'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
-
-              OrcaGroupedCard() {
-                Row({ space: OrcaSpacing.MD }) {
-                  Column({ space: OrcaSpacing.XXS }) {
-                    Text(this.logViewerExpanded
-                      ? t('settings.harmony.diagnostics.logViewerCollapse')
-                      : t('settings.harmony.diagnostics.logViewerExpand'))
-                      .fontSize($r('app.float.orca_rowtitle_size'))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.orca_foreground'))
-                    Text(t('settings.harmony.diagnostics.logViewerSubtitle'))
-                      .fontSize($r('app.float.orca_rowsubtitle_size'))
-                      .fontColor($r('app.color.orca_muted'))
-                  }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-
-                  SymbolGlyph($r(this.logViewerExpanded ? 'sys.symbol.chevron_up' : 'sys.symbol.chevron_down'))
-                    .fontSize(16)
-                    .fontColor([$r('app.color.orca_muted')])
-                }
-                .width('100%')
-                .constraintSize({ minHeight: OrcaTouch.MIN_TARGET })
-                .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
-                .onClick(() => {
-                  this.toggleLogViewer();
-                })
-
-                if (this.logViewerExpanded) {
-                  Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                  Column({ space: OrcaSpacing.SM }) {
-                    Row({ space: OrcaSpacing.SM }) {
-                      Flex({
-                        wrap: FlexWrap.Wrap,
-                        space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) }
-                      }) {
-                        ForEach(LOG_FILTER_OPTIONS, (filterOption: DiagnosticLogFilter) => {
-                          OrcaFilterChip({
-                            label: this.logFilterLabel(filterOption),
-                            selected: this.logFilter === filterOption,
-                            onTap: () => {
-                              this.setLogViewerFilter(filterOption);
-                            }
-                          })
-                        }, (filterOption: DiagnosticLogFilter) => filterOption)
-                      }
-                      .layoutWeight(1)
-
-                      OrcaIconButton({
-                        symbol: $r('sys.symbol.arrow_clockwise'),
-                        a11yLabel: t('settings.harmony.diagnostics.refreshLogs'),
-                        onTap: () => {
-                          this.refreshLogStats();
-                        }
-                      })
-                    }
-                    .width('100%')
-                    .alignItems(VerticalAlign.Center)
-
-                    Column({ space: OrcaSpacing.XS }) {
-                      if (this.previewEntries.length === 0) {
-                        Text(t('settings.harmony.diagnostics.logViewerEmpty'))
-                          .fontSize($r('app.float.orca_rowsubtitle_size'))
-                          .fontColor($r('app.color.orca_muted'))
-                          .width('100%')
-                          .padding(OrcaSpacing.MD)
-                      } else {
-                        Scroll() {
-                          Column({ space: OrcaSpacing.XS }) {
-                            ForEach(this.previewEntries, (line: string, idx: number) => {
-                              Text(line)
-                                .fontSize(11)
-                                .lineHeight(16)
-                                .fontFamily(OrcaTypography.MONO_FAMILY)
-                                .fontColor($r('app.color.orca_foreground'))
-                                .width('100%')
-                                .wordBreak(WordBreak.BREAK_ALL)
-                            }, (line: string, idx: number) => `${idx}:${line.slice(0, 24)}`)
-                          }
-                          .width('100%')
-                          .alignItems(HorizontalAlign.Start)
-                          .padding(OrcaSpacing.MD)
-                        }
-                        .width('100%')
-                        .constraintSize({ maxHeight: 280 })
-                        .edgeEffect(EdgeEffect.Spring)
-                      }
-                    }
-                    .width('100%')
-                    .backgroundColor($r('app.color.orca_composer_control'))
-                    .borderRadius(OrcaRadius.CONTROL)
-                    .border({ width: 0.5, color: $r('app.color.orca_separator') })
-                  }
-                  .width('100%')
-                  .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
-                }
-              }
-            }
-            .width('100%')
-
-            Column() {
-              Text(t('settings.harmony.diagnostics.pairedComputers'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
-
-              OrcaGroupedCard() {
-                if (this.store.hosts.length === 0) {
-                  Text(t('settings.harmony.diagnostics.noPairedComputers'))
-                    .fontSize($r('app.float.orca_rowsubtitle_size'))
-                    .fontColor($r('app.color.orca_muted'))
-                    .width('100%')
-                    .padding(OrcaSpacing.LG)
-                } else {
-                  Repeat(this.store.hosts)
-                    .each((hostWrap: RepeatItem<PairedHost>) => {
-                      Column() {
-                        if (hostWrap.index > 0) {
-                          Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-                        }
-                        Column({ space: OrcaSpacing.XS }) {
-                          Row({ space: 10 }) {
-                            StatusDot({
-                              state: this.store.connectedIds.includes(hostWrap.item.id) ? 'connected' : 'inactive',
-                              dotSize: 8
-                            })
-                            Column({ space: OrcaSpacing.XXS }) {
-                              Text(this.store.displayHostName(hostWrap.item.id, hostWrap.item.name))
-                                .fontSize($r('app.float.orca_rowtitle_size'))
-                                .fontWeight(FontWeight.Medium)
-                                .fontColor($r('app.color.orca_foreground'))
-                              Text(`${connectionStateLabel(this.store.hostStates.get(hostWrap.item.id) ?? 'disconnected', this.store.language)} · ${connectionPathLabel(this.store.hostPath(hostWrap.item.id), this.store.language)}`)
-                                .fontSize($r('app.float.orca_rowsubtitle_size'))
-                                .fontColor($r('app.color.orca_muted'))
-                            }
-                            .layoutWeight(1)
-                            .alignItems(HorizontalAlign.Start)
-
-                            OrcaStatusPill({
-                              label: `${(this.store.service?.capabilities.get(hostWrap.item.id) ?? []).length} caps`,
-                              tone: this.store.connectedIds.includes(hostWrap.item.id) ? 'accent' : 'muted'
-                            })
-                          }
-                          .width('100%')
-
-                          Text(`${t('settings.harmony.diagnostics.mode')}: ${connectionPreferenceLabel(hostWrap.item.connectionPreference ?? 'auto', this.store.language)}`)
-                            .fontSize($r('app.float.orca_badge_size'))
-                            .fontColor($r('app.color.orca_muted'))
-                            .padding({ left: 18 })
-                          if (hostWrap.item.vpnEndpoint) {
-                            Text(`${t('hosts.networkSheet.privateMeshLabel')}: ${this.store.displayEndpoint(hostWrap.item.vpnEndpoint, hostWrap.item.id)}`)
-                              .fontSize($r('app.float.orca_badge_size'))
-                              .fontFamily(OrcaTypography.MONO_FAMILY)
-                              .fontColor($r('app.color.orca_muted'))
-                              .padding({ left: 18 })
-                              .wordBreak(WordBreak.BREAK_ALL)
-                          }
-                          if (hostWrap.item.relay) {
-                            Text(`Relay: ${isDemoModeEffective(this.store.demoModeEnabled) ? 'demo-relay-host' : hostWrap.item.relay.relayHostId} · ${this.store.displayEndpoint(hostWrap.item.relay.cellUrl, hostWrap.item.id)} (ep ${hostWrap.item.relay.assignmentEpoch})`)
-                              .fontSize($r('app.float.orca_badge_size'))
-                              .fontFamily(OrcaTypography.MONO_FAMILY)
-                              .fontColor($r('app.color.orca_muted'))
-                              .padding({ left: 18 })
-                              .wordBreak(WordBreak.BREAK_ALL)
-                          }
-                        }
-                        .width('100%')
-                        .alignItems(HorizontalAlign.Start)
-                        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
-                        .hoverEffect(HoverEffect.Highlight)
-                        .accessibilityGroup(true)
-                      }
-                      .width('100%')
-                    })
-                    .key((host: PairedHost) => host.id)
-                }
-              }
-            }
-            .width('100%')
-
-            Column() {
-              Text(t('settings.harmony.diagnostics.liveViewLabTitle'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
-
-              OrcaGroupedCard() {
-                Text(t('settings.harmony.diagnostics.liveViewLabNotice'))
-                  .fontSize($r('app.float.orca_rowsubtitle_size'))
-                  .lineHeight(19)
-                  .fontColor($r('app.color.orca_muted'))
-                  .width('100%')
-                  .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
-
-                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                OrcaToggleRow({
-                  title: t('settings.harmony.notifications.liveViewTitle'),
-                  subtitle: this.liveViewSubtitle(),
-                  isOn: this.store.liveViewEnabled,
-                  grouped: true,
-                  showDivider: true,
-                  onChange: (checked: boolean) => {
-                    this.store.setLiveViewEnabled(checked);
-                    void this.refreshSupportState();
-                    showToastMessage(
-                      checked
-                        ? t('settings.harmony.notifications.liveViewEnabled')
-                        : t('settings.harmony.notifications.liveViewDisabled'),
-                      1800,
-                      this.getUIContext()
-                    );
-                  }
-                })
-
-                Row({ space: OrcaSpacing.SM }) {
-                  Text(t('settings.harmony.notifications.liveViewCapability'))
-                    .fontSize($r('app.float.orca_rowtitle_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_foreground'))
-                    .layoutWeight(1)
-                  OrcaStatusPill({
-                    label: this.liveViewCapabilityLabel(),
-                    tone: this.liveViewSupported ? 'done' : 'muted'
-                  })
-                }
-                .width('100%')
-                .constraintSize({ minHeight: 56 })
-                .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+                .hoverEffect(HoverEffect.Highlight)
                 .accessibilityGroup(true)
-
-                if (this.store.liveViewEnabled && !this.liveViewSupported && this.liveViewSupportIssue !== 'no-entitlement') {
-                  Divider()
-                    .color($r('app.color.orca_separator'))
-                    .strokeWidth(0.5)
-                    .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                  SettingsRowItem({
-                    title: t('settings.harmony.notifications.liveViewOpenSystemSettings'),
-                    subtitle: t('settings.harmony.notifications.liveViewOpenSystemSettingsHint'),
-                    leadingSymbol: $r('sys.symbol.gearshape'),
-                    leadingSymbolColor: $r('app.color.orca_question'),
-                    grouped: true,
-                    onTap: () => this.openSystemNotificationSettings()
-                  })
-                }
-
-                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                SettingsRowItem({
-                  title: t('settings.harmony.diagnostics.copyPushTokenTitle'),
-                  subtitle: this.pushTokenPreview
-                    ? t('settings.harmony.diagnostics.copyPushTokenSubtitleWithValue', buildI18nParams('token', this.pushTokenPreview))
-                    : t('settings.harmony.diagnostics.copyPushTokenSubtitleEmpty'),
-                  leadingSymbol: $r('sys.symbol.doc_text_on_doc_text'),
-                  leadingSymbolColor: $r('app.color.orca_blue'),
-                  grouped: true,
-                  onTap: () => {
-                    void this.copyDevicePushToken();
-                  }
-                })
-
-                if (this.store.liveViewEnabled) {
-                  Divider()
-                    .color($r('app.color.orca_separator'))
-                    .strokeWidth(0.5)
-                    .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-
-                  SettingsRowItem({
-                    title: t('settings.harmony.diagnostics.sendTestLiveViewTitle'),
-                    subtitle: t('settings.harmony.diagnostics.sendTestLiveViewSubtitle'),
-                    leadingSymbol: $r('sys.symbol.play_circle'),
-                    leadingSymbolColor: $r('app.color.orca_blue'),
-                    grouped: true,
-                    onTap: () => {
-                      void this.triggerTestLiveView();
-                    }
-                  })
-                }
               }
-            }
-            .width('100%')
+              .width('100%')
+            })
+            .key((host: PairedHost) => host.id)
+        }
+      }
 
-            Column() {
-              Text(t('settings.harmony.diagnostics.troubleshootingTitle'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-                .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
-
-              OrcaGroupedCard({ cardPadding: OrcaSpacing.LG }) {
-                Text(t('settings.harmony.diagnostics.troubleshootingBody'))
-                  .fontSize($r('app.float.orca_rowsubtitle_size'))
-                  .lineHeight(19)
-                  .fontColor($r('app.color.orca_muted'))
-                  .width('100%')
-              }
-            }
-            .width('100%')
+      OrcaSettingsSection({
+        title: t('settings.harmony.diagnostics.liveViewLabTitle'),
+        footer: t('settings.harmony.diagnostics.liveViewLabNotice')
+      }) {
+        OrcaToggleRow({
+          title: t('settings.harmony.notifications.liveViewTitle'),
+          subtitle: this.liveViewSubtitle(),
+          isOn: this.store.liveViewEnabled,
+          grouped: true,
+          showDivider: false,
+          onChange: (checked: boolean) => {
+            this.store.setLiveViewEnabled(checked);
+            void this.refreshSupportState();
+            showToastMessage(
+              checked
+                ? t('settings.harmony.notifications.liveViewEnabled')
+                : t('settings.harmony.notifications.liveViewDisabled'),
+              1800,
+              this.getUIContext()
+            );
           }
-          .width('100%')
-          .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
-          .padding({
-            left: horizontalInset(this.effectiveBreakpoint()),
-            right: horizontalInset(this.effectiveBreakpoint()),
-            top: OrcaSpacing.SM,
-            bottom: safeBottomInset(this.windowMetrics.navIndicatorHeightVp, OrcaSpacing.XL)
+        })
+        OrcaSettingsDivider()
+
+        Row({ space: OrcaSpacing.SM }) {
+          Text(t('settings.harmony.notifications.liveViewCapability'))
+            .fontSize($r('app.float.orca_rowtitle_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_foreground'))
+            .layoutWeight(1)
+          OrcaStatusPill({
+            label: this.liveViewCapabilityLabel(),
+            tone: this.liveViewSupported ? 'done' : 'muted'
           })
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Center)
+        .constraintSize({ minHeight: 56 })
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+        .accessibilityGroup(true)
+
+        if (this.store.liveViewEnabled && !this.liveViewSupported && this.liveViewSupportIssue !== 'no-entitlement') {
+          OrcaSettingsDivider()
+
+          SettingsRowItem({
+            title: t('settings.harmony.notifications.liveViewOpenSystemSettings'),
+            subtitle: t('settings.harmony.notifications.liveViewOpenSystemSettingsHint'),
+            leadingSymbol: $r('sys.symbol.gearshape'),
+            leadingSymbolColor: $r('app.color.orca_question'),
+            grouped: true,
+            onTap: () => this.openSystemNotificationSettings()
+          })
+        }
+
+        OrcaSettingsDivider()
+
+        SettingsRowItem({
+          title: t('settings.harmony.diagnostics.copyPushTokenTitle'),
+          subtitle: this.pushTokenPreview
+            ? t('settings.harmony.diagnostics.copyPushTokenSubtitleWithValue', buildI18nParams('token', this.pushTokenPreview))
+            : t('settings.harmony.diagnostics.copyPushTokenSubtitleEmpty'),
+          leadingSymbol: $r('sys.symbol.doc_text_on_doc_text'),
+          leadingSymbolColor: $r('app.color.orca_blue'),
+          grouped: true,
+          onTap: () => {
+            void this.copyDevicePushToken();
+          }
+        })
+
+        if (this.store.liveViewEnabled) {
+          OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
+
+          SettingsRowItem({
+            title: t('settings.harmony.diagnostics.sendTestLiveViewTitle'),
+            subtitle: t('settings.harmony.diagnostics.sendTestLiveViewSubtitle'),
+            leadingSymbol: $r('sys.symbol.play_circle'),
+            leadingSymbolColor: $r('app.color.orca_blue'),
+            grouped: true,
+            onTap: () => {
+              void this.triggerTestLiveView();
+            }
+          })
+        }
       }
-      .align(Alignment.TopStart)
-      .layoutWeight(1)
-      .width('100%')
-      .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
-      .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
-      .edgeEffect(EdgeEffect.Spring)
+
+      OrcaSettingsSection({
+        title: t('settings.harmony.diagnostics.troubleshootingTitle'),
+        cardPadding: OrcaSpacing.LG
+      }) {
+        Text(t('settings.harmony.diagnostics.troubleshootingBody'))
+          .fontSize($r('app.float.orca_rowsubtitle_size'))
+          .lineHeight(19)
+          .fontColor($r('app.color.orca_muted'))
+          .width('100%')
+      }
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor($r('app.color.orca_grouped'))
   }
 }

@@ -1,4 +1,5 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { LengthMetrics, window } from '@kit.ArkUI';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { PickedAttachment } from '../../platform/contracts';
@@ -95,6 +96,7 @@ export struct RichComposer {
   @Param supportsInteractionMode: boolean = false;
   @Param resolvedThumbnails: Record<string, string> = {};
   @Param loadingThumbnailKeys: string[] = [];
+  @Param paneCompact: boolean = false;
 
   @Event onChange: (text: string) => void = () => {};
   @Event onSend: (text: string, attachments: PickedAttachment[], enter: boolean) => void = () => {};
@@ -121,7 +123,43 @@ export struct RichComposer {
   @Local private optionSheetKind: 'model' | 'permission' | 'context' | 'add' = 'model';
   @Local private dragOver: boolean = false;
   @Local private sendBounceTrigger: number = 0;
+  @Local private keyboardHeightVp: number = 0;
   private readonly textController: TextAreaController = new TextAreaController();
+  private trackedWindow: window.Window | null = null;
+  private readonly onKeyboardHeightChange = (heightPx: number): void => {
+    if (heightPx <= 0) {
+      this.keyboardHeightVp = 0;
+      return;
+    }
+    try {
+      this.keyboardHeightVp = this.getUIContext().px2vp(heightPx);
+    } catch {
+      this.keyboardHeightVp = heightPx;
+    }
+  };
+
+  aboutToAppear(): void {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      void window.getLastWindow(ctx).then((win: window.Window) => {
+        this.trackedWindow = win;
+        win.on('keyboardHeightChange', this.onKeyboardHeightChange);
+      }).catch(() => {});
+    } catch {
+      // Ignore if host context is unavailable
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.trackedWindow) {
+      try {
+        this.trackedWindow.off('keyboardHeightChange', this.onKeyboardHeightChange);
+      } catch {
+        // Ignore if window is already destroyed
+      }
+      this.trackedWindow = null;
+    }
+  }
 
   private effectivePlaceholder(): string {
     if (this.placeholder) {
@@ -495,6 +533,7 @@ export struct RichComposer {
                   .fontColor($r('app.color.orca_skill_token'))
                   .backgroundColor($r('app.color.orca_composer_control'))
                   .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+                  .responseRegion({ x: 0, y: -6, width: '100%', height: OrcaTouch.ICON_BUTTON })
                   .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                   .stateEffect(false)
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -518,7 +557,7 @@ export struct RichComposer {
       }
 
       Column({ space: OrcaSpacing.SM }) {
-        if (this.sessionOptions?.contextUsage) {
+        if (this.sessionOptions?.contextUsage && this.sessionOptions.contextUsage.percent >= 80) {
           Row({ space: OrcaSpacing.XSM }) {
             SymbolGlyph(OrcaIcons.COMPACT)
               .fontSize(OrcaIconSize.XS)
@@ -595,7 +634,7 @@ export struct RichComposer {
             }
           })
 
-        if ((getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420) && (this.planFirst || this.showRawSend)) {
+        if (this.paneCompact && (this.planFirst || this.showRawSend)) {
           Flex({
             wrap: FlexWrap.Wrap,
             space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XSM) }
@@ -622,6 +661,7 @@ export struct RichComposer {
               .padding({ left: 10, right: 10 })
               .backgroundColor($r('app.color.orca_skill_token_bg'))
               .border({ width: 0.5, color: $r('app.color.orca_blue') })
+              .responseRegion({ x: -2, y: -7, width: '108%', height: OrcaTouch.ICON_BUTTON })
               .stateEffect(false)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
               .onClick(() => {
@@ -638,6 +678,7 @@ export struct RichComposer {
                 .backgroundColor($r('app.color.orca_composer_control'))
                 .fontColor($r('app.color.orca_foreground'))
                 .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+                .responseRegion({ x: 0, y: -7, width: '100%', height: OrcaTouch.ICON_BUTTON })
                 .enabled(this.canSend())
                 .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
                 .stateEffect(false)
@@ -657,7 +698,7 @@ export struct RichComposer {
           .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS })
         }
 
-        Row({ space: (getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420) ? OrcaSpacing.XS : OrcaSpacing.XSM }) {
+        Row({ space: this.paneCompact ? OrcaSpacing.XS : OrcaSpacing.XSM }) {
           Button({ type: ButtonType.Circle }) {
             Stack({ alignContent: Alignment.Center }) {
               SymbolGlyph($r('sys.symbol.plus'))
@@ -819,7 +860,7 @@ export struct RichComposer {
             })
           }
 
-          if (this.planFirst && !(getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420)) {
+          if (this.planFirst && !this.paneCompact) {
             Button({ type: ButtonType.Capsule }) {
               Row({ space: OrcaSpacing.XS }) {
                 SymbolGlyph(OrcaIcons.PLAN)
@@ -853,7 +894,7 @@ export struct RichComposer {
 
           Blank()
 
-          if (this.showRawSend && !(getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420)) {
+          if (this.showRawSend && !this.paneCompact) {
             Button(t('session.composer.rawSend'), { type: ButtonType.Capsule })
               .height(36)
               .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
@@ -863,6 +904,7 @@ export struct RichComposer {
               .backgroundColor($r('app.color.orca_composer_control'))
               .fontColor($r('app.color.orca_foreground'))
               .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+              .responseRegion({ x: 0, y: -4, width: '100%', height: OrcaTouch.ICON_BUTTON })
               .enabled(this.canSend())
               .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
               .stateEffect(false)
@@ -1045,7 +1087,12 @@ export struct RichComposer {
       })
     }
     .width('100%')
-    .padding({ left: 10, right: 10, top: OrcaSpacing.XS, bottom: OrcaSpacing.SM })
+    .padding({
+      left: 10,
+      right: 10,
+      top: OrcaSpacing.XS,
+      bottom: this.keyboardHeightVp > 0 ? OrcaSpacing.XS : OrcaSpacing.SM
+    })
     .backgroundColor($r('app.color.orca_chat_canvas'))
     .keyboardShortcut('\n', [ModifierKey.CTRL], () => {
       if (this.canSend()) {

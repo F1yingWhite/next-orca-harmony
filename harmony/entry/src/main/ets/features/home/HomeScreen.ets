@@ -32,21 +32,34 @@ import { NewWorkspaceSheet } from './NewWorkspaceSheet';
 import { UsageTabView } from './UsageTabView';
 
 class HomeTabsFloatingModifier implements AttributeModifier<HdsTabsAttribute> {
-  private readonly barWidthVp: number;
+  private readonly smallWidthVp: number;
+  private readonly mediumWidthVp: number;
+  private readonly largeWidthVp: number;
   private readonly bottomMargin: number;
   private readonly adaptToHandedness: boolean;
 
-  constructor(barWidthVp: number, bottomMargin: number, adaptToHandedness: boolean) {
-    this.barWidthVp = barWidthVp;
+  constructor(
+    smallWidthVp: number,
+    mediumWidthVp: number,
+    largeWidthVp: number,
+    bottomMargin: number,
+    adaptToHandedness: boolean
+  ) {
+    this.smallWidthVp = smallWidthVp;
+    this.mediumWidthVp = mediumWidthVp;
+    this.largeWidthVp = largeWidthVp;
     this.bottomMargin = bottomMargin;
     this.adaptToHandedness = adaptToHandedness;
   }
 
   applyNormalAttribute(instance: HdsTabsAttribute): void {
     if (deviceInfo.sdkApiVersion >= 23) {
-      const phoneBarWidth = this.barWidthVp > 0 ? this.barWidthVp : 336;
       instance.barFloatingStyle({
-        barWidth: { smallWidth: phoneBarWidth, mediumWidth: 400, largeWidth: 440 },
+        barWidth: {
+          smallWidth: this.smallWidthVp,
+          mediumWidth: this.mediumWidthVp,
+          largeWidth: this.largeWidthVp
+        },
         barBottomMargin: this.bottomMargin,
         adaptToHandedness: this.adaptToHandedness,
         systemMaterialEffect: {
@@ -88,7 +101,7 @@ export struct HomeScreen {
   @Local private searchTrigger: number = 0;
   @Local private leftHandHeld: boolean = false;
   @Local private localWidthVp: number = 0;
-  @Local private tabsModifier: HomeTabsFloatingModifier = new HomeTabsFloatingModifier(336, 8, true);
+  @Local private tabsModifier: HomeTabsFloatingModifier = new HomeTabsFloatingModifier(336, 400, 440, 8, true);
 
   private readonly holdingHandCallback = (status: number): void => {
     const nextLeft = canIUse('SystemCapability.MultimodalAwareness.Motion')
@@ -103,7 +116,9 @@ export struct HomeScreen {
     }
   };
 
-  private cachedTabsBarWidth: number = 336;
+  private cachedTabsSmallWidth: number = 336;
+  private cachedTabsMediumWidth: number = 400;
+  private cachedTabsLargeWidth: number = 440;
   private cachedTabsBottomMargin: number = -1;
   private cachedTabsPhone: boolean = true;
 
@@ -137,21 +152,32 @@ export struct HomeScreen {
   }
 
   private updateTabsModifier(): void {
-    const barWidthVp = this.localWidthVp > 0
-      ? Math.max(304, Math.min(372, Math.floor(this.localWidthVp) - 24))
-      : 336;
+    const capWidthVp = this.localWidthVp > 0 ? Math.max(240, Math.floor(this.localWidthVp) - 24) : 0;
+    const smallWidthVp = capWidthVp > 0 ? Math.min(372, capWidthVp) : 336;
+    const mediumWidthVp = capWidthVp > 0 ? Math.min(400, capWidthVp) : 400;
+    const largeWidthVp = capWidthVp > 0 ? Math.min(440, capWidthVp) : 440;
     const bottomMargin = Math.max(8, this.metrics.navIndicatorHeightVp);
     const isPhone = this.metrics.windowBreakpoint === 'sm';
     if (
       this.cachedTabsBottomMargin < 0 ||
-      this.cachedTabsBarWidth !== barWidthVp ||
+      this.cachedTabsSmallWidth !== smallWidthVp ||
+      this.cachedTabsMediumWidth !== mediumWidthVp ||
+      this.cachedTabsLargeWidth !== largeWidthVp ||
       this.cachedTabsBottomMargin !== bottomMargin ||
       this.cachedTabsPhone !== isPhone
     ) {
-      this.cachedTabsBarWidth = barWidthVp;
+      this.cachedTabsSmallWidth = smallWidthVp;
+      this.cachedTabsMediumWidth = mediumWidthVp;
+      this.cachedTabsLargeWidth = largeWidthVp;
       this.cachedTabsBottomMargin = bottomMargin;
       this.cachedTabsPhone = isPhone;
-      this.tabsModifier = new HomeTabsFloatingModifier(barWidthVp, bottomMargin, isPhone);
+      this.tabsModifier = new HomeTabsFloatingModifier(
+        smallWidthVp,
+        mediumWidthVp,
+        largeWidthVp,
+        bottomMargin,
+        isPhone
+      );
     }
   }
 
@@ -269,14 +295,22 @@ export struct HomeScreen {
       title: this.store.tabLabel(tabIndex),
       hostCount: this.store.hosts.length,
       connectedCount: this.store.connectedIds.length,
-      showSidebarButton: this.metrics.windowBreakpoint !== 'xl' &&
+      showSidebarButton: (this.metrics.windowBreakpoint !== 'xl' || this.metrics.isFloatingWindow) &&
         this.store.isSidebarVisibleTab(tabIndex) &&
-        (this.navDepth === 0 || this.store.deviceSidebarOpen || this.metrics.windowBreakpoint !== 'sm'),
+        (
+          this.navDepth === 0 ||
+          this.store.deviceSidebarOpen ||
+          (!this.metrics.isFloatingWindow && (
+            this.metrics.windowBreakpoint === 'lg' ||
+            (this.metrics.windowBreakpoint === 'md' && this.metrics.windowWidthVp >= 720)
+          ))
+        ),
       sidebarButtonOverlay: true,
       sidebarActive: this.store.deviceSidebarOpen,
       searchTrigger: this.activeTab === tabIndex ? this.searchTrigger : 0,
       onOpenFilter: () => this.openFilterSheetForTab(tabIndex),
-      onToggleSidebar: () => this.store.toggleDeviceSidebar()
+      onToggleSidebar: () => this.store.toggleDeviceSidebar(),
+      onOpenPairSheet: () => this.store.openPairingSheet()
     })
   }
 
@@ -444,6 +478,7 @@ export struct HomeScreen {
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_BOTS ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
+                inSplitPane: this.isInSplitPane(),
                 onOpenSession: () => this.onOpenSession()
               })
                 .layoutWeight(1)
@@ -461,6 +496,7 @@ export struct HomeScreen {
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_AGENTS ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
+                inSplitPane: this.isInSplitPane(),
                 onOpenSession: () => this.onOpenSession()
               })
                 .layoutWeight(1)
@@ -478,6 +514,7 @@ export struct HomeScreen {
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_USAGE ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
+                inSplitPane: this.isInSplitPane(),
                 active: this.activeTab === HOME_TAB_USAGE,
                 onOpenPairSheet: () => {
                   this.store.openPairingSheet();
@@ -498,6 +535,8 @@ export struct HomeScreen {
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_ME ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
+                inSplitPane: this.isInSplitPane(),
+                navDepth: this.navDepth,
                 onOpenPairSheet: () => {
                   this.store.openPairingSheet();
                 }
@@ -620,10 +659,14 @@ export struct HomeScreen {
     .backgroundColor($r('app.color.orca_grouped'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .onAreaChange((_old: Area, area: Area) => {
-      const nextWidth = Number(area.width);
-      if (nextWidth > 0 && nextWidth !== this.localWidthVp) {
-        this.localWidthVp = nextWidth;
-        this.updateTabsModifier();
+      const rawWidth = Number(area.width);
+      if (rawWidth > 0) {
+        const bucketWidth = Math.floor(rawWidth / 8) * 8;
+        const quantizedWidth = bucketWidth > 0 ? bucketWidth : Math.floor(rawWidth);
+        if (quantizedWidth !== this.localWidthVp) {
+          this.localWidthVp = quantizedWidth;
+          this.updateTabsModifier();
+        }
       }
     })
     .keyboardShortcut('1', [ModifierKey.CTRL], () => {

@@ -26,6 +26,7 @@ import {
   OrcaIconSize,
   OrcaRadius,
   OrcaSpacing,
+  OrcaTouch,
   OrcaTypography,
   contentMaxWidth,
   floatingTabBottomClearance,
@@ -43,14 +44,628 @@ const USAGE_HEADER_GAP: number = OrcaSpacing.MD;
 const USAGE_LEADING_GUTTER: number = USAGE_ICON_TILE_SIZE + USAGE_HEADER_GAP;
 const USAGE_WINDOW_GAP: number = OrcaSpacing.SM;
 const USAGE_WINDOW_LABEL_WIDTH: number = 48;
-const USAGE_VALUE_WIDTH_USED: number = 48;
-const USAGE_VALUE_WIDTH_REMAINING: number = 78;
+const USAGE_VALUE_WIDTH: number = 48;
+const USAGE_METER_SEGMENTS: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const USAGE_METER_HEIGHT: number = 6;
+const USAGE_METER_RADIUS: number = 3;
+const USAGE_METER_SEGMENT_GAP: number = 3;
+const USAGE_METER_ANIMATION_MS: number = 240;
+
+function usageMeterColor(tone: UsageMeterTone): Resource {
+  if (tone === 'red') {
+    return $r('app.color.orca_destructive');
+  }
+  if (tone === 'amber') {
+    return $r('app.color.orca_question');
+  }
+  if (tone === 'green') {
+    return $r('app.color.orca_done');
+  }
+  return $r('app.color.orca_muted');
+}
+
+function isZhLanguage(language: string): boolean {
+  return language.toLowerCase().startsWith('zh');
+}
+
+function localizeUsageDuration(raw: string, isZh: boolean): string {
+  if (!isZh) {
+    return raw;
+  }
+  return raw
+    .replace(/(\d+)\s*d\b/gi, '$1天')
+    .replace(/(\d+)\s*h\b/gi, '$1小时')
+    .replace(/(\d+)\s*m\b/gi, '$1分钟')
+    .replace(/(\d+)\s*s\b/gi, '$1秒')
+    .replace(/([天小时分钟秒])\s+(\d)/g, '$1$2');
+}
+
+function localizeUsageUpdatedLabel(raw: string, isZh: boolean): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (/^Updated\s+just\s+now$/i.test(trimmed)) {
+    return t('home.usage.updatedJustNow');
+  }
+  const agoMatch = /^Updated\s+(.+?)\s+ago$/i.exec(trimmed);
+  if (agoMatch) {
+    return t('home.usage.updatedAgo', buildI18nParams('time', localizeUsageDuration(agoMatch[1].trim(), isZh)));
+  }
+  return raw;
+}
+
+function localizeUsageResetLabel(raw: string, isZh: boolean): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (!isZh) {
+    return raw;
+  }
+  if (/^Resets\s+now$/i.test(trimmed)) {
+    return '即将重置';
+  }
+  const inMatch = /^Resets\s+in\s+(.+)$/i.exec(trimmed);
+  if (inMatch) {
+    return `${localizeUsageDuration(inMatch[1].trim(), isZh)}后重置`;
+  }
+  return raw;
+}
+
+function localizeUsageCardTitle(card: UsageCardView): string {
+  if (card.title === 'System default') {
+    return t('accounts.screen.default');
+  }
+  return card.title;
+}
+
+function localizeUsageCardSubtitle(card: UsageCardView, isZh: boolean): string {
+  if (!card.subtitle) {
+    return '';
+  }
+  if (card.subtitle === "Use the agent's own login") {
+    return t('accounts.screen.agentLogin');
+  }
+  return localizeUsageUpdatedLabel(card.subtitle, isZh);
+}
+
+function usageProviderInitial(card: UsageCardView): string {
+  const label = (card.title || card.provider).trim();
+  return label.length > 0 ? label.charAt(0).toUpperCase() : '';
+}
+
+function formatUsageWindowDisplayValue(win: UsageWindowView): string {
+  if (win.unavailable || win.shownPercent < 0) {
+    return '—';
+  }
+  return `${Math.max(0, Math.min(100, Math.round(win.shownPercent)))}%`;
+}
+
+function formatUsageWindowA11yValue(win: UsageWindowView, displayMode: UsageDisplayMode): string {
+  if (win.unavailable || win.shownPercent < 0) {
+    return '—';
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(win.shownPercent)));
+  const modeLabel = displayMode === 'remaining'
+    ? t('home.usage.displayRemaining')
+    : t('home.usage.displayUsed');
+  return `${modeLabel} ${pct}%`;
+}
+
+@ObservedV2
+class UsageProjectionStore {
+  @Trace nowMs: number = Date.now();
+  @Trace private store: AppStore | null = null;
+
+  bind(store: AppStore): void {
+    this.store = store;
+  }
+
+  @Computed
+  get activeHostId(): string {
+    return this.store ? this.store.usageStore.resolveActiveHostId() : '';
+  }
+
+  @Computed
+  get displayMode(): UsageDisplayMode {
+    return this.store ? this.store.usageStore.displayMode : 'used';
+  }
+
+  @Computed
+  get revision(): number {
+    return this.store ? this.store.usageStore.revision : 0;
+  }
+
+  @Computed
+  get sections(): UsageSectionView[] {
+    if (!this.store) {
+      return [];
+    }
+    const hostId = this.activeHostId;
+    const mode = this.displayMode;
+    const rev = this.revision;
+    if (!hostId || !this.store.usageStore.hasSnapshot(hostId) || !mode || rev < 0) {
+      return [];
+    }
+    return this.store.usageStore.getSections(hostId, this.nowMs);
+  }
+
+  findSection(sectionId: string): UsageSectionView | null {
+    const list = this.sections;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === sectionId) {
+        return list[i];
+      }
+    }
+    return null;
+  }
+
+  findCard(sectionId: string, cardKey: string): UsageCardView | null {
+    const section = this.findSection(sectionId);
+    if (!section) {
+      return null;
+    }
+    for (let i = 0; i < section.cards.length; i++) {
+      if (section.cards[i].key === cardKey) {
+        return section.cards[i];
+      }
+    }
+    return null;
+  }
+
+  findWindow(sectionId: string, cardKey: string, winKey: string): UsageWindowView | null {
+    const card = this.findCard(sectionId, cardKey);
+    if (!card) {
+      return null;
+    }
+    for (let i = 0; i < card.windows.length; i++) {
+      if (card.windows[i].key === winKey) {
+        return card.windows[i];
+      }
+    }
+    return null;
+  }
+}
+
+@ComponentV2
+struct UsageSegmentedMeter {
+  @Param percent: number = 0;
+  @Param fillColor: Resource = $r('app.color.orca_muted');
+
+  private segmentFillPct(index: number): number {
+    const clampedPercent = Math.max(0, Math.min(100, this.percent));
+    return Math.max(0, Math.min(100, Math.round((clampedPercent - index * 10) * 10)));
+  }
+
+  build() {
+    Row({ space: USAGE_METER_SEGMENT_GAP }) {
+      ForEach(USAGE_METER_SEGMENTS, (segIndex: number) => {
+        Stack({ alignContent: Alignment.Start }) {
+          Row()
+            .height('100%')
+            .width(`${this.segmentFillPct(segIndex)}%`)
+            .backgroundColor(this.fillColor)
+            .animation({ duration: USAGE_METER_ANIMATION_MS, curve: Curve.EaseOut })
+        }
+        .layoutWeight(1)
+        .height(USAGE_METER_HEIGHT)
+        .borderRadius(USAGE_METER_RADIUS)
+        .backgroundColor($r('app.color.orca_translucent_fill'))
+        .clip(true)
+      }, (segIndex: number) => `seg:${segIndex}`)
+    }
+    .width('100%')
+    .height(USAGE_METER_HEIGHT)
+    .alignItems(VerticalAlign.Center)
+  }
+}
+
+@ComponentV2
+struct UsageWindowRow {
+  @Param projection: UsageProjectionStore = new UsageProjectionStore();
+  @Param store: AppStore = new AppStore();
+  @Param sectionId: string = '';
+  @Param cardKey: string = '';
+  @Param winKey: string = '';
+
+  @Computed
+  get win(): UsageWindowView | null {
+    return this.projection.findWindow(this.sectionId, this.cardKey, this.winKey);
+  }
+
+  private rowAccessibilityText(): string {
+    const win = this.win;
+    if (!win) {
+      return '';
+    }
+    const isZh = isZhLanguage(this.store.language);
+    const valueText = formatUsageWindowA11yValue(win, this.projection.displayMode);
+    const resetSuffix = win.resetLabel ? `, ${localizeUsageResetLabel(win.resetLabel, isZh)}` : '';
+    return `${win.label}, ${valueText}${resetSuffix}`;
+  }
+
+  @Builder
+  private meterTrackAndValue() {
+    if (this.win !== null) {
+      Row({ space: OrcaSpacing.SM }) {
+        UsageSegmentedMeter({
+          percent: this.win.shownPercent >= 0 ? this.win.shownPercent : 0,
+          fillColor: usageMeterColor(this.win.tone)
+        })
+          .layoutWeight(1)
+
+        Row() {
+          if (this.win.loading) {
+            LoadingProgress()
+              .width(14)
+              .height(14)
+              .color($r('app.color.orca_muted'))
+          } else {
+            Text(formatUsageWindowDisplayValue(this.win))
+              .fontSize($r('app.float.orca_meta_size'))
+              .lineHeight($r('app.float.orca_meta_line'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.win.unavailable ? $r('app.color.orca_text_tertiary') : $r('app.color.orca_foreground'))
+              .fontFeature('"tnum" on')
+              .textAlign(TextAlign.End)
+              .maxLines(1)
+              .maxFontScale(1.15)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+        .width(USAGE_VALUE_WIDTH)
+        .justifyContent(FlexAlign.End)
+        .alignItems(VerticalAlign.Center)
+        .flexShrink(0)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+  }
+
+  build() {
+    if (this.win !== null) {
+      if (this.win.wide) {
+        Column({ space: OrcaSpacing.XS }) {
+          Text(this.win.label)
+            .fontSize($r('app.float.orca_meta_size'))
+            .lineHeight($r('app.float.orca_meta_line'))
+            .fontColor($r('app.color.orca_muted'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+
+          this.meterTrackAndValue()
+
+          if (this.win.resetLabel) {
+            Text(localizeUsageResetLabel(this.win.resetLabel, isZhLanguage(this.store.language)))
+              .fontSize($r('app.float.orca_badge_size'))
+              .lineHeight($r('app.float.orca_badge_line'))
+              .fontColor($r('app.color.orca_text_tertiary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+        }
+        .width('100%')
+        .accessibilityGroup(true)
+        .accessibilityText(this.rowAccessibilityText())
+      } else {
+        Column({ space: OrcaSpacing.XXS }) {
+          Row({ space: USAGE_WINDOW_GAP }) {
+            Text(this.win.label)
+              .fontSize($r('app.float.orca_meta_size'))
+              .lineHeight($r('app.float.orca_meta_line'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_muted'))
+              .constraintSize({ minWidth: USAGE_WINDOW_LABEL_WIDTH })
+              .flexShrink(0)
+              .maxLines(1)
+              .maxFontScale(1.15)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            Row() {
+              this.meterTrackAndValue()
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          if (this.win.resetLabel) {
+            Text(localizeUsageResetLabel(this.win.resetLabel, isZhLanguage(this.store.language)))
+              .fontSize($r('app.float.orca_badge_size'))
+              .lineHeight($r('app.float.orca_badge_line'))
+              .fontColor($r('app.color.orca_text_tertiary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .padding({ left: USAGE_LEADING_GUTTER })
+          }
+        }
+        .width('100%')
+        .accessibilityGroup(true)
+        .accessibilityText(this.rowAccessibilityText())
+      }
+    }
+  }
+}
+
+@ComponentV2
+struct UsageCardItem {
+  @Param projection: UsageProjectionStore = new UsageProjectionStore();
+  @Param store: AppStore = new AppStore();
+  @Param sectionId: string = '';
+  @Param cardKey: string = '';
+  @Param fallbackBreakpoint: BreakpointType = 'sm';
+
+  private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
+
+  @Computed
+  get card(): UsageCardView | null {
+    return this.projection.findCard(this.sectionId, this.cardKey);
+  }
+
+  @Computed
+  get showTopDivider(): boolean {
+    const section = this.projection.findSection(this.sectionId);
+    if (!section || section.cards.length === 0) {
+      return false;
+    }
+    return section.cards[0].key !== this.cardKey;
+  }
+
+  private effectiveBreakpoint(): BreakpointType {
+    return this.windowMetrics.windowBreakpoint || this.fallbackBreakpoint;
+  }
+
+  @Builder
+  private providerIconTile() {
+    if (this.card !== null) {
+      Stack({ alignContent: Alignment.Center }) {
+        if (resolveAgentIcon(this.card.provider)) {
+          Image(resolveAgentIcon(this.card.provider)!)
+            .width(20)
+            .height(20)
+            .borderRadius(OrcaRadius.MARK)
+            .objectFit(ImageFit.Contain)
+        } else if (usageProviderInitial(this.card).length > 0) {
+          Text(usageProviderInitial(this.card))
+            .fontSize($r('app.float.orca_rowsubtitle_size'))
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.orca_foreground'))
+            .maxLines(1)
+        } else {
+          SymbolGlyph(OrcaIcons.AGENT)
+            .fontSize(OrcaIconSize.MD)
+            .fontColor([$r('app.color.orca_muted')])
+        }
+      }
+      .width(USAGE_ICON_TILE_SIZE)
+      .height(USAGE_ICON_TILE_SIZE)
+      .flexShrink(0)
+      .borderRadius(OrcaRadius.TILE)
+      .backgroundColor($r('app.color.orca_accent'))
+    }
+  }
+
+  @Builder
+  private balanceSection() {
+    if (this.card !== null) {
+      Column({ space: OrcaSpacing.XS }) {
+        ForEach(this.card.balances, (entry: UsageBalanceRowView) => {
+          Column({ space: OrcaSpacing.XXS }) {
+            Row({ space: OrcaSpacing.SM }) {
+              Text(entry.label)
+                .fontSize($r('app.float.orca_meta_size'))
+                .lineHeight($r('app.float.orca_meta_line'))
+                .fontColor($r('app.color.orca_muted'))
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(entry.totalText)
+                .fontSize($r('app.float.orca_rowsubtitle_size'))
+                .lineHeight($r('app.float.orca_rowsubtitle_line'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .fontFeature('"tnum" on')
+                .flexShrink(0)
+                .maxLines(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            if (entry.breakdownText) {
+              Text(entry.breakdownText)
+                .fontSize($r('app.float.orca_badge_size'))
+                .lineHeight($r('app.float.orca_badge_line'))
+                .fontColor($r('app.color.orca_text_tertiary'))
+                .fontFeature('"tnum" on')
+                .width('100%')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+          }
+          .width('100%')
+        }, (entry: UsageBalanceRowView) => `${this.cardKey}:${entry.currencyCode}:${this.projection.revision}:${entry.totalText}:${entry.breakdownText}`)
+
+        if (this.card.balanceNotice) {
+          Text(this.card.balanceNotice)
+            .fontSize($r('app.float.orca_meta_size'))
+            .lineHeight($r('app.float.orca_meta_line'))
+            .fontColor(this.card.balanceWarning ? $r('app.color.orca_question') : $r('app.color.orca_text_tertiary'))
+            .width('100%')
+        }
+      }
+      .width('100%')
+      .padding({ top: OrcaSpacing.XS })
+    }
+  }
+
+  build() {
+    if (this.card !== null) {
+      Column() {
+        if (this.showTopDivider) {
+          Divider()
+            .color($r('app.color.orca_separator'))
+            .strokeWidth(0.5)
+            .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
+        }
+
+        Column({ space: OrcaSpacing.SM }) {
+          Row({ space: USAGE_HEADER_GAP }) {
+            this.providerIconTile()
+
+            Column({ space: OrcaSpacing.XXS }) {
+              Text(this.store.maskText(localizeUsageCardTitle(this.card)))
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .lineHeight($r('app.float.orca_rowtitle_line'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .width('100%')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+              if (this.card.subtitle) {
+                Text(this.store.maskText(localizeUsageCardSubtitle(this.card, isZhLanguage(this.store.language))))
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .lineHeight($r('app.float.orca_meta_line'))
+                  .fontColor($r('app.color.orca_muted'))
+                  .width('100%')
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+
+            if (this.card.active) {
+              OrcaStatusPill({
+                label: t('home.usage.active'),
+                tone: 'done'
+              })
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          if (this.card.windows.length > 0) {
+            Column({ space: OrcaSpacing.SM }) {
+              ForEach(this.card.windows, (win: UsageWindowView) => {
+                UsageWindowRow({
+                  projection: this.projection,
+                  store: this.store,
+                  sectionId: this.sectionId,
+                  cardKey: this.cardKey,
+                  winKey: win.key
+                })
+              }, (win: UsageWindowView) => `${this.cardKey}:${win.key}`)
+            }
+            .width('100%')
+            .padding({ top: OrcaSpacing.XXS })
+          }
+
+          if (this.card.windows.length === 0 && (this.card.balances.length > 0 || this.card.balanceNotice)) {
+            this.balanceSection()
+          }
+
+          if (this.card.statusLabel || this.card.statusMessage) {
+            Column({ space: OrcaSpacing.XXS }) {
+              if (this.card.statusLabel) {
+                Text(this.card.statusLabel)
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_muted'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
+              if (this.card.statusMessage) {
+                Text(this.card.statusMessage)
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontColor($r('app.color.orca_text_tertiary'))
+                  .maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
+            }
+            .width('100%')
+            .padding({ top: OrcaSpacing.XXS })
+          }
+        }
+        .width('100%')
+        .padding({
+          left: responsiveCardPadding(this.effectiveBreakpoint()),
+          right: responsiveCardPadding(this.effectiveBreakpoint()),
+          top: this.effectiveBreakpoint() === 'sm' ? OrcaSpacing.MD : 14,
+          bottom: this.effectiveBreakpoint() === 'sm' ? OrcaSpacing.MD : 14
+        })
+      }
+      .width('100%')
+    }
+  }
+}
+
+@ComponentV2
+struct UsageSectionBlock {
+  @Param projection: UsageProjectionStore = new UsageProjectionStore();
+  @Param store: AppStore = new AppStore();
+  @Param sectionId: string = '';
+  @Param fallbackBreakpoint: BreakpointType = 'sm';
+
+  @Computed
+  get section(): UsageSectionView | null {
+    return this.projection.findSection(this.sectionId);
+  }
+
+  private localizedSectionTitle(section: UsageSectionView): string {
+    if (section.id === 'other') {
+      return this.projection.sections.length === 1
+        ? t('home.tabs.agents')
+        : t('accounts.screen.otherAgents');
+    }
+    return section.title;
+  }
+
+  build() {
+    if (this.section !== null) {
+      Column({ space: 0 }) {
+        SectionHeaderView({
+          title: this.localizedSectionTitle(this.section),
+          countText: localizeUsageUpdatedLabel(this.section.updatedLabel, isZhLanguage(this.store.language))
+        })
+
+        // Avoid OrcaGroupedCard @BuilderParam closure capture inside dynamic lists.
+        Column() {
+          ForEach(this.section.cards, (card: UsageCardView) => {
+            UsageCardItem({
+              projection: this.projection,
+              store: this.store,
+              sectionId: this.sectionId,
+              cardKey: card.key,
+              fallbackBreakpoint: this.fallbackBreakpoint
+            })
+          }, (card: UsageCardView) => `${this.sectionId}:${card.key}`)
+        }
+        .width('100%')
+        .backgroundColor($r('app.color.orca_card'))
+        .borderRadius(OrcaRadius.CARD)
+        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .clip(true)
+      }
+      .width('100%')
+    }
+  }
+}
 
 @ComponentV2
 export struct UsageTabView {
   @Param store: AppStore = new AppStore();
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
+  @Param inSplitPane: boolean = false;
   @Param active: boolean = false;
   @Event onOpenPairSheet: () => void = () => {};
 
@@ -59,10 +674,14 @@ export struct UsageTabView {
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
   private readonly scrollController: Scroller = new Scroller();
+  private readonly projection: UsageProjectionStore = new UsageProjectionStore();
   private clockTimer: number = -1;
 
   aboutToAppear(): void {
-    this.nowMs = Date.now();
+    const now = Date.now();
+    this.nowMs = now;
+    this.projection.bind(this.store);
+    this.projection.nowMs = now;
     this.refreshing = this.storeRefreshing;
     if (this.active) {
       this.store.usageStore.ensureActiveUsage();
@@ -81,7 +700,9 @@ export struct UsageTabView {
   @Monitor('active')
   onActiveChanged(): void {
     if (this.active) {
-      this.nowMs = Date.now();
+      const now = Date.now();
+      this.nowMs = now;
+      this.projection.nowMs = now;
       this.store.usageStore.ensureActiveUsage();
       this.startClockTimer();
     } else {
@@ -125,13 +746,6 @@ export struct UsageTabView {
   }
 
   @Computed
-  get sections(): UsageSectionView[] {
-    return this.hasSnapshot
-      ? this.store.usageStore.getSections(this.activeHostId, this.nowMs)
-      : [];
-  }
-
-  @Computed
   get stats(): HomeStatsSummaryView | null {
     return this.store.usageStore.getStatsSummary();
   }
@@ -141,7 +755,9 @@ export struct UsageTabView {
       return;
     }
     this.clockTimer = setInterval(() => {
-      this.nowMs = Date.now();
+      const now = Date.now();
+      this.nowMs = now;
+      this.projection.nowMs = now;
     }, 60_000);
   }
 
@@ -171,35 +787,15 @@ export struct UsageTabView {
     return this.store.displayHostName(host.id, host.name);
   }
 
-  private meterColor(tone: UsageMeterTone): Resource {
-    if (tone === 'red') {
-      return $r('app.color.orca_destructive');
-    }
-    if (tone === 'amber') {
-      return $r('app.color.orca_question');
-    }
-    if (tone === 'green') {
-      return $r('app.color.orca_done');
-    }
-    return $r('app.color.orca_muted');
-  }
-
-  private meterValueSlotWidth(): number {
-    return this.displayMode === 'remaining' ? USAGE_VALUE_WIDTH_REMAINING : USAGE_VALUE_WIDTH_USED;
-  }
-
-  private providerInitial(card: UsageCardView): string {
-    const label = (card.title || card.provider).trim();
-    return label.length > 0 ? label.charAt(0).toUpperCase() : '';
-  }
-
   private async handleRefresh(): Promise<void> {
     if (!this.activeHostId || !this.isHostConnected(this.activeHostId)) {
       this.refreshing = false;
       return;
     }
     this.store.kits?.haptics.impact('light');
-    this.nowMs = Date.now();
+    const now = Date.now();
+    this.nowMs = now;
+    this.projection.nowMs = now;
     await this.store.usageStore.refreshUsage(this.activeHostId);
     this.refreshing = this.storeRefreshing;
   }
@@ -263,12 +859,13 @@ export struct UsageTabView {
                 .fontSize(OrcaIconSize.XS)
                 .fontColor([$r('app.color.orca_muted')])
             }
-            .height(34)
+            .height(36)
             .constraintSize({ maxWidth: '100%' })
             .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.SM })
             .borderRadius(OrcaRadius.PILL)
             .backgroundColor($r('app.color.orca_card'))
             .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .responseRegion({ x: 0, y: -4, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .alignItems(VerticalAlign.Center)
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
             .bindMenu(this.hostPickerMenu())
@@ -315,7 +912,7 @@ export struct UsageTabView {
         OrcaIconButton({
           symbol: $r('sys.symbol.arrow_clockwise'),
           iconSize: OrcaIconSize.MD,
-          buttonSize: 34,
+          buttonSize: 38,
           glass: true,
           isEnabled: this.isHostConnected(this.activeHostId) && !this.refreshing,
           a11yLabel: t('home.usage.refresh'),
@@ -323,6 +920,7 @@ export struct UsageTabView {
             void this.handleRefresh();
           }
         })
+          .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
       }
     }
     .width('100%')
@@ -335,9 +933,12 @@ export struct UsageTabView {
       .fontSize($r('app.float.orca_badge_size'))
       .fontWeight(this.displayMode === mode ? FontWeight.Medium : FontWeight.Regular)
       .fontColor(this.displayMode === mode ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
-      .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: 5, bottom: 5 })
+      .constraintSize({ minHeight: 36 })
+      .textAlign(TextAlign.Center)
+      .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
       .borderRadius(OrcaRadius.PILL)
       .backgroundColor(this.displayMode === mode ? $r('app.color.orca_accent') : Color.Transparent)
+      .responseRegion({ x: 0, y: -4, width: '100%', height: OrcaTouch.ICON_BUTTON })
       .maxLines(1)
       .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
       .onClick(() => {
@@ -410,284 +1011,6 @@ export struct UsageTabView {
   }
 
   @Builder
-  private usageWindowRow(win: UsageWindowView) {
-    if (win.wide) {
-      Column({ space: OrcaSpacing.XS }) {
-        Text(win.label)
-          .fontSize($r('app.float.orca_meta_size'))
-          .lineHeight($r('app.float.orca_meta_line'))
-          .fontColor($r('app.color.orca_muted'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-
-        this.meterTrackAndValue(win)
-
-        if (win.resetLabel) {
-          Text(win.resetLabel)
-            .fontSize($r('app.float.orca_badge_size'))
-            .lineHeight($r('app.float.orca_badge_line'))
-            .fontColor($r('app.color.orca_text_tertiary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
-      }
-      .width('100%')
-      .accessibilityGroup(true)
-      .accessibilityText(`${win.label}, ${win.valueLabel}${win.resetLabel ? `, ${win.resetLabel}` : ''}`)
-    } else {
-      Column({ space: OrcaSpacing.XXS }) {
-        Row({ space: USAGE_WINDOW_GAP }) {
-          Text(win.label)
-            .fontSize($r('app.float.orca_meta_size'))
-            .lineHeight($r('app.float.orca_meta_line'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.orca_muted'))
-            .constraintSize({ minWidth: USAGE_WINDOW_LABEL_WIDTH })
-            .flexShrink(0)
-            .maxLines(1)
-            .maxFontScale(1.15)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-          Row() {
-            this.meterTrackAndValue(win)
-          }
-          .layoutWeight(1)
-          .alignItems(VerticalAlign.Center)
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-
-        if (win.resetLabel) {
-          Text(win.resetLabel)
-            .fontSize($r('app.float.orca_badge_size'))
-            .lineHeight($r('app.float.orca_badge_line'))
-            .fontColor($r('app.color.orca_text_tertiary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-            .padding({ left: USAGE_LEADING_GUTTER })
-        }
-      }
-      .width('100%')
-      .accessibilityGroup(true)
-      .accessibilityText(`${win.label}, ${win.valueLabel}${win.resetLabel ? `, ${win.resetLabel}` : ''}`)
-    }
-  }
-
-  @Builder
-  private meterTrackAndValue(win: UsageWindowView) {
-    Row({ space: OrcaSpacing.SM }) {
-      Progress({
-        value: win.shownPercent >= 0 ? win.shownPercent : 0,
-        total: 100,
-        type: ProgressType.Linear
-      })
-        .layoutWeight(1)
-        .height(6)
-        .color(this.meterColor(win.tone))
-        .backgroundColor($r('app.color.orca_translucent_fill'))
-        .style({ strokeWidth: 6, enableSmoothEffect: true })
-
-      Row() {
-        if (win.loading) {
-          LoadingProgress()
-            .width(14)
-            .height(14)
-            .color($r('app.color.orca_muted'))
-        } else {
-          Text(win.valueLabel)
-            .fontSize($r('app.float.orca_meta_size'))
-            .lineHeight($r('app.float.orca_meta_line'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(win.unavailable ? $r('app.color.orca_text_tertiary') : $r('app.color.orca_foreground'))
-            .fontFeature('"tnum" on')
-            .textAlign(TextAlign.End)
-            .maxLines(1)
-            .maxFontScale(1.15)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      }
-      .constraintSize({ minWidth: this.meterValueSlotWidth() })
-      .justifyContent(FlexAlign.End)
-      .alignItems(VerticalAlign.Center)
-      .flexShrink(0)
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Center)
-  }
-
-  @Builder
-  private balanceSection(card: UsageCardView) {
-    Column({ space: OrcaSpacing.XS }) {
-      Repeat(card.balances)
-        .each((entryWrap: RepeatItem<UsageBalanceRowView>) => {
-          Column({ space: OrcaSpacing.XXS }) {
-            Row({ space: OrcaSpacing.SM }) {
-              Text(entryWrap.item.label)
-                .fontSize($r('app.float.orca_meta_size'))
-                .lineHeight($r('app.float.orca_meta_line'))
-                .fontColor($r('app.color.orca_muted'))
-                .layoutWeight(1)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(entryWrap.item.totalText)
-                .fontSize($r('app.float.orca_rowsubtitle_size'))
-                .lineHeight($r('app.float.orca_rowsubtitle_line'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_foreground'))
-                .fontFeature('"tnum" on')
-                .flexShrink(0)
-                .maxLines(1)
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            if (entryWrap.item.breakdownText) {
-              Text(entryWrap.item.breakdownText)
-                .fontSize($r('app.float.orca_badge_size'))
-                .lineHeight($r('app.float.orca_badge_line'))
-                .fontColor($r('app.color.orca_text_tertiary'))
-                .fontFeature('"tnum" on')
-                .width('100%')
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-          }
-          .width('100%')
-        })
-        .key((entry: UsageBalanceRowView) => `${card.key}:${entry.currencyCode}`)
-
-      if (card.balanceNotice) {
-        Text(card.balanceNotice)
-          .fontSize($r('app.float.orca_meta_size'))
-          .lineHeight($r('app.float.orca_meta_line'))
-          .fontColor(card.balanceWarning ? $r('app.color.orca_question') : $r('app.color.orca_text_tertiary'))
-          .width('100%')
-      }
-    }
-    .width('100%')
-    .padding({ top: OrcaSpacing.XS })
-  }
-
-  @Builder
-  private providerIconTile(card: UsageCardView) {
-    Stack({ alignContent: Alignment.Center }) {
-      if (resolveAgentIcon(card.provider)) {
-        Image(resolveAgentIcon(card.provider)!)
-          .width(20)
-          .height(20)
-          .borderRadius(OrcaRadius.MARK)
-          .objectFit(ImageFit.Contain)
-      } else if (this.providerInitial(card).length > 0) {
-        Text(this.providerInitial(card))
-          .fontSize($r('app.float.orca_rowsubtitle_size'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.orca_foreground'))
-          .maxLines(1)
-      } else {
-        SymbolGlyph(OrcaIcons.AGENT)
-          .fontSize(OrcaIconSize.MD)
-          .fontColor([$r('app.color.orca_muted')])
-      }
-    }
-    .width(USAGE_ICON_TILE_SIZE)
-    .height(USAGE_ICON_TILE_SIZE)
-    .flexShrink(0)
-    .borderRadius(OrcaRadius.TILE)
-    .backgroundColor($r('app.color.orca_accent'))
-  }
-
-  @Builder
-  private usageAccountCard(card: UsageCardView) {
-    Column({ space: OrcaSpacing.SM }) {
-      Row({ space: USAGE_HEADER_GAP }) {
-        this.providerIconTile(card)
-
-        Column({ space: OrcaSpacing.XXS }) {
-          Text(this.store.maskText(card.title))
-            .fontSize($r('app.float.orca_rowtitle_size'))
-            .lineHeight($r('app.float.orca_rowtitle_line'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.orca_foreground'))
-            .width('100%')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-          if (card.subtitle) {
-            Text(this.store.maskText(card.subtitle))
-              .fontSize($r('app.float.orca_meta_size'))
-              .lineHeight($r('app.float.orca_meta_line'))
-              .fontColor($r('app.color.orca_muted'))
-              .width('100%')
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        if (card.active) {
-          OrcaStatusPill({
-            label: t('home.usage.active'),
-            tone: 'done'
-          })
-        }
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      if (card.windows.length > 0) {
-        Column({ space: OrcaSpacing.SM }) {
-          Repeat(card.windows)
-            .each((winWrap: RepeatItem<UsageWindowView>) => {
-              this.usageWindowRow(winWrap.item)
-            })
-            .key((win: UsageWindowView) => `${card.key}:${win.key}`)
-        }
-        .width('100%')
-        .padding({ top: OrcaSpacing.XXS })
-      }
-
-      if (card.windows.length === 0 && (card.balances.length > 0 || card.balanceNotice)) {
-        this.balanceSection(card)
-      }
-
-      if (card.statusLabel || card.statusMessage) {
-        Column({ space: OrcaSpacing.XXS }) {
-          if (card.statusLabel) {
-            Text(card.statusLabel)
-              .fontSize($r('app.float.orca_meta_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_muted'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-          if (card.statusMessage) {
-            Text(card.statusMessage)
-              .fontSize($r('app.float.orca_meta_size'))
-              .fontColor($r('app.color.orca_text_tertiary'))
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-        }
-        .width('100%')
-        .padding({ top: OrcaSpacing.XXS })
-      }
-    }
-    .width('100%')
-    .padding({
-      left: responsiveCardPadding(this.effectiveBreakpoint()),
-      right: responsiveCardPadding(this.effectiveBreakpoint()),
-      top: this.effectiveBreakpoint() === 'sm' ? OrcaSpacing.MD : 14,
-      bottom: this.effectiveBreakpoint() === 'sm' ? OrcaSpacing.MD : 14
-    })
-  }
-
-  @Builder
   private hostUsageContent() {
     if (this.store.hosts.length === 0) {
       EmptyStateView({
@@ -738,7 +1061,7 @@ export struct UsageTabView {
         }
       })
         .margin({ top: OrcaSpacing.XL })
-    } else if (this.sections.length === 0) {
+    } else if (this.projection.sections.length === 0) {
       EmptyStateView({
         symbolIcon: OrcaIcons.USAGE,
         title: t('home.usage.emptyTitle'),
@@ -752,34 +1075,14 @@ export struct UsageTabView {
         .margin({ top: OrcaSpacing.XL })
     } else {
       Column({ space: OrcaSpacing.MD }) {
-        Repeat(this.sections)
-          .each((sectionWrap: RepeatItem<UsageSectionView>) => {
-            Column({ space: 0 }) {
-              SectionHeaderView({
-                title: sectionWrap.item.title,
-                countText: sectionWrap.item.updatedLabel
-              })
-
-              OrcaGroupedCard() {
-                Repeat(sectionWrap.item.cards)
-                  .each((cardWrap: RepeatItem<UsageCardView>) => {
-                    Column() {
-                      if (cardWrap.index > 0) {
-                        Divider()
-                          .color($r('app.color.orca_separator'))
-                          .strokeWidth(0.5)
-                          .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
-                      }
-                      this.usageAccountCard(cardWrap.item)
-                    }
-                    .width('100%')
-                  })
-                  .key((card: UsageCardView) => `${sectionWrap.item.id}:${card.key}`)
-              }
-            }
-            .width('100%')
+        ForEach(this.projection.sections, (section: UsageSectionView) => {
+          UsageSectionBlock({
+            projection: this.projection,
+            store: this.store,
+            sectionId: section.id,
+            fallbackBreakpoint: this.effectiveBreakpoint()
           })
-          .key((section: UsageSectionView) => `${this.activeHostId}:${section.id}`)
+        }, (section: UsageSectionView) => `${this.activeHostId}:${section.id}`)
       }
       .width('100%')
     }
@@ -804,8 +1107,8 @@ export struct UsageTabView {
             .width('100%')
             .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
             .padding({
-              left: horizontalInset(this.effectiveBreakpoint()),
-              right: horizontalInset(this.effectiveBreakpoint()),
+              left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
+              right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
               top: OrcaSpacing.XS,
               bottom: floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp)
             })

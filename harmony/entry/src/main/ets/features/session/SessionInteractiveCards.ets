@@ -26,6 +26,7 @@ import {
   OrcaRadius,
   OrcaShadow,
   OrcaSpacing,
+  OrcaTouch,
   OrcaTypography
 } from '../../ui/OrcaTheme';
 
@@ -169,6 +170,7 @@ export struct InlineApprovalCardsView {
           }
           .width(32)
           .height(32)
+          .responseRegion({ x: -6, y: -6, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
           .backgroundColor(Color.Transparent)
           .stateEffect(false)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
@@ -205,6 +207,7 @@ export struct InlineApprovalCardsView {
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.orca_blue'))
                 .padding({ top: 2, bottom: 2 })
+                .responseRegion({ x: -8, y: -12, width: '120%', height: OrcaTouch.ICON_BUTTON })
                 .onClick(() => this.toggleDetailExpanded(card))
               Blank()
             }
@@ -243,8 +246,8 @@ export struct InlineApprovalCardsView {
             .constraintSize({ minHeight: 44 })
             .fontSize($r('app.float.orca_buttoncompact_size'))
             .fontWeight(FontWeight.Bold)
-            .backgroundColor($r('app.color.orca_primary'))
-            .fontColor($r('app.color.orca_primary_foreground'))
+            .backgroundColor($r('app.color.orca_button_primary_bg'))
+            .fontColor($r('app.color.orca_button_primary_fg'))
             .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
             .stateEffect(false)
             .stateStyles({
@@ -269,13 +272,13 @@ export struct InlineApprovalCardsView {
               .fontWeight(!isDenyChoice(choice) && idx === 0 ? FontWeight.Bold : FontWeight.Medium)
               .backgroundColor(
                 !isDenyChoice(choice) && idx === 0
-                  ? $r('app.color.orca_primary')
+                  ? $r('app.color.orca_button_primary_bg')
                   : $r('app.color.orca_answer_card_row')
               )
               .fontColor(
                 isDenyChoice(choice)
                   ? $r('app.color.orca_answer_card_destructive_text')
-                  : (idx === 0 ? $r('app.color.orca_primary_foreground') : $r('app.color.orca_foreground'))
+                  : (idx === 0 ? $r('app.color.orca_button_primary_fg') : $r('app.color.orca_foreground'))
               )
               .enabled(!this.sending && (!!card.dispatch || this.chatFence >= 0))
               .stateEffect(false)
@@ -334,7 +337,6 @@ export struct InlineQuestionCardsView {
   @Local private questionSelections: Record<string, string[]> = {};
   @Local private questionCustomInputs: Record<string, string> = {};
   @Local private skippedFieldKeys: string[] = [];
-  @Local private questionStateTick: number = 0;
   @Local private submittingQuestionId: string = '';
 
   private questionFieldKey(cardItemId: string, fieldId: string): string {
@@ -369,7 +371,6 @@ export struct InlineQuestionCardsView {
     } else {
       this.skippedFieldKeys = this.skippedFieldKeys.filter((item: string) => item !== key);
     }
-    this.questionStateTick++;
   }
 
   private isQuestionOptionSelected(cardItemId: string, fieldId: string, optionId: string): boolean {
@@ -403,7 +404,6 @@ export struct InlineQuestionCardsView {
     if (nextList.length > 0 && this.skippedFieldKeys.includes(key)) {
       this.skippedFieldKeys = this.skippedFieldKeys.filter((item: string) => item !== key);
     }
-    this.questionStateTick++;
   }
 
   private updateQuestionCustomInput(cardItemId: string, fieldId: string, value: string): void {
@@ -419,7 +419,6 @@ export struct InlineQuestionCardsView {
     if (value.trim().length > 0 && this.skippedFieldKeys.includes(key)) {
       this.skippedFieldKeys = this.skippedFieldKeys.filter((item: string) => item !== key);
     }
-    this.questionStateTick++;
   }
 
   private canSubmitQuestionCard(card: QuestionCard): boolean {
@@ -488,15 +487,13 @@ export struct InlineQuestionCardsView {
                 tone: 'accent',
                 solid: true
               })
-              if (this.questionStateTick >= 0) {
-                Text(card.question || t('session.screen.questionFallbackPrompt'))
-                  .layoutWeight(1)
-                  .fontSize($r('app.float.orca_rowtitle_size'))
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.orca_foreground'))
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
+              Text(card.question || t('session.screen.questionFallbackPrompt'))
+                .layoutWeight(1)
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.orca_foreground'))
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -518,6 +515,7 @@ export struct InlineQuestionCardsView {
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.orca_blue'))
                     .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
+                    .responseRegion({ x: -8, y: -12, width: '130%', height: OrcaTouch.ICON_BUTTON })
                     .onClick(() => this.setFieldSkipped(card.itemId, field.id, false))
                 }
                 .width('100%')
@@ -542,6 +540,7 @@ export struct InlineQuestionCardsView {
                           .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
                           .borderRadius(OrcaRadius.PILL)
                           .backgroundColor($r('app.color.orca_composer_control'))
+                          .responseRegion({ x: -6, y: -12, width: '120%', height: OrcaTouch.ICON_BUTTON })
                           .accessibilityText(t('session.screen.skipQuestion'))
                           .onClick(() => this.setFieldSkipped(card.itemId, field.id, true))
                       }
@@ -582,6 +581,7 @@ export struct InlineQuestionCardsView {
                       }
                       .constraintSize({ minHeight: 38, maxWidth: '100%' })
                       .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                      .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
                       .backgroundColor(
                         this.isQuestionOptionSelected(card.itemId, field.id, option.id)
                           ? $r('app.color.orca_button_primary_bg')
@@ -600,7 +600,7 @@ export struct InlineQuestionCardsView {
                       })
                       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
                       .onClick(() => this.toggleQuestionOption(card, field, option))
-                    }, (option: QuestionOption) => `${field.id}:${option.id}:${this.questionStateTick}`)
+                    }, (option: QuestionOption) => `${field.id}:${option.id}`)
                   }
                   .width('100%')
 
@@ -617,7 +617,7 @@ export struct InlineQuestionCardsView {
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
               }
-            }, (field: QuestionField) => `${card.itemId}:${field.id}:${this.questionStateTick}`)
+            }, (field: QuestionField) => `${card.itemId}:${field.id}`)
 
             OrcaPrimaryButton({
               label: this.submittingQuestionId === card.itemId
@@ -639,7 +639,7 @@ export struct InlineQuestionCardsView {
           .shadow(OrcaShadow.FLOATING)
           .alignItems(HorizontalAlign.Start)
           .transition(CARD_APPEAR_TRANSITION)
-        }, (card: QuestionCard) => `${card.itemId}:${card.revision}:${this.questionStateTick}`)
+        }, (card: QuestionCard) => card.itemId)
       }
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
@@ -760,12 +760,12 @@ export struct InlinePairedServerAsksView {
                     .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                     .backgroundColor(
                       opt.tone === 'primary'
-                        ? $r('app.color.orca_primary')
+                        ? $r('app.color.orca_button_primary_bg')
                         : $r('app.color.orca_answer_card_row')
                     )
                     .fontColor(
                       opt.tone === 'primary'
-                        ? $r('app.color.orca_primary_foreground')
+                        ? $r('app.color.orca_button_primary_fg')
                         : (opt.decision === 'deny'
                           ? $r('app.color.orca_answer_card_destructive_text')
                           : (opt.tone === 'neutral' ? $r('app.color.orca_muted') : $r('app.color.orca_foreground')))

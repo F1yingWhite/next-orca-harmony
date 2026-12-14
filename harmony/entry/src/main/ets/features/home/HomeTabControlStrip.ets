@@ -2,7 +2,7 @@ import { t } from '../../i18n/harmony-i18n';
 import { HomeRow } from '../../mobile/orca-mobile';
 import { PairedHost } from '../../persistence/host-store';
 import { AppStore } from '../../state/AppStore';
-import { OrcaIconSize, OrcaRadius, OrcaSpacing } from '../../ui/OrcaTheme';
+import { OrcaIconSize, OrcaRadius, OrcaSpacing, OrcaTouch } from '../../ui/OrcaTheme';
 import { OfflineBanner } from '../../ui/StatusViews';
 
 export function countUnreadAgentRows(rows: HomeRow[]): number {
@@ -74,12 +74,13 @@ export struct HomeTabControlStrip {
             .fontSize(OrcaIconSize.XS)
             .fontColor([$r('app.color.orca_muted')])
         }
-        .constraintSize({ maxWidth: '100%' })
+        .constraintSize({ minHeight: 36, maxWidth: '100%' })
         .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XSM })
         .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, bottom: OrcaSpacing.SM })
         .borderRadius(OrcaRadius.PILL)
         .backgroundColor(this.chipHovered ? $r('app.color.orca_pressed') : $r('app.color.orca_card'))
         .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .responseRegion({ x: 0, y: -4, width: '100%', height: OrcaTouch.ICON_BUTTON })
         .stateStyles({
           normal: { .backgroundColor(this.chipHovered ? $r('app.color.orca_pressed') : $r('app.color.orca_card')) },
           pressed: { .backgroundColor($r('app.color.orca_pressed')) }

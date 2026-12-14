@@ -266,6 +266,7 @@ export struct BotsTabView {
   @Param store: AppStore = new AppStore();
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
+  @Param inSplitPane: boolean = false;
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
@@ -450,8 +451,8 @@ export struct BotsTabView {
                 }
                 .width('100%')
                 .padding({
-                  left: horizontalInset(this.effectiveBreakpoint()),
-                  right: horizontalInset(this.effectiveBreakpoint()),
+                  left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
+                  right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
                   top: OrcaSpacing.MD
                 })
               }
@@ -506,7 +507,10 @@ export struct BotsTabView {
           .chainAnimation(true)
           .width('100%')
           .height('100%')
-          .padding({ left: horizontalInset(this.effectiveBreakpoint()), right: horizontalInset(this.effectiveBreakpoint()) })
+          .padding({
+            left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
+            right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane)
+          })
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .fadingEdge(true)

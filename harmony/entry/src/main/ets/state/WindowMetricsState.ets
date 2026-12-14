@@ -9,6 +9,9 @@ export class WindowMetricsState {
   @Trace windowWidthVp: number = 0;
   @Trace windowHeightVp: number = 0;
   @Trace windowHeightCompact: boolean = false;
+  @Trace windowStatus: number = 0;
+  @Trace isFloatingWindow: boolean = false;
+  @Trace decorHeightVp: number = 0;
   @Trace isFoldable: boolean = false;
   @Trace foldStatus: number = 0;
   @Trace is2in1: boolean = false;

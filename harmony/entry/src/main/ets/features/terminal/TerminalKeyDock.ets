@@ -1,4 +1,5 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { LengthMetrics, window } from '@kit.ArkUI';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { phoneKey, phoneKeyRows, SmartKey } from '../../mobile/orca-mobile';
@@ -134,13 +135,55 @@ export struct TerminalKeyDock {
   @Local private customLabelInput: string = '';
   @Local private customSequenceInput: string = '';
   @Local private customEnterEnabled: boolean = false;
+  @Local private keyboardHeightVp: number = 0;
+  @Local private dockWidthVp: number = 0;
 
   private focusGuardTimer: number = -1;
   private focusingKeyboard: boolean = false;
   private dpadClosedByAutoCancelAt: number = 0;
+  private trackedWindow: window.Window | null = null;
+  private readonly onKeyboardHeightChange = (heightPx: number): void => {
+    if (heightPx <= 0) {
+      this.keyboardHeightVp = 0;
+      return;
+    }
+    try {
+      this.keyboardHeightVp = this.getUIContext().px2vp(heightPx);
+    } catch {
+      this.keyboardHeightVp = heightPx;
+    }
+  };
+
+  aboutToAppear(): void {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      void window.getLastWindow(ctx).then((win: window.Window) => {
+        this.trackedWindow = win;
+        win.on('keyboardHeightChange', this.onKeyboardHeightChange);
+      }).catch(() => {});
+    } catch {
+      // Ignore if host context is unavailable
+    }
+  }
 
   aboutToDisappear(): void {
     clearTimeout(this.focusGuardTimer);
+    if (this.trackedWindow) {
+      try {
+        this.trackedWindow.off('keyboardHeightChange', this.onKeyboardHeightChange);
+      } catch {
+        // Ignore if window is already destroyed
+      }
+      this.trackedWindow = null;
+    }
+  }
+
+  private maxKeyStripWidth(): number {
+    const available = this.dockWidthVp > 0 ? this.dockWidthVp : getWindowMetrics().windowWidthVp;
+    if (available <= 0) {
+      return 240;
+    }
+    return Math.max(120, Math.floor(available) - 144);
   }
 
   private shownKeys(ids: string[]): string[] {
@@ -511,6 +554,7 @@ export struct TerminalKeyDock {
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
               .hoverEffect(HoverEffect.Scale)
               .maxFontScale(1.25)
+              .focusable(false)
               .onClick(() => this.pressDockKey(id))
           }, (id: string) => id)
         }
@@ -541,6 +585,7 @@ export struct TerminalKeyDock {
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
             .hoverEffect(HoverEffect.Scale)
             .maxFontScale(1.25)
+            .focusable(false)
             .onClick(() => {
               this.onHapticTap();
               this.onSelectAll();
@@ -555,6 +600,7 @@ export struct TerminalKeyDock {
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
             .hoverEffect(HoverEffect.Scale)
             .maxFontScale(1.25)
+            .focusable(false)
             .onClick(() => {
               this.onHapticTap();
               this.onCancelSelect();
@@ -579,19 +625,20 @@ export struct TerminalKeyDock {
 
       if (this.keyboardOpen) {
         Row({ space: OrcaSpacing.XSM }) {
-          TextInput({
+          TextArea({
             text: this.ephemeralInput,
             placeholder: this.ephemeralPlaceholder()
           })
             .id(this.composerId)
             .layoutWeight(1)
-            .height(OrcaTouch.ICON_BUTTON)
+            .constraintSize({ minHeight: OrcaTouch.ICON_BUTTON, maxHeight: 112 })
             .fontSize($r('app.float.orca_field_size'))
             .fontFamily(OrcaTypography.MONO_FAMILY)
             .enterKeyType(EnterKeyType.Send)
             .backgroundColor(Color.Transparent)
             .fontColor($r('app.color.orca_foreground'))
             .placeholderColor($r('app.color.orca_muted'))
+            .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS, top: 10, bottom: 10 })
             .onChange((value: string) => this.handleEphemeralInputChange(value))
             .onSubmit(() => this.submitEphemeralInput())
             .onEditChange((isEditing: boolean) => {
@@ -613,6 +660,7 @@ export struct TerminalKeyDock {
             .backgroundColor($r('app.color.orca_button_primary_bg'))
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
             .hoverEffect(HoverEffect.Scale)
+            .focusable(false)
             .accessibilityText(t('terminal.keyDock.sendToTerminal'))
             .onClick(() => this.submitEphemeralInput())
           }
@@ -628,6 +676,7 @@ export struct TerminalKeyDock {
           .backgroundColor($r('app.color.orca_composer_control'))
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
           .hoverEffect(HoverEffect.Scale)
+          .focusable(false)
           .accessibilityText(t('terminal.keyDock.hideKeyboard'))
           .onClick(() => {
             this.onHapticTap();
@@ -635,6 +684,7 @@ export struct TerminalKeyDock {
           })
         }
         .width('100%')
+        .alignItems(VerticalAlign.Bottom)
         .padding({ left: 10, right: OrcaSpacing.XSM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
         .borderRadius(OrcaRadius.CARD)
         .backgroundColor(Color.Transparent)
@@ -660,6 +710,7 @@ export struct TerminalKeyDock {
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
                   .hoverEffect(HoverEffect.Scale)
                   .maxFontScale(1.25)
+                  .focusable(false)
                   .onClick(() => {
                     this.onHapticTap();
                     this.onScrollToBottom();
@@ -675,6 +726,7 @@ export struct TerminalKeyDock {
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
                   .hoverEffect(HoverEffect.Scale)
                   .maxFontScale(1.25)
+                  .focusable(false)
                   .onClick(() => {
                     this.onHapticTap();
                     this.onSelectAll();
@@ -844,6 +896,7 @@ export struct TerminalKeyDock {
                         .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.XSM })
                         .backgroundColor(Color.Transparent)
                         .hoverEffect(HoverEffect.Scale)
+                        .focusable(false)
                         .onClick(() => this.sendCustomKey(key))
 
                         Button({ type: ButtonType.Circle }) {
@@ -858,6 +911,7 @@ export struct TerminalKeyDock {
                         .responseRegion({ x: -7, y: -7, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
                         .backgroundColor(Color.Transparent)
                         .hoverEffect(HoverEffect.Scale)
+                        .focusable(false)
                         .accessibilityText(this.deleteShortcutA11y(key.label))
                         .onClick(() => {
                           this.onHapticTap();
@@ -936,8 +990,8 @@ export struct TerminalKeyDock {
                   })
                 }
                 .height(OrcaTouch.ICON_BUTTON)
-                .constraintSize({ minWidth: 50 })
-                .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+                .constraintSize({ minWidth: 48 })
+                .padding({ left: 10, right: 10 })
                 .backgroundColor(
                   this.dpadOpen
                     ? $r('app.color.orca_button_primary_bg')
@@ -946,6 +1000,7 @@ export struct TerminalKeyDock {
                 .border({ width: 0.5, color: $r('app.color.orca_border') })
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
                 .hoverEffect(HoverEffect.Scale)
+                .focusable(false)
                 .accessibilityText(t('terminal.keyDock.dpadController'))
                 .bindPopup(this.dpadOpen, {
                   builder: () => {
@@ -972,7 +1027,7 @@ export struct TerminalKeyDock {
                 Button(this.shortKeyLabel(id), { type: ButtonType.Capsule })
                   .height(OrcaTouch.ICON_BUTTON)
                   .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
-                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+                  .padding({ left: 10, right: 10 })
                   .fontFamily(OrcaTypography.MONO_FAMILY)
                   .fontSize($r('app.float.orca_rowsubtitle_size'))
                   .fontWeight(this.isModifierActive(id) ? FontWeight.Bold : FontWeight.Medium)
@@ -994,6 +1049,7 @@ export struct TerminalKeyDock {
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
                   .hoverEffect(HoverEffect.Scale)
                   .maxFontScale(1.25)
+                  .focusable(false)
                   .onClick(() => this.pressDockKey(id))
               }
             }, (id: string) => id)
@@ -1002,7 +1058,7 @@ export struct TerminalKeyDock {
               Button(key.enter ? key.label + ' ↵' : key.label, { type: ButtonType.Capsule })
                 .height(OrcaTouch.ICON_BUTTON)
                 .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
-                .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+                .padding({ left: 10, right: 10 })
                 .fontSize($r('app.float.orca_meta_size'))
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor($r('app.color.orca_composer_control'))
@@ -1011,36 +1067,9 @@ export struct TerminalKeyDock {
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
                 .hoverEffect(HoverEffect.Scale)
                 .maxFontScale(1.25)
+                .focusable(false)
                 .onClick(() => this.sendCustomKey(key))
             }, (key: TerminalCustomKey) => key.id)
-
-            Button({ type: ButtonType.Circle }) {
-              SymbolGlyph(
-                this.moreOpen
-                  ? $r('sys.symbol.square_fill_grid_2x2')
-                  : $r('sys.symbol.square_grid_2x2')
-              )
-                .fontSize(OrcaIconSize.LG)
-                .fontColor([
-                  this.moreOpen
-                    ? $r('app.color.orca_button_primary_fg')
-                    : $r('app.color.orca_foreground')
-                ])
-            }
-            .height(OrcaTouch.ICON_BUTTON)
-            .width(OrcaTouch.ICON_BUTTON)
-            .padding(0)
-            .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
-            .accessibilityText(t('terminal.keyDock.moreKeys'))
-            .backgroundColor(
-              this.moreOpen
-                ? $r('app.color.orca_button_primary_bg')
-                : $r('app.color.orca_composer_control')
-            )
-            .border({ width: 0.5, color: $r('app.color.orca_border') })
-            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-            .hoverEffect(HoverEffect.Scale)
-            .onClick(() => this.toggleMore())
           }
           .padding({ left: OrcaSpacing.XXS, right: OrcaSpacing.XS })
         }
@@ -1049,12 +1078,42 @@ export struct TerminalKeyDock {
         .scrollBar(BarState.Off)
         .fadingEdge(true)
         .edgeEffect(EdgeEffect.Spring)
-        .layoutWeight(1)
+        .constraintSize({ maxWidth: this.maxKeyStripWidth() })
 
         Divider()
           .vertical(true)
           .height(24)
           .color($r('app.color.orca_separator'))
+
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph(
+            this.moreOpen
+              ? $r('sys.symbol.square_fill_grid_2x2')
+              : $r('sys.symbol.square_grid_2x2')
+          )
+            .fontSize(OrcaIconSize.LG)
+            .fontColor([
+              this.moreOpen
+                ? $r('app.color.orca_button_primary_fg')
+                : $r('app.color.orca_foreground')
+            ])
+        }
+        .height(OrcaTouch.ICON_BUTTON)
+        .width(OrcaTouch.ICON_BUTTON)
+        .padding(0)
+        .flexShrink(0)
+        .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
+        .accessibilityText(t('terminal.keyDock.moreKeys'))
+        .backgroundColor(
+          this.moreOpen
+            ? $r('app.color.orca_button_primary_bg')
+            : $r('app.color.orca_composer_control')
+        )
+        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+        .hoverEffect(HoverEffect.Scale)
+        .focusable(false)
+        .onClick(() => this.toggleMore())
 
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.keyboard'))
@@ -1071,6 +1130,7 @@ export struct TerminalKeyDock {
         }
         .width(OrcaTouch.ICON_BUTTON)
         .height(OrcaTouch.ICON_BUTTON)
+        .flexShrink(0)
         .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
         .backgroundColor(
           this.keyboardOpen
@@ -1080,10 +1140,11 @@ export struct TerminalKeyDock {
         .border({ width: 0.5, color: $r('app.color.orca_border') })
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
         .hoverEffect(HoverEffect.Scale)
+        .focusable(false)
         .accessibilityText(t('terminal.keyDock.toggleKeyboard'))
         .onClick(() => this.toggleKeyboard())
       }
-      .width('100%')
+      .constraintSize({ maxWidth: '100%' })
       .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
       .borderRadius(OrcaRadius.FLOATING)
       .backgroundColor(Color.Transparent)
@@ -1092,11 +1153,23 @@ export struct TerminalKeyDock {
       .shadow(OrcaShadow.RAISED)
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Center)
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      const nextWidth = Number(newValue.width);
+      if (Number.isFinite(nextWidth) && nextWidth > 0) {
+        const quantized = Math.floor(nextWidth / 4) * 4;
+        if (quantized !== this.dockWidthVp) {
+          this.dockWidthVp = quantized;
+        }
+      }
+    })
     .padding({
       left: 10,
       right: 10,
       top: OrcaSpacing.XS,
-      bottom: getWindowMetrics().navIndicatorHeightVp > 0 ? getWindowMetrics().navIndicatorHeightVp + 4 : 10
+      bottom: this.keyboardHeightVp > 0
+        ? OrcaSpacing.XS
+        : (getWindowMetrics().navIndicatorHeightVp > 0 ? getWindowMetrics().navIndicatorHeightVp + 4 : 10)
     })
     .backgroundColor(Color.Transparent)
   }

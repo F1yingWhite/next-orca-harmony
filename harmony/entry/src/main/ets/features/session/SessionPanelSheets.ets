@@ -7,11 +7,11 @@ import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
 import { OrcaGroupedCard, OrcaIconButton } from '../../ui/OrcaPrimitives';
-import { OrcaSheetHeader } from '../../ui/OrcaSheet';
 import {
   OrcaIconSize,
   OrcaRadius,
   OrcaSpacing,
+  OrcaTouch,
   OrcaTypography,
   orcaScrollBarState,
   orcaScrollBarWidth
@@ -217,6 +217,7 @@ export struct UnifiedPanelSheetView {
                     ? $r('app.color.orca_button_primary_bg')
                     : $r('app.color.orca_composer_control')
                 )
+                .responseRegion({ x: 0, y: -5, width: '100%', height: OrcaTouch.ICON_BUTTON })
                 .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                 .stateEffect(false)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -239,6 +240,7 @@ export struct UnifiedPanelSheetView {
           a11yLabel: t('session.screen.close'),
           onTap: () => this.onClose()
         })
+          .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
       }
       .width('100%')
       .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.MD, top: 10, bottom: 10 })
@@ -255,7 +257,7 @@ export struct UnifiedPanelSheetView {
               OrcaIconButton({
                 symbol: $r('sys.symbol.chevron_backward'),
                 iconSize: OrcaIconSize.MD,
-                buttonSize: 34,
+                buttonSize: 38,
                 glass: true,
                 a11yLabel: t('session.screen.previousPanel'),
                 onTap: () => this.onStepPanel(-1)
@@ -366,7 +368,7 @@ export struct UnifiedPanelSheetView {
               OrcaIconButton({
                 symbol: $r('sys.symbol.chevron_forward'),
                 iconSize: OrcaIconSize.MD,
-                buttonSize: 34,
+                buttonSize: 38,
                 glass: true,
                 a11yLabel: t('session.screen.nextPanel'),
                 onTap: () => this.onStepPanel(1)
@@ -398,11 +400,37 @@ export struct NewAgentChatSheetView {
 
   build() {
     Column({ space: 10 }) {
-      OrcaSheetHeader({
-        title: t('session.screen.chooseNewAgentTitle'),
-        cancelLabel: t('session.screen.close'),
-        onCancel: () => this.onClose()
-      })
+      Column() {
+        Row({ space: OrcaSpacing.SM }) {
+          Text(t('session.screen.chooseNewAgentTitle'))
+            .layoutWeight(1)
+            .constraintSize({ minWidth: 0 })
+            .fontSize($r('app.float.orca_navtitle_size'))
+            .lineHeight($r('app.float.orca_navtitle_line'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_foreground'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+          OrcaIconButton({
+            symbol: OrcaIcons.CLOSE,
+            iconSize: OrcaIconSize.MD,
+            buttonSize: 38,
+            glass: true,
+            a11yLabel: t('session.screen.close'),
+            onTap: () => this.onClose()
+          })
+            .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.MD, top: 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+
+        Divider()
+          .color($r('app.color.orca_separator'))
+          .strokeWidth(0.5)
+      }
+      .width('100%')
 
       Scroll() {
         OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE }) {

@@ -55,7 +55,7 @@ import {
 import { BreakpointType, computeBreakpoint, ROUTE_FILES, WorkspaceToolParam } from '../../navigation/Routes';
 import { PickedAttachment } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
-import { AppStore, SessionOptionsState } from '../../state/AppStore';
+import { AppStore, connectionStateLabel, HostSummary, SessionOptionsState } from '../../state/AppStore';
 import { BasicDataSource } from '../../state/DataSource';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { DirectTransport } from '../../transport/direct-transport';
@@ -76,6 +76,7 @@ import {
   orcaScrollBarWidth,
   safeBottomInset
 } from '../../ui/OrcaTheme';
+import { hostOfflineDiagnosticText } from '../hosts/host-device-actions';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 import { LeaveDraftSheet } from '../composer/LeaveDraftSheet';
 import { QuickSlashCommand, RichComposer } from '../composer/RichComposer';
@@ -110,6 +111,10 @@ import {
 } from './SessionInteractiveCards';
 import { NewAgentChatSheetView, UnifiedPanelSheetView } from './SessionPanelSheets';
 
+// Tracks the most recently mounted SessionScreen so an outgoing instance destroyed by
+// NavPathStack.replacePathByName never tears down the newly mounted session's chat stream.
+let latestSessionScreenMountToken: number = 0;
+
 @ComponentV2
 export struct SessionScreen {
   @Param store: AppStore = new AppStore();
@@ -117,7 +122,10 @@ export struct SessionScreen {
   @Param routeHostId: string = '';
   @Param routeWorktreeId: string = '';
   @Param routeSessionKey: string = '';
+  @Param canToggleSplitSidebar: boolean = false;
+  @Param splitSidebarCollapsed: boolean = false;
   @Event onBack: () => void = () => {};
+  @Event onToggleSplitSidebar: () => void = () => {};
   @Event onOpenBrowser: (url: string) => void = () => {};
 
   private readonly chatScroll: Scroller = new Scroller();
@@ -176,6 +184,18 @@ export struct SessionScreen {
   @Local private filePreviewLoading: boolean = false;
   @Local private filePreviewAsSource: boolean = false;
   @Local private filePreviewFromAttachment: boolean = false;
+  @Local private reconnectingHost: boolean = false;
+  private lastEscHandledAt: number = 0;
+
+  @Computed
+  private get paneCompact(): boolean {
+    return this.screenWidthVp > 0 ? this.screenWidthVp < 440 : getWindowMetrics().windowBreakpoint === 'sm';
+  }
+
+  @Computed
+  private get replyActionRowIds(): Set<string> {
+    return computeReplyActionRowIds(this.store.chat, this.activeLiveState() === 'working');
+  }
 
   @Computed
   private get isAppForeground(): boolean {
@@ -209,6 +229,7 @@ export struct SessionScreen {
   }
 
   private subscriberId: string = '';
+  private mountToken: number = 0;
   private phoneCols: number = 80;
   private phoneRows: number = 24;
   private terminalRevision: number = 0;
@@ -244,6 +265,9 @@ export struct SessionScreen {
   }
 
   aboutToAppear(): void {
+    this.mountToken = ++latestSessionScreenMountToken;
+    this.store.onSessionBackRequest = (): boolean => this.handleSessionBackRequest();
+    this.store.onSessionEscapeKey = (): boolean => this.handleSessionEscapeKey();
     if (this.routeHostId && this.store.currentHost?.id !== this.routeHostId) {
       const target = this.store.hosts.find((item) => item.id === this.routeHostId);
       if (target) {
@@ -259,8 +283,11 @@ export struct SessionScreen {
         this.store.prepareSession(targetTab);
       }
     }
-    this.syncChatSource();
     const session = this.store.currentSession;
+    if (session && !session.terminal && session.providerId && !this.store.chatMode) {
+      this.store.startChat();
+    }
+    this.syncChatSource();
     if (session?.terminal) {
       this.chatAction = terminalChatAction(
         session.raw,
@@ -306,8 +333,12 @@ export struct SessionScreen {
         void this.store.kits?.keepAwake.setKeepScreenOn(false);
       }
     }
-    this.store.stopChat();
-    this.store.clearBanner();
+    if (this.mountToken === latestSessionScreenMountToken) {
+      this.store.onSessionBackRequest = null;
+      this.store.onSessionEscapeKey = null;
+      this.store.stopChat();
+      this.store.clearBanner();
+    }
   }
 
   private transportClient(hostId: string): DirectTransport | null {
@@ -661,6 +692,122 @@ export struct SessionScreen {
       }, 60);
     }
     this.lastChatCount = this.store.chat.length;
+  }
+
+  private dismissOpenSheet(): boolean {
+    if (this.panelSheetOpen) {
+      this.panelSheetOpen = false;
+      return true;
+    }
+    if (this.terminalPanelVisible) {
+      this.terminalPanelVisible = false;
+      return true;
+    }
+    if (this.newAgentSheetOpen) {
+      this.newAgentSheetOpen = false;
+      return true;
+    }
+    if (this.filePreviewOpen) {
+      this.filePreviewOpen = false;
+      return true;
+    }
+    if (this.leaveSheetOpen) {
+      this.leaveSheetOpen = false;
+      return true;
+    }
+    return false;
+  }
+
+  private handleSessionBackRequest(): boolean {
+    if (this.dismissOpenSheet()) {
+      return true;
+    }
+    this.requestLeave();
+    return true;
+  }
+
+  private handleSessionEscapeKey(): boolean {
+    const now = Date.now();
+    if (now - this.lastEscHandledAt < 80) {
+      return true;
+    }
+    if (this.dismissOpenSheet()) {
+      this.lastEscHandledAt = now;
+      return true;
+    }
+    if (!this.store.chatMode && this.store.currentSession?.terminal) {
+      this.lastEscHandledAt = now;
+      void this.store.sendTerminalBytes('\x1b');
+      return true;
+    }
+    return false;
+  }
+
+  private currentHostSummary(): HostSummary | null {
+    const host = this.store.currentHost;
+    return host ? this.store.hostSummary(host) : null;
+  }
+
+  private isHostDisconnected(): boolean {
+    if (this.store.demoModeEnabled) {
+      return false;
+    }
+    const summary = this.currentHostSummary();
+    return summary !== null && !summary.connected;
+  }
+
+  private isHostAuthFailed(): boolean {
+    const summary = this.currentHostSummary();
+    return summary !== null && summary.state === 'auth-failed';
+  }
+
+  private isHostReconnecting(): boolean {
+    const summary = this.currentHostSummary();
+    return this.reconnectingHost || (summary !== null && (summary.state === 'connecting' || summary.state === 'handshaking'));
+  }
+
+  private hostStatusText(): string {
+    const summary = this.currentHostSummary();
+    if (!summary || summary.connected) {
+      return '';
+    }
+    const effectiveState = this.reconnectingHost ? 'connecting' : summary.state;
+    return connectionStateLabel(effectiveState, this.store.language);
+  }
+
+  private hostConnectionDiagnostic(): string {
+    const host = this.store.currentHost;
+    const summary = this.currentHostSummary();
+    if (!host || !summary || summary.connected) {
+      return '';
+    }
+    if (this.isHostReconnecting()) {
+      return t('hosts.tab.reconnecting');
+    }
+    return hostOfflineDiagnosticText(this.store, host, summary);
+  }
+
+  private async handleReconnectHost(): Promise<void> {
+    const host = this.store.currentHost;
+    if (!host || this.reconnectingHost) {
+      return;
+    }
+    systemKits.haptics.impact('selection');
+    this.reconnectingHost = true;
+    try {
+      await this.store.reconnectHost(host.id);
+      if (this.store.connectedIds.includes(host.id)) {
+        const session = this.store.currentSession;
+        if (session?.terminal) {
+          this.store.terminalEpoch++;
+          void this.readTerminalState(session);
+        } else if (session?.providerId && this.store.chatMode) {
+          this.store.startChat();
+        }
+      }
+    } finally {
+      this.reconnectingHost = false;
+    }
   }
 
   private requestLeave(): void {
@@ -1111,6 +1258,52 @@ export struct SessionScreen {
       return this.store.activeBotTabCount(this.store.currentSession?.providerId);
     }
     return this.store.openTabCount();
+  }
+
+  private swipeWorkspaceTab(delta: number): void {
+    if (delta === 0) {
+      return;
+    }
+    if (this.resolvedActiveBot()) {
+      const chats = this.store.activeBotChats();
+      if (chats.length <= 1) {
+        return;
+      }
+      const currentProviderId = this.store.currentSession?.providerId ?? '';
+      const currentSessionId = this.store.currentSession?.id ?? '';
+      const currentIdx = chats.findIndex(
+        (chat: BotChatEntry) => chat.id === currentProviderId || chat.id === currentSessionId
+      );
+      if (currentIdx < 0) {
+        return;
+      }
+      const targetIdx = currentIdx + delta;
+      if (targetIdx < 0 || targetIdx >= chats.length) {
+        return;
+      }
+      systemKits.haptics.impact('selection');
+      this.openBotLinkedChat(chats[targetIdx].id);
+      return;
+    }
+    const tabs = this.store.sessions;
+    if (tabs.length <= 1) {
+      return;
+    }
+    const currentIdx = tabs.findIndex((tab: SessionTab) => tab.id === this.store.currentSession?.id);
+    if (currentIdx < 0) {
+      return;
+    }
+    const targetIdx = currentIdx + delta;
+    if (targetIdx < 0 || targetIdx >= tabs.length) {
+      return;
+    }
+    const target = tabs[targetIdx];
+    systemKits.haptics.impact('selection');
+    this.splitHandle = '';
+    this.store.prepareSession(target);
+    if (target.terminal) {
+      void this.readTerminalState(target);
+    }
   }
 
   private currentBotPendingCount(): number {
@@ -2045,6 +2238,7 @@ export struct SessionScreen {
           activeBot: this.resolvedActiveBot(),
           agentId: this.store.currentSession?.agent ?? '',
           breakpoint: this.currentBreakpoint(),
+          paneCompact: this.paneCompact,
           botPendingCount: this.currentBotPendingCount(),
           hasHost: this.store.currentHost !== null,
           tabCount: this.effectiveTabCount(),
@@ -2070,6 +2264,13 @@ export struct SessionScreen {
           alwaysShowFullMessages: this.alwaysShowFullMessages,
           canStop: this.canStopActiveTurn(),
           stoppingTurn: this.store.stoppingTurn,
+          showSidebarToggle: this.canToggleSplitSidebar,
+          sidebarCollapsed: this.splitSidebarCollapsed,
+          hostDisconnected: this.isHostDisconnected(),
+          hostAuthFailed: this.isHostAuthFailed(),
+          hostReconnecting: this.isHostReconnecting(),
+          hostStatusText: this.hostStatusText(),
+          onToggleSidebar: () => this.onToggleSplitSidebar(),
           onToggleAlwaysShowFullMessages: () => this.toggleAlwaysShowFullMessages(),
           onStopTurn: () => {
             void this.store.cancelActiveTurn();
@@ -2078,6 +2279,7 @@ export struct SessionScreen {
             this.store.kits?.haptics.impact('selection');
             this.requestLeave();
           },
+          onSwipeTab: (delta: number) => this.swipeWorkspaceTab(delta),
           onCloseHub: () => {},
           onOpenBotItems: () => this.openPanelSheet(0),
           onOpenBotChats: () => this.openPanelSheet(1),
@@ -2123,10 +2325,154 @@ export struct SessionScreen {
         orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE)
       )
 
+      if (this.isHostDisconnected()) {
+        Row({ space: OrcaSpacing.SM }) {
+          SymbolGlyph(
+            this.isHostReconnecting()
+              ? $r('sys.symbol.arrow_clockwise')
+              : $r('sys.symbol.exclamationmark_triangle_fill')
+          )
+            .fontSize(OrcaIconSize.MD)
+            .fontColor([
+              this.isHostAuthFailed()
+                ? $r('app.color.orca_destructive')
+                : $r('app.color.orca_question')
+            ])
+          Text(this.hostConnectionDiagnostic())
+            .fontSize($r('app.float.orca_meta_size'))
+            .lineHeight($r('app.float.orca_meta_line'))
+            .fontColor($r('app.color.orca_foreground'))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (this.isHostAuthFailed()) {
+            Button(t('home.computers.pairComputer'), { type: ButtonType.Capsule })
+              .height(32)
+              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+              .fontSize($r('app.float.orca_buttoncompact_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_button_primary_fg'))
+              .backgroundColor($r('app.color.orca_destructive'))
+              .responseRegion({ x: -4, y: -6, width: '110%', height: OrcaTouch.MIN_TARGET })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.store.openPairingSheet();
+              })
+          } else {
+            Button(
+              this.isHostReconnecting() ? t('hosts.tab.reconnecting') : t('hosts.devices.reconnect'),
+              { type: ButtonType.Capsule }
+            )
+              .height(32)
+              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+              .fontSize($r('app.float.orca_buttoncompact_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_button_secondary_fg'))
+              .backgroundColor($r('app.color.orca_button_secondary_bg'))
+              .border({ width: 0.5, color: $r('app.color.orca_border') })
+              .enabled(!this.isHostReconnecting())
+              .opacity(this.isHostReconnecting() ? 0.6 : 1)
+              .responseRegion({ x: -4, y: -6, width: '110%', height: OrcaTouch.MIN_TARGET })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+              .onClick(() => {
+                void this.handleReconnectHost();
+              })
+          }
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 42 })
+        .padding({
+          left: OrcaSpacing.MD + getWindowMetrics().cutoutLeftVp,
+          right: OrcaSpacing.MD + getWindowMetrics().cutoutRightVp,
+          top: OrcaSpacing.XS,
+          bottom: OrcaSpacing.XS
+        })
+        .backgroundColor($r('app.color.orca_card'))
+        .border({ width: { bottom: 0.5 }, color: $r('app.color.orca_separator') })
+        .alignItems(VerticalAlign.Center)
+        .transition(BANNER_TRANSITION)
+      }
+
       Column() {
-        Column() {
-          if (this.store.chatMode) {
-            if (this.store.chat.length === 0) {
+        Stack() {
+          if (this.store.currentSession?.terminal && this.store.currentHost && this.store.service) {
+            TerminalPane({
+              client: this.transportClient(this.store.currentHost.id) ?? undefined,
+              commands: this.store.commands,
+              hostId: this.store.currentHost.id,
+              handle: this.store.currentSession.terminal,
+              epoch: this.store.terminalEpoch,
+              fontSize: this.store.terminalFont,
+              fontFamily: this.store.terminalFontFamily === 'monospace' ? 'system' : this.store.terminalFontFamily,
+              isDark: this.isDarkTheme(),
+              terminalTheme: this.store.currentSession.terminalTheme,
+              splitSession: this.currentSplitSession(),
+              splitLayout: this.store.splitLayout,
+              smartKeys: this.store.currentSession.keys,
+              customKeys: this.store.customTerminalKeys,
+              showSmartRail: this.store.smartRail,
+              showKeyDock: !this.store.chatMode,
+              hiddenKeys: this.store.hiddenKeys,
+              sending: this.store.sending,
+              hostPlatform: this.resolvedHostPlatform(),
+              onMode: (mode: string) => {
+                this.terminalMode = mode;
+              },
+              onFontSizeChange: (nextSize: number) => {
+                this.store.setTerminalFont(nextSize);
+              },
+              onSubscriber: (id: string, cols: number, rows: number) => {
+                this.subscriberId = id;
+                this.phoneCols = cols;
+                this.phoneRows = rows;
+              },
+              onSendText: (text: string, enter: boolean) => void this.store.sendText(text, enter),
+              onSendSequence: (bytes: string) => void this.store.sendTerminalBytes(bytes),
+              onPressSmartKey: (key: SmartKey) => void this.pressSmartKey(key),
+              onAddCustomKey: (label: string, sequence: string, enter: boolean) => {
+                this.store.addCustomTerminalKey(label, sequence, enter);
+              },
+              onRemoveCustomKey: (id: string) => {
+                this.store.removeCustomTerminalKey(id);
+              },
+              onSwapSplitSession: (tab: SessionTab) => {
+                const prior = this.store.currentSession?.terminal ?? '';
+                this.store.prepareSession(tab);
+                this.splitHandle = prior;
+              },
+              onCloseSplit: () => {
+                this.splitHandle = '';
+              },
+              onCopyText: (text: string) => {
+                void this.store.kits?.pasteboard.copyText(text);
+                this.store.setBanner(t('session.screen.copiedTerminalText'), false);
+              },
+              onOpenLink: (url: string) => this.onOpenBrowser(url),
+              onMoreKeysToggle: (open: boolean) => {
+                this.moreKeysOpen = open;
+                if (open && !this.store.smartRail) {
+                  this.scheduleRailRefresh();
+                }
+              },
+              onHapticTap: () => {
+                this.store.kits?.haptics.impact('selection');
+              },
+              onError: (msg: string) => this.store.setBanner(msg, true)
+            })
+              .width('100%')
+              .height('100%')
+              .visibility(this.store.chatMode ? Visibility.Hidden : Visibility.Visible)
+              .hitTestBehavior(this.store.chatMode ? HitTestMode.None : HitTestMode.Default)
+              .enabled(!this.store.chatMode)
+              .focusable(!this.store.chatMode)
+              .onAreaChange((_old, area) => {
+                this.paneWidth = Number(area.width);
+              })
+          }
+          if (this.store.chatMode || (!this.store.currentSession?.terminal && this.store.sessionOpening)) {
+            Column() {
+              if (this.store.chat.length === 0) {
               ChatEmptyStateView({
                 activeBot: this.resolvedActiveBot(),
                 sessionTitle: this.store.currentSession?.title ?? '',
@@ -2192,10 +2538,7 @@ export struct SessionScreen {
                           demoMode: this.store.demoModeEnabled,
                           hideInlineWorkParts: entry.hideInlineWorkParts,
                           suppressInlineWorkSummary: entry.suppressInlineWorkSummary,
-                          showReplyActions: computeReplyActionRowIds(
-                            this.store.chat,
-                            this.activeLiveState() === 'working'
-                          ).has(entry.row.id),
+                          showReplyActions: this.replyActionRowIds.has(entry.row.id),
                           compactWidth: this.screenWidthVp > 0 && this.screenWidthVp < 360,
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
@@ -2215,8 +2558,7 @@ export struct SessionScreen {
                       return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                     }
                     const replyActionBit =
-                      entry.row &&
-                      computeReplyActionRowIds(this.store.chat, this.activeLiveState() === 'working').has(entry.row.id)
+                      entry.row && this.replyActionRowIds.has(entry.row.id)
                         ? 1
                         : 0;
                     return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.screenWidthVp > 0 && this.screenWidthVp < 360 ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
@@ -2324,45 +2666,50 @@ export struct SessionScreen {
               this.activeQuestions.length > 0 ||
               this.activePairedServerAsks().length > 0
             ) {
-              Column() {
-                if (this.store.approvals.length > 0 || this.store.workerCards.length > 0) {
-                  InlineApprovalCardsView({
-                    cards: this.store.approvals.concat(this.store.workerCards),
-                    sending: this.store.sending,
-                    chatFence: this.store.chatFence,
-                    breakpoint: this.currentBreakpoint(),
-                    language: this.store.language,
-                    onAnswer: (card, choice) => void this.store.answerApprovalCard(card, choice)
-                  })
-                }
+              Scroll() {
+                Column() {
+                  if (this.store.approvals.length > 0 || this.store.workerCards.length > 0) {
+                    InlineApprovalCardsView({
+                      cards: this.store.approvals.concat(this.store.workerCards),
+                      sending: this.store.sending,
+                      chatFence: this.store.chatFence,
+                      breakpoint: this.currentBreakpoint(),
+                      language: this.store.language,
+                      onAnswer: (card, choice) => void this.store.answerApprovalCard(card, choice)
+                    })
+                  }
 
-                if (this.activePairedServerAsks().length > 0) {
-                  InlinePairedServerAsksView({
-                    entries: this.activePairedServerAsks(),
-                    decidingKey: this.decidingPairedAskKey,
-                    breakpoint: this.currentBreakpoint(),
-                    language: this.store.language,
-                    onDecide: (entry: PairedServerAskEntry, decision: PairedServerAskDecision) => {
-                      void this.handleDecidePairedAsk(entry, decision);
-                    }
-                  })
-                }
+                  if (this.activePairedServerAsks().length > 0) {
+                    InlinePairedServerAsksView({
+                      entries: this.activePairedServerAsks(),
+                      decidingKey: this.decidingPairedAskKey,
+                      breakpoint: this.currentBreakpoint(),
+                      language: this.store.language,
+                      onDecide: (entry: PairedServerAskEntry, decision: PairedServerAskDecision) => {
+                        void this.handleDecidePairedAsk(entry, decision);
+                      }
+                    })
+                  }
 
-                if (this.activeQuestions.length > 0) {
-                  InlineQuestionCardsView({
-                    questions: this.activeQuestions,
-                    sending: this.store.sending,
-                    chatFence: this.store.chatFence,
-                    breakpoint: this.currentBreakpoint(),
-                    onSubmitAnswers: async (card: QuestionCard, answers: QuestionAnswer[]) => {
-                      await this.store.answerQuestionCard(card, answers);
-                    }
-                  })
+                  if (this.activeQuestions.length > 0) {
+                    InlineQuestionCardsView({
+                      questions: this.activeQuestions,
+                      sending: this.store.sending,
+                      chatFence: this.store.chatFence,
+                      breakpoint: this.currentBreakpoint(),
+                      onSubmitAnswers: async (card: QuestionCard, answers: QuestionAnswer[]) => {
+                        await this.store.answerQuestionCard(card, answers);
+                      }
+                    })
+                  }
                 }
+                .width('100%')
               }
               .width('100%')
               .constraintSize({ maxHeight: '60%' })
-              .clip(true)
+              .scrollBar(orcaScrollBarState(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
+              .scrollBarWidth(orcaScrollBarWidth(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
+              .edgeEffect(EdgeEffect.Spring)
             }
 
             Column() {
@@ -2386,6 +2733,7 @@ export struct SessionScreen {
                   supportsInteractionMode: this.supportsInteractionMode,
                   resolvedThumbnails: this.resolvedThumbnails,
                   loadingThumbnailKeys: this.loadingThumbnailKeys,
+                  paneCompact: this.paneCompact,
                   onChange: (text: string) => this.store.updateDraft(text),
                   onStop: () => {
                     void this.store.cancelActiveTurn();
@@ -2507,75 +2855,10 @@ export struct SessionScreen {
               this.chatFilePreviewSheetBuilder(),
               orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE)
             )
-          } else if (this.store.currentSession?.terminal && this.store.currentHost && this.store.service) {
-            TerminalPane({
-              client: this.transportClient(this.store.currentHost.id) ?? undefined,
-              commands: this.store.commands,
-              hostId: this.store.currentHost.id,
-              handle: this.store.currentSession.terminal,
-              epoch: this.store.terminalEpoch,
-              fontSize: this.store.terminalFont,
-              fontFamily: this.store.terminalFontFamily === 'monospace' ? 'system' : this.store.terminalFontFamily,
-              isDark: this.isDarkTheme(),
-              terminalTheme: this.store.currentSession.terminalTheme,
-              splitSession: this.currentSplitSession(),
-              splitLayout: this.store.splitLayout,
-              smartKeys: this.store.currentSession.keys,
-              customKeys: this.store.customTerminalKeys,
-              showSmartRail: this.store.smartRail,
-              showKeyDock: true,
-              hiddenKeys: this.store.hiddenKeys,
-              sending: this.store.sending,
-              hostPlatform: this.resolvedHostPlatform(),
-              onMode: (mode: string) => {
-                this.terminalMode = mode;
-              },
-              onFontSizeChange: (nextSize: number) => {
-                this.store.setTerminalFont(nextSize);
-              },
-              onSubscriber: (id: string, cols: number, rows: number) => {
-                this.subscriberId = id;
-                this.phoneCols = cols;
-                this.phoneRows = rows;
-              },
-              onSendText: (text: string, enter: boolean) => void this.store.sendText(text, enter),
-              onSendSequence: (bytes: string) => void this.store.sendTerminalBytes(bytes),
-              onPressSmartKey: (key: SmartKey) => void this.pressSmartKey(key),
-              onAddCustomKey: (label: string, sequence: string, enter: boolean) => {
-                this.store.addCustomTerminalKey(label, sequence, enter);
-              },
-              onRemoveCustomKey: (id: string) => {
-                this.store.removeCustomTerminalKey(id);
-              },
-              onSwapSplitSession: (tab: SessionTab) => {
-                const prior = this.store.currentSession?.terminal ?? '';
-                this.store.prepareSession(tab);
-                this.splitHandle = prior;
-              },
-              onCloseSplit: () => {
-                this.splitHandle = '';
-              },
-              onCopyText: (text: string) => {
-                void this.store.kits?.pasteboard.copyText(text);
-                this.store.setBanner(t('session.screen.copiedTerminalText'), false);
-              },
-              onOpenLink: (url: string) => this.onOpenBrowser(url),
-              onMoreKeysToggle: (open: boolean) => {
-                this.moreKeysOpen = open;
-                if (open && !this.store.smartRail) {
-                  this.scheduleRailRefresh();
-                }
-              },
-              onHapticTap: () => {
-                this.store.kits?.haptics.impact('selection');
-              },
-              onError: (msg: string) => this.store.setBanner(msg, true)
-            })
-              .layoutWeight(1)
-              .width('100%')
-              .onAreaChange((_old, area) => {
-                this.paneWidth = Number(area.width);
-              })
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('app.color.orca_chat_canvas'))
           }
         }
         .layoutWeight(1)
@@ -2611,22 +2894,21 @@ export struct SessionScreen {
       orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
     )
     .keyboardShortcut('t', [ModifierKey.CTRL], () => {
-      if (this.store.currentSession?.terminal) {
+      if (
+        this.store.currentSession?.terminal &&
+        this.chatAction === 'toggle' &&
+        Boolean(this.store.currentSession?.providerId)
+      ) {
         systemKits.haptics.impact('selection');
-        this.store.chatMode = !this.store.chatMode;
-        this.store.notify();
+        if (this.store.chatMode) {
+          this.store.stopChat();
+        } else {
+          this.store.startChat();
+        }
       }
     })
     .keyboardShortcut(FunctionKey.ESC, [], () => {
-      if (this.panelSheetOpen) {
-        this.panelSheetOpen = false;
-      } else if (this.terminalPanelVisible) {
-        this.terminalPanelVisible = false;
-      } else if (this.newAgentSheetOpen) {
-        this.newAgentSheetOpen = false;
-      } else if (this.leaveSheetOpen) {
-        this.leaveSheetOpen = false;
-      }
+      this.handleSessionEscapeKey();
     })
   }
 }

@@ -117,14 +117,21 @@ export struct BotRowCard {
 
   private previewText(): string {
     const rowOffline = this.isRowOffline();
+    const pausedPillShown = this.row.paused === true && !((this.row.needsYou ?? 0) > 0 && !rowOffline);
     const runningPillShown = this.isActiveRunning() && (this.row.needsYou ?? 0) <= 0;
     const pillLabel = runningPillShown ? (this.row.stateWord || t('common.status.working')) : '';
     const detail = sanitizeActivityDetail(this.row.detail, pillLabel, runningPillShown);
     if (detail.length > 0) {
+      if (pausedPillShown) {
+        const lower = detail.trim().toLowerCase();
+        if (lower === 'paused' || lower === t('bots.harmony.row.paused').trim().toLowerCase()) {
+          return '';
+        }
+      }
       return detail;
     }
     if (this.row.paused) {
-      return t('bots.harmony.row.paused');
+      return pausedPillShown ? '' : t('bots.harmony.row.paused');
     }
     if (rowOffline) {
       return t('bots.harmony.row.offline');

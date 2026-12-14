@@ -635,9 +635,11 @@ export struct HostScreen {
                       .fontSize(OrcaIconSize.XS)
                       .fontColor([$r('app.color.orca_muted')])
                   }
+                  .constraintSize({ minHeight: 34 })
                   .padding({ left: 10, right: OrcaSpacing.SM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
                   .borderRadius(OrcaRadius.PILL)
                   .backgroundColor($r('app.color.orca_button_secondary_bg'))
+                  .responseRegion({ x: 0, y: -5, width: '100%', height: OrcaTouch.ICON_BUTTON })
                   .stateStyles({
                     normal: {
                       .backgroundColor($r('app.color.orca_button_secondary_bg'))

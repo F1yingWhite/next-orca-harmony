@@ -1,754 +1,1166 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" data-theme="light">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Orca Markdown</title>
-<style>
-  :root {
-    --bg: transparent;
-    --fg: #0a0a0a;
-    --muted: #525252;
-    --border: #e5e5e5;
-    --surface: #f5f5f5;
-    --code-bg: #f4f5f7;
-    --code-header: #ebedf0;
-    --accent: #225be3;
-    --quote-bar: #d4d4d8;
-    --table-stripe: #fafafa;
-    --kw: #8250df;
-    --str: #0a3069;
-    --num: #0550ae;
-    --cmt: #6e7781;
-    --typ: #953800;
-    --add-bg: rgba(20, 118, 56, 0.14);
-    --del-bg: rgba(228, 0, 20, 0.14);
-    --mermaid-node: #ffffff;
-    --mermaid-stroke: #225be3;
-    --mermaid-edge: #525252;
-    --font-size: 15px;
-  }
-  html[data-theme="dark"] {
-    --fg: #fafafa;
-    --muted: #acacac;
-    --border: #2e2e32;
-    --surface: #1e1e22;
-    --code-bg: #16171d;
-    --code-header: #20222b;
-    --accent: #5890ff;
-    --quote-bar: #404048;
-    --table-stripe: #18181b;
-    --kw: #d2a8ff;
-    --str: #a5d6ff;
-    --num: #79c0ff;
-    --cmt: #8b949e;
-    --typ: #ffa657;
-    --add-bg: rgba(46, 160, 67, 0.22);
-    --del-bg: rgba(248, 81, 73, 0.22);
-    --mermaid-node: #20222b;
-    --mermaid-stroke: #5890ff;
-    --mermaid-edge: #a1a1aa;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans", "PingFang SC", "Segoe UI", Roboto, sans-serif;
-    font-size: var(--font-size);
-    line-height: 1.55;
-    overflow-x: hidden;
-    word-wrap: break-word;
-  }
-  #root { padding: 2px 0; }
-  #root > :first-child { margin-top: 0; }
-  #root > :last-child { margin-bottom: 0; }
-  p { margin: 0 0 10px 0; }
-  h1, h2, h3, h4, h5, h6 {
-    margin: 14px 0 8px 0;
-    font-weight: 600;
-    line-height: 1.3;
-  }
-  h1 { font-size: 1.35em; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
-  h2 { font-size: 1.2em; border-bottom: 1px solid var(--border); padding-bottom: 3px; }
-  h3 { font-size: 1.08em; }
-  a { color: var(--accent); text-decoration: none; }
-  a:active { opacity: 0.7; }
-  hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
-  blockquote {
-    margin: 8px 0;
-    padding: 4px 12px;
-    border-left: 3px solid var(--quote-bar);
-    color: var(--muted);
-    background: var(--surface);
-    border-radius: 0 8px 8px 0;
-  }
-  ul, ol { margin: 6px 0 10px 0; padding-left: 22px; }
-  li { margin: 3px 0; }
-  li.task-item { list-style: none; margin-left: -18px; }
-  li.task-item input[type="checkbox"] {
-    margin-right: 6px;
-    accent-color: var(--accent);
-    vertical-align: middle;
-  }
-  code.inline-code {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 0.88em;
-    background: var(--code-bg);
-    border: 1px solid var(--border);
-    padding: 1px 5px;
-    border-radius: 5px;
-  }
-  .code-card {
-    margin: 10px 0;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    overflow: hidden;
-    background: var(--code-bg);
-  }
-  .code-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 10px;
-    background: var(--code-header);
-    border-bottom: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .code-lang {
-    font-family: ui-monospace, Menlo, monospace;
-    font-weight: 600;
-    text-transform: lowercase;
-  }
-  .code-actions { display: flex; gap: 6px; }
-  .code-btn {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--fg);
-    border-radius: 6px;
-    padding: 2px 8px;
-    font-size: 11px;
-    cursor: pointer;
-  }
-  .code-btn:active { opacity: 0.65; }
-  pre.code-body {
-    margin: 0;
-    padding: 10px 12px;
-    overflow-x: auto;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 12.5px;
-    line-height: 1.5;
-    tab-size: 2;
-  }
-  .tok-kw { color: var(--kw); font-weight: 500; }
-  .tok-str { color: var(--str); }
-  .tok-num { color: var(--num); }
-  .tok-cmt { color: var(--cmt); font-style: italic; }
-  .tok-typ { color: var(--typ); }
-  .diff-add { display: block; background: var(--add-bg); }
-  .diff-del { display: block; background: var(--del-bg); }
-  .table-wrap { overflow-x: auto; margin: 10px 0; }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.92em;
-  }
-  th, td {
-    border: 1px solid var(--border);
-    padding: 6px 10px;
-    text-align: left;
-  }
-  th { background: var(--surface); font-weight: 600; }
-  tr:nth-child(even) td { background: var(--table-stripe); }
-  .math-display {
-    display: block;
-    overflow-x: auto;
-    text-align: center;
-    margin: 10px 0;
-    padding: 8px 10px;
-    background: var(--surface);
-    border-radius: 8px;
-    font-family: "Times New Roman", "STIX Two Math", Georgia, serif;
-    font-size: 1.08em;
-  }
-  .math-inline {
-    font-family: "Times New Roman", "STIX Two Math", Georgia, serif;
-    font-size: 1.04em;
-    padding: 0 2px;
-  }
-  .m-frac {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    vertical-align: middle;
-    margin: 0 2px;
-    font-size: 0.9em;
-  }
-  .m-frac > .m-num { border-bottom: 1px solid currentColor; padding: 0 3px 1px; line-height: 1.1; }
-  .m-frac > .m-den { padding: 1px 3px 0; line-height: 1.1; }
-  .m-sqrt { display: inline-flex; align-items: baseline; }
-  .m-sqrt-bar { border-top: 1px solid currentColor; padding: 0 2px; }
-  .m-op { font-size: 1.18em; vertical-align: -0.05em; }
-  .mermaid-card {
-    margin: 10px 0;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    overflow: hidden;
-    background: var(--surface);
-  }
-  .mermaid-svg-wrap {
-    padding: 12px;
-    overflow-x: auto;
-    text-align: center;
-  }
-  .mermaid-svg-wrap svg { max-width: 100%; height: auto; }
-  img { max-width: 100%; border-radius: 8px; }
-</style>
-</head>
-<body>
-<div id="root"></div>
-<script>
-(function () {
-  var root = document.getElementById('root');
-  var currentRenderId = 0;
-  var codeStore = [];
-  var copyLabel = 'Copy';
-  var shareLabel = 'Share';
-
-  function renderCodeActions(cid) {
-    return '<div class="code-actions"><button class="code-btn" data-act="copy" data-cid="' + cid + '">' + esc(copyLabel) + '</button>' +
-      '<button class="code-btn" data-act="share" data-cid="' + cid + '">' + esc(shareLabel) + '</button></div>';
-  }
-
-  function post(payload) {
-    try {
-      if (window.OrcaMarkdownBridge && typeof window.OrcaMarkdownBridge.postMessage === 'function') {
-        window.OrcaMarkdownBridge.postMessage(JSON.stringify(payload));
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Orca Markdown</title>
+    <style>
+      :root {
+        --bg: transparent;
+        --fg: #0a0a0a;
+        --muted: #525252;
+        --border: #e5e5e5;
+        --surface: #f5f5f5;
+        --code-bg: #f4f5f7;
+        --code-header: #ebedf0;
+        --accent: #225be3;
+        --quote-bar: #d4d4d8;
+        --table-stripe: #fafafa;
+        --kw: #8250df;
+        --str: #0a3069;
+        --num: #0550ae;
+        --cmt: #6e7781;
+        --typ: #953800;
+        --add-bg: rgba(20, 118, 56, 0.14);
+        --del-bg: rgba(228, 0, 20, 0.14);
+        --mermaid-node: #ffffff;
+        --mermaid-stroke: #225be3;
+        --mermaid-edge: #525252;
+        --font-size: 15px;
       }
-    } catch (e) {}
-  }
-
-  function esc(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  // --- Self-contained KaTeX-compatible TeX math renderer ---
-  var TEX_SYMBOLS = {
-    '\\alpha': 'α', '\\beta': 'β', '\\gamma': 'γ', '\\delta': 'δ', '\\epsilon': 'ε',
-    '\\varepsilon': 'ε', '\\zeta': 'ζ', '\\eta': 'η', '\\theta': 'θ', '\\iota': 'ι',
-    '\\kappa': 'κ', '\\lambda': 'λ', '\\mu': 'μ', '\\nu': 'ν', '\\xi': 'ξ',
-    '\\pi': 'π', '\\rho': 'ρ', '\\sigma': 'σ', '\\tau': 'τ', '\\upsilon': 'υ',
-    '\\phi': 'φ', '\\varphi': 'ϕ', '\\chi': 'χ', '\\psi': 'ψ', '\\omega': 'ω',
-    '\\Gamma': 'Γ', '\\Delta': 'Δ', '\\Theta': 'Θ', '\\Lambda': 'Λ', '\\Xi': 'Ξ',
-    '\\Pi': 'Π', '\\Sigma': 'Σ', '\\Phi': 'Φ', '\\Psi': 'Ψ', '\\Omega': 'Ω',
-    '\\infty': '∞', '\\pm': '±', '\\mp': '∓', '\\times': '×', '\\div': '÷',
-    '\\cdot': '·', '\\leq': '≤', '\\le': '≤', '\\geq': '≥', '\\ge': '≥',
-    '\\neq': '≠', '\\ne': '≠', '\\approx': '≈', '\\equiv': '≡', '\\sim': '∼',
-    '\\to': '→', '\\rightarrow': '→', '\\leftarrow': '←', '\\leftrightarrow': '↔',
-    '\\Rightarrow': '⇒', '\\Leftarrow': '⇐', '\\Leftrightarrow': '⇔',
-    '\\in': '∈', '\\notin': '∉', '\\subset': '⊂', '\\subseteq': '⊆',
-    '\\cup': '∪', '\\cap': '∩', '\\emptyset': '∅', '\\forall': '∀', '\\exists': '∃',
-    '\\partial': '∂', '\\nabla': '∇', '\\sum': '<span class="m-op">∑</span>',
-    '\\prod': '<span class="m-op">∏</span>', '\\int': '<span class="m-op">∫</span>',
-    '\\lim': 'lim', '\\sin': 'sin', '\\cos': 'cos', '\\tan': 'tan',
-    '\\log': 'log', '\\ln': 'ln', '\\exp': 'exp', '\\max': 'max', '\\min': 'min',
-    '\\dots': '…', '\\cdots': '⋯', '\\ldots': '…', '\\quad': '&ensp;', '\\qquad': '&emsp;'
-  };
-
-  function readBraced(s, idx) {
-    if (s[idx] !== '{') {
-      return { content: s[idx] || '', next: idx + 1 };
-    }
-    var depth = 0, i = idx;
-    while (i < s.length) {
-      if (s[i] === '{') depth++;
-      else if (s[i] === '}') {
-        depth--;
-        if (depth === 0) return { content: s.slice(idx + 1, i), next: i + 1 };
+      html[data-theme='dark'] {
+        --fg: #fafafa;
+        --muted: #acacac;
+        --border: #2e2e32;
+        --surface: #1e1e22;
+        --code-bg: #16171d;
+        --code-header: #20222b;
+        --accent: #5890ff;
+        --quote-bar: #404048;
+        --table-stripe: #18181b;
+        --kw: #d2a8ff;
+        --str: #a5d6ff;
+        --num: #79c0ff;
+        --cmt: #8b949e;
+        --typ: #ffa657;
+        --add-bg: rgba(46, 160, 67, 0.22);
+        --del-bg: rgba(248, 81, 73, 0.22);
+        --mermaid-node: #20222b;
+        --mermaid-stroke: #5890ff;
+        --mermaid-edge: #a1a1aa;
       }
-      i++;
-    }
-    return { content: s.slice(idx + 1), next: s.length };
-  }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'HarmonyOS Sans', 'PingFang SC', 'Segoe UI', Roboto,
+          sans-serif;
+        font-size: var(--font-size);
+        line-height: 1.55;
+        overflow-x: hidden;
+        word-wrap: break-word;
+      }
+      #root {
+        padding: 2px 0;
+      }
+      #root > :first-child {
+        margin-top: 0;
+      }
+      #root > :last-child {
+        margin-bottom: 0;
+      }
+      p {
+        margin: 0 0 10px 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      h6 {
+        margin: 14px 0 8px 0;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      h1 {
+        font-size: 1.35em;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 4px;
+      }
+      h2 {
+        font-size: 1.2em;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 3px;
+      }
+      h3 {
+        font-size: 1.08em;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      a:active {
+        opacity: 0.7;
+      }
+      hr {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 12px 0;
+      }
+      blockquote {
+        margin: 8px 0;
+        padding: 4px 12px;
+        border-left: 3px solid var(--quote-bar);
+        color: var(--muted);
+        background: var(--surface);
+        border-radius: 0 8px 8px 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      ul,
+      ol {
+        margin: 6px 0 10px 0;
+        padding-left: 22px;
+        max-width: 100%;
+      }
+      li {
+        margin: 3px 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      li.task-item {
+        list-style: none;
+        margin-left: -18px;
+      }
+      li.task-item input[type='checkbox'] {
+        margin-right: 6px;
+        accent-color: var(--accent);
+        vertical-align: middle;
+      }
+      code.inline-code {
+        font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 0.88em;
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        padding: 1px 5px;
+        border-radius: 5px;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      .code-card {
+        margin: 10px 0;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--code-bg);
+      }
+      .code-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 10px;
+        background: var(--code-header);
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .code-lang {
+        font-family: ui-monospace, Menlo, monospace;
+        font-weight: 600;
+        text-transform: lowercase;
+      }
+      .code-actions {
+        display: flex;
+        gap: 6px;
+      }
+      .code-btn {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--fg);
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .code-btn:active {
+        opacity: 0.65;
+      }
+      pre.code-body {
+        margin: 0;
+        padding: 10px 12px;
+        overflow-x: auto;
+        text-align: left;
+        font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 12.5px;
+        line-height: 1.5;
+        tab-size: 2;
+      }
+      .tok-kw {
+        color: var(--kw);
+        font-weight: 500;
+      }
+      .tok-str {
+        color: var(--str);
+      }
+      .tok-num {
+        color: var(--num);
+      }
+      .tok-cmt {
+        color: var(--cmt);
+        font-style: italic;
+      }
+      .tok-typ {
+        color: var(--typ);
+      }
+      .diff-add {
+        display: block;
+        background: var(--add-bg);
+      }
+      .diff-del {
+        display: block;
+        background: var(--del-bg);
+      }
+      .table-wrap {
+        overflow-x: auto;
+        margin: 10px 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92em;
+      }
+      th,
+      td {
+        border: 1px solid var(--border);
+        padding: 6px 10px;
+        text-align: left;
+      }
+      th {
+        background: var(--surface);
+        font-weight: 600;
+      }
+      tr:nth-child(even) td {
+        background: var(--table-stripe);
+      }
+      .math-display {
+        display: block;
+        overflow-x: auto;
+        text-align: center;
+        margin: 10px 0;
+        padding: 8px 10px;
+        background: var(--surface);
+        border-radius: 8px;
+        font-family: 'Times New Roman', 'STIX Two Math', Georgia, serif;
+        font-size: 1.08em;
+      }
+      .math-inline {
+        font-family: 'Times New Roman', 'STIX Two Math', Georgia, serif;
+        font-size: 1.04em;
+        padding: 0 2px;
+      }
+      .m-frac {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        vertical-align: middle;
+        margin: 0 2px;
+        font-size: 0.9em;
+      }
+      .m-frac > .m-num {
+        border-bottom: 1px solid currentColor;
+        padding: 0 3px 1px;
+        line-height: 1.1;
+      }
+      .m-frac > .m-den {
+        padding: 1px 3px 0;
+        line-height: 1.1;
+      }
+      .m-sqrt {
+        display: inline-flex;
+        align-items: baseline;
+      }
+      .m-sqrt-bar {
+        border-top: 1px solid currentColor;
+        padding: 0 2px;
+      }
+      .m-op {
+        font-size: 1.18em;
+        vertical-align: -0.05em;
+      }
+      .mermaid-card {
+        margin: 10px 0;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--surface);
+      }
+      .mermaid-svg-wrap {
+        padding: 12px;
+        overflow-x: auto;
+        text-align: center;
+      }
+      .mermaid-svg-wrap svg {
+        max-width: 100%;
+        height: auto;
+      }
+      img {
+        max-width: 100%;
+        border-radius: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      ;(function () {
+        var root = document.getElementById('root')
+        var currentRenderId = 0
+        var codeStore = []
+        var copyLabel = 'Copy'
+        var shareLabel = 'Share'
 
-  function renderTex(tex) {
-    var s = tex.trim();
-    var out = '';
-    var i = 0;
-    while (i < s.length) {
-      var ch = s[i];
-      if (ch === '\\') {
-        var m = s.slice(i).match(/^\\[a-zA-Z]+/);
-        if (m) {
-          var cmd = m[0];
-          i += cmd.length;
-          if (cmd === '\\frac') {
-            var a = readBraced(s, i); i = a.next;
-            var b = readBraced(s, i); i = b.next;
-            out += '<span class="m-frac"><span class="m-num">' + renderTex(a.content) + '</span><span class="m-den">' + renderTex(b.content) + '</span></span>';
-          } else if (cmd === '\\sqrt') {
-            var r = readBraced(s, i); i = r.next;
-            out += '<span class="m-sqrt">√<span class="m-sqrt-bar">' + renderTex(r.content) + '</span></span>';
-          } else if (cmd === '\\text' || cmd === '\\mathrm') {
-            var t = readBraced(s, i); i = t.next;
-            out += '<span style="font-style:normal">' + esc(t.content) + '</span>';
-          } else if (cmd === '\\mathbf') {
-            var bf = readBraced(s, i); i = bf.next;
-            out += '<strong>' + renderTex(bf.content) + '</strong>';
-          } else if (cmd === '\\left' || cmd === '\\right') {
-            continue;
-          } else if (TEX_SYMBOLS[cmd]) {
-            out += TEX_SYMBOLS[cmd];
-          } else {
-            out += esc(cmd.slice(1));
+        function renderCodeActions(cid) {
+          return (
+            '<div class="code-actions"><button class="code-btn" data-act="copy" data-cid="' +
+            cid +
+            '">' +
+            esc(copyLabel) +
+            '</button>' +
+            '<button class="code-btn" data-act="share" data-cid="' +
+            cid +
+            '">' +
+            esc(shareLabel) +
+            '</button></div>'
+          )
+        }
+
+        function post(payload) {
+          try {
+            if (
+              window.OrcaMarkdownBridge &&
+              typeof window.OrcaMarkdownBridge.postMessage === 'function'
+            ) {
+              window.OrcaMarkdownBridge.postMessage(JSON.stringify(payload))
+            }
+          } catch (e) {}
+        }
+
+        function esc(str) {
+          return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+        }
+
+        // --- Self-contained KaTeX-compatible TeX math renderer ---
+        var TEX_SYMBOLS = {
+          '\\alpha': 'α',
+          '\\beta': 'β',
+          '\\gamma': 'γ',
+          '\\delta': 'δ',
+          '\\epsilon': 'ε',
+          '\\varepsilon': 'ε',
+          '\\zeta': 'ζ',
+          '\\eta': 'η',
+          '\\theta': 'θ',
+          '\\iota': 'ι',
+          '\\kappa': 'κ',
+          '\\lambda': 'λ',
+          '\\mu': 'μ',
+          '\\nu': 'ν',
+          '\\xi': 'ξ',
+          '\\pi': 'π',
+          '\\rho': 'ρ',
+          '\\sigma': 'σ',
+          '\\tau': 'τ',
+          '\\upsilon': 'υ',
+          '\\phi': 'φ',
+          '\\varphi': 'ϕ',
+          '\\chi': 'χ',
+          '\\psi': 'ψ',
+          '\\omega': 'ω',
+          '\\Gamma': 'Γ',
+          '\\Delta': 'Δ',
+          '\\Theta': 'Θ',
+          '\\Lambda': 'Λ',
+          '\\Xi': 'Ξ',
+          '\\Pi': 'Π',
+          '\\Sigma': 'Σ',
+          '\\Phi': 'Φ',
+          '\\Psi': 'Ψ',
+          '\\Omega': 'Ω',
+          '\\infty': '∞',
+          '\\pm': '±',
+          '\\mp': '∓',
+          '\\times': '×',
+          '\\div': '÷',
+          '\\cdot': '·',
+          '\\leq': '≤',
+          '\\le': '≤',
+          '\\geq': '≥',
+          '\\ge': '≥',
+          '\\neq': '≠',
+          '\\ne': '≠',
+          '\\approx': '≈',
+          '\\equiv': '≡',
+          '\\sim': '∼',
+          '\\to': '→',
+          '\\rightarrow': '→',
+          '\\leftarrow': '←',
+          '\\leftrightarrow': '↔',
+          '\\Rightarrow': '⇒',
+          '\\Leftarrow': '⇐',
+          '\\Leftrightarrow': '⇔',
+          '\\in': '∈',
+          '\\notin': '∉',
+          '\\subset': '⊂',
+          '\\subseteq': '⊆',
+          '\\cup': '∪',
+          '\\cap': '∩',
+          '\\emptyset': '∅',
+          '\\forall': '∀',
+          '\\exists': '∃',
+          '\\partial': '∂',
+          '\\nabla': '∇',
+          '\\sum': '<span class="m-op">∑</span>',
+          '\\prod': '<span class="m-op">∏</span>',
+          '\\int': '<span class="m-op">∫</span>',
+          '\\lim': 'lim',
+          '\\sin': 'sin',
+          '\\cos': 'cos',
+          '\\tan': 'tan',
+          '\\log': 'log',
+          '\\ln': 'ln',
+          '\\exp': 'exp',
+          '\\max': 'max',
+          '\\min': 'min',
+          '\\dots': '…',
+          '\\cdots': '⋯',
+          '\\ldots': '…',
+          '\\quad': '&ensp;',
+          '\\qquad': '&emsp;'
+        }
+
+        function readBraced(s, idx) {
+          if (s[idx] !== '{') {
+            return { content: s[idx] || '', next: idx + 1 }
           }
-          continue;
+          var depth = 0,
+            i = idx
+          while (i < s.length) {
+            if (s[i] === '{') depth++
+            else if (s[i] === '}') {
+              depth--
+              if (depth === 0) return { content: s.slice(idx + 1, i), next: i + 1 }
+            }
+            i++
+          }
+          return { content: s.slice(idx + 1), next: s.length }
         }
-        if (s[i + 1] === '\\') { out += '<br/>'; i += 2; continue; }
-        out += esc(s[i + 1] || '');
-        i += 2;
-      } else if (ch === '^') {
-        var sup = readBraced(s, i + 1); i = sup.next;
-        out += '<sup>' + renderTex(sup.content) + '</sup>';
-      } else if (ch === '_') {
-        var sub = readBraced(s, i + 1); i = sub.next;
-        out += '<sub>' + renderTex(sub.content) + '</sub>';
-      } else if (ch === '{' || ch === '}') {
-        i++;
-      } else {
-        out += esc(ch);
-        i++;
-      }
-    }
-    return out;
-  }
 
-  // --- Syntax highlighter ---
-  var KW_RE = /\b(const|let|var|function|return|if|else|for|while|switch|case|break|continue|class|struct|interface|type|export|import|from|async|await|try|catch|finally|throw|new|public|private|protected|readonly|static|void|true|false|null|undefined|def|elif|pass|yield|lambda|with|as|in|not|and|or|fn|pub|mut|impl|match|enum|package|go|defer|SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|DELETE|CREATE|TABLE)\b/g;
-
-  function highlightCode(code, lang) {
-    var l = (lang || '').toLowerCase();
-    if (l === 'diff') {
-      return code.split('\n').map(function (line) {
-        if (line.startsWith('+') && !line.startsWith('+++')) return '<span class="diff-add">' + esc(line) + '</span>';
-        if (line.startsWith('-') && !line.startsWith('---')) return '<span class="diff-del">' + esc(line) + '</span>';
-        return esc(line);
-      }).join('\n');
-    }
-    var safe = esc(code);
-    var placeholders = [];
-    function hold(html) {
-      var idx = placeholders.length;
-      placeholders.push(html);
-      return '\u0000TOK' + idx + '\u0000';
-    }
-    safe = safe.replace(/(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)/g, function (m) {
-      return hold('<span class="tok-cmt">' + m + '</span>');
-    });
-    safe = safe.replace(/(&quot;(?:\\.|[^&])*?&quot;|'(?:\\.|[^'])*?'|`(?:\\.|[^`])*?`)/g, function (m) {
-      return hold('<span class="tok-str">' + m + '</span>');
-    });
-    safe = safe.replace(KW_RE, '<span class="tok-kw">$1</span>');
-    safe = safe.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
-    return safe.replace(/\u0000TOK(\d+)\u0000/g, function (_m, n) {
-      return placeholders[Number(n)];
-    });
-  }
-
-  // --- Self-contained Mermaid SVG renderer ---
-  function renderMermaidSvg(src) {
-    var lines = src.split('\n').map(function (l) { return l.trim(); }).filter(function (l) {
-      return l && !l.startsWith('%%');
-    });
-    if (!lines.length) return '';
-    var header = lines[0];
-
-    // Flowchart / Graph
-    if (/^(flowchart|graph)\s+(TD|TB|LR|RL|BT)/i.test(header)) {
-      var dir = header.split(/\s+/)[1].toUpperCase();
-      var horiz = dir === 'LR' || dir === 'RL';
-      var nodes = {};
-      var nodeOrder = [];
-      var edges = [];
-
-      function ensureNode(id, label) {
-        if (!nodes[id]) {
-          nodes[id] = { id: id, label: label || id };
-          nodeOrder.push(id);
-        } else if (label && nodes[id].label === id) {
-          nodes[id].label = label;
+        function renderTex(tex) {
+          var s = tex.trim()
+          var out = ''
+          var i = 0
+          while (i < s.length) {
+            var ch = s[i]
+            if (ch === '\\') {
+              var m = s.slice(i).match(/^\\[a-zA-Z]+/)
+              if (m) {
+                var cmd = m[0]
+                i += cmd.length
+                if (cmd === '\\frac') {
+                  var a = readBraced(s, i)
+                  i = a.next
+                  var b = readBraced(s, i)
+                  i = b.next
+                  out +=
+                    '<span class="m-frac"><span class="m-num">' +
+                    renderTex(a.content) +
+                    '</span><span class="m-den">' +
+                    renderTex(b.content) +
+                    '</span></span>'
+                } else if (cmd === '\\sqrt') {
+                  var r = readBraced(s, i)
+                  i = r.next
+                  out +=
+                    '<span class="m-sqrt">√<span class="m-sqrt-bar">' +
+                    renderTex(r.content) +
+                    '</span></span>'
+                } else if (cmd === '\\text' || cmd === '\\mathrm') {
+                  var t = readBraced(s, i)
+                  i = t.next
+                  out += '<span style="font-style:normal">' + esc(t.content) + '</span>'
+                } else if (cmd === '\\mathbf') {
+                  var bf = readBraced(s, i)
+                  i = bf.next
+                  out += '<strong>' + renderTex(bf.content) + '</strong>'
+                } else if (cmd === '\\left' || cmd === '\\right') {
+                  continue
+                } else if (TEX_SYMBOLS[cmd]) {
+                  out += TEX_SYMBOLS[cmd]
+                } else {
+                  out += esc(cmd.slice(1))
+                }
+                continue
+              }
+              if (s[i + 1] === '\\') {
+                out += '<br/>'
+                i += 2
+                continue
+              }
+              out += esc(s[i + 1] || '')
+              i += 2
+            } else if (ch === '^') {
+              var sup = readBraced(s, i + 1)
+              i = sup.next
+              out += '<sup>' + renderTex(sup.content) + '</sup>'
+            } else if (ch === '_') {
+              var sub = readBraced(s, i + 1)
+              i = sub.next
+              out += '<sub>' + renderTex(sub.content) + '</sub>'
+            } else if (ch === '{' || ch === '}') {
+              i++
+            } else {
+              out += esc(ch)
+              i++
+            }
+          }
+          return out
         }
-      }
-      function parseNodeToken(tok) {
-        var m = tok.match(/^([A-Za-z0-9_-]+)\s*(?:\[\s*"?([^"\]]+)"?\s*\]|\(\s*"?([^")]+)"?\s*\)|\{\s*"?([^"}]+)"?\s*\})?$/);
-        if (!m) return { id: tok.replace(/[^A-Za-z0-9_-]/g, '_'), label: tok };
-        return { id: m[1], label: m[2] || m[3] || m[4] || m[1] };
-      }
 
-      for (var i = 1; i < lines.length; i++) {
-        var line = lines[i];
-        if (/^(subgraph|end|style|classDef|class)\b/i.test(line)) continue;
-        var em = line.match(/^(.+?)\s*(-->|-.->|==>|--)\s*(?:\|([^|]+)\|\s*)?(.+)$/);
-        if (em) {
-          var a = parseNodeToken(em[1].trim());
-          var b = parseNodeToken(em[4].trim());
-          ensureNode(a.id, a.label);
-          ensureNode(b.id, b.label);
-          edges.push({ from: a.id, to: b.id, label: (em[3] || '').trim(), dashed: em[2] === '-.->' });
+        // --- Syntax highlighter ---
+        var KW_RE =
+          /\b(const|let|var|function|return|if|else|for|while|switch|case|break|continue|class|struct|interface|type|export|import|from|async|await|try|catch|finally|throw|new|public|private|protected|readonly|static|void|true|false|null|undefined|def|elif|pass|yield|lambda|with|as|in|not|and|or|fn|pub|mut|impl|match|enum|package|go|defer|SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|DELETE|CREATE|TABLE)\b/g
+
+        function highlightCode(code, lang) {
+          var l = (lang || '').toLowerCase()
+          if (l === 'diff') {
+            return code
+              .split('\n')
+              .map(function (line) {
+                if (line.startsWith('+') && !line.startsWith('+++'))
+                  return '<span class="diff-add">' + esc(line) + '</span>'
+                if (line.startsWith('-') && !line.startsWith('---'))
+                  return '<span class="diff-del">' + esc(line) + '</span>'
+                return esc(line)
+              })
+              .join('\n')
+          }
+          var safe = esc(code)
+          var placeholders = []
+          function hold(html) {
+            var idx = placeholders.length
+            placeholders.push(html)
+            return '\u0000TOK' + idx + '\u0000'
+          }
+          safe = safe.replace(/(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)/g, function (m) {
+            return hold('<span class="tok-cmt">' + m + '</span>')
+          })
+          safe = safe.replace(
+            /(&quot;(?:\\.|[^&])*?&quot;|'(?:\\.|[^'])*?'|`(?:\\.|[^`])*?`)/g,
+            function (m) {
+              return hold('<span class="tok-str">' + m + '</span>')
+            }
+          )
+          safe = safe.replace(KW_RE, '<span class="tok-kw">$1</span>')
+          safe = safe.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>')
+          return safe.replace(/\u0000TOK(\d+)\u0000/g, function (_m, n) {
+            return placeholders[Number(n)]
+          })
         }
-      }
-      if (!nodeOrder.length) return '';
 
-      var boxW = 136, boxH = 38, gapX = 48, gapY = 44, pad = 20;
-      var pos = {};
-      nodeOrder.forEach(function (id, idx) {
-        if (horiz) {
-          pos[id] = { x: pad + idx * (boxW + gapX), y: pad + (idx % 2) * 16 };
-        } else {
-          pos[id] = { x: pad + 40, y: pad + idx * (boxH + gapY) };
+        // --- Self-contained Mermaid SVG renderer ---
+        function renderMermaidSvg(src) {
+          var lines = src
+            .split('\n')
+            .map(function (l) {
+              return l.trim()
+            })
+            .filter(function (l) {
+              return l && !l.startsWith('%%')
+            })
+          if (!lines.length) return ''
+          var header = lines[0]
+
+          // Flowchart / Graph
+          if (/^(flowchart|graph)\s+(TD|TB|LR|RL|BT)/i.test(header)) {
+            var dir = header.split(/\s+/)[1].toUpperCase()
+            var horiz = dir === 'LR' || dir === 'RL'
+            var nodes = {}
+            var nodeOrder = []
+            var edges = []
+
+            function ensureNode(id, label) {
+              if (!nodes[id]) {
+                nodes[id] = { id: id, label: label || id }
+                nodeOrder.push(id)
+              } else if (label && nodes[id].label === id) {
+                nodes[id].label = label
+              }
+            }
+            function parseNodeToken(tok) {
+              var m = tok.match(
+                /^([A-Za-z0-9_-]+)\s*(?:\[\s*"?([^"\]]+)"?\s*\]|\(\s*"?([^")]+)"?\s*\)|\{\s*"?([^"}]+)"?\s*\})?$/
+              )
+              if (!m) return { id: tok.replace(/[^A-Za-z0-9_-]/g, '_'), label: tok }
+              return { id: m[1], label: m[2] || m[3] || m[4] || m[1] }
+            }
+
+            for (var i = 1; i < lines.length; i++) {
+              var line = lines[i]
+              if (/^(subgraph|end|style|classDef|class)\b/i.test(line)) continue
+              var em = line.match(/^(.+?)\s*(-->|-.->|==>|--)\s*(?:\|([^|]+)\|\s*)?(.+)$/)
+              if (em) {
+                var a = parseNodeToken(em[1].trim())
+                var b = parseNodeToken(em[4].trim())
+                ensureNode(a.id, a.label)
+                ensureNode(b.id, b.label)
+                edges.push({
+                  from: a.id,
+                  to: b.id,
+                  label: (em[3] || '').trim(),
+                  dashed: em[2] === '-.->'
+                })
+              }
+            }
+            if (!nodeOrder.length) return ''
+
+            var boxW = 136,
+              boxH = 38,
+              gapX = 48,
+              gapY = 44,
+              pad = 20
+            var pos = {}
+            nodeOrder.forEach(function (id, idx) {
+              if (horiz) {
+                pos[id] = { x: pad + idx * (boxW + gapX), y: pad + (idx % 2) * 16 }
+              } else {
+                pos[id] = { x: pad + 40, y: pad + idx * (boxH + gapY) }
+              }
+            })
+            var svgW = horiz
+              ? pad * 2 + nodeOrder.length * (boxW + gapX) - gapX
+              : boxW + pad * 2 + 80
+            var svgH = horiz
+              ? boxH + pad * 2 + 30
+              : pad * 2 + nodeOrder.length * (boxH + gapY) - gapY
+
+            var parts = [
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
+                svgW +
+                ' ' +
+                svgH +
+                '" width="' +
+                svgW +
+                '" height="' +
+                svgH +
+                '">',
+              '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--mermaid-edge)"/></marker></defs>'
+            ]
+            edges.forEach(function (e) {
+              var p1 = pos[e.from],
+                p2 = pos[e.to]
+              var x1 = horiz ? p1.x + boxW : p1.x + boxW / 2
+              var y1 = horiz ? p1.y + boxH / 2 : p1.y + boxH
+              var x2 = horiz ? p2.x : p2.x + boxW / 2
+              var y2 = horiz ? p2.y + boxH / 2 : p2.y
+              var dash = e.dashed ? ' stroke-dasharray="5,4"' : ''
+              parts.push(
+                '<line x1="' +
+                  x1 +
+                  '" y1="' +
+                  y1 +
+                  '" x2="' +
+                  x2 +
+                  '" y2="' +
+                  y2 +
+                  '" stroke="var(--mermaid-edge)" stroke-width="1.6"' +
+                  dash +
+                  ' marker-end="url(#arr)"/>'
+              )
+              if (e.label) {
+                parts.push(
+                  '<text x="' +
+                    (x1 + x2) / 2 +
+                    '" y="' +
+                    ((y1 + y2) / 2 - 4) +
+                    '" text-anchor="middle" font-size="11" fill="var(--muted)">' +
+                    esc(e.label) +
+                    '</text>'
+                )
+              }
+            })
+            nodeOrder.forEach(function (id) {
+              var p = pos[id]
+              parts.push(
+                '<rect x="' +
+                  p.x +
+                  '" y="' +
+                  p.y +
+                  '" width="' +
+                  boxW +
+                  '" height="' +
+                  boxH +
+                  '" rx="8" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.6"/>'
+              )
+              parts.push(
+                '<text x="' +
+                  (p.x + boxW / 2) +
+                  '" y="' +
+                  (p.y + boxH / 2 + 4) +
+                  '" text-anchor="middle" font-size="12" fill="var(--fg)">' +
+                  esc(nodes[id].label.slice(0, 18)) +
+                  '</text>'
+              )
+            })
+            parts.push('</svg>')
+            return parts.join('')
+          }
+
+          // Sequence Diagram
+          if (/^sequenceDiagram/i.test(header)) {
+            var actors = []
+            var msgs = []
+            function addActor(name) {
+              if (actors.indexOf(name) === -1) actors.push(name)
+            }
+            for (var s = 1; s < lines.length; s++) {
+              var sl = lines[s]
+              var pm = sl.match(/^participant\s+([^\s]+)(?:\s+as\s+(.+))?$/i)
+              if (pm) {
+                addActor(pm[1])
+                continue
+              }
+              var mm = sl.match(
+                /^([A-Za-z0-9_-]+)\s*(->>|-->>|->|-->)\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/
+              )
+              if (mm) {
+                addActor(mm[1])
+                addActor(mm[3])
+                msgs.push({ from: mm[1], to: mm[3], dashed: mm[2].startsWith('--'), text: mm[4] })
+              }
+            }
+            if (!actors.length) return ''
+            var colW = 120,
+              topH = 44,
+              rowH = 38,
+              padS = 20
+            var wS = padS * 2 + actors.length * colW
+            var hS = topH + padS * 2 + Math.max(1, msgs.length) * rowH + 20
+            var outS = [
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
+                wS +
+                ' ' +
+                hS +
+                '" width="' +
+                wS +
+                '" height="' +
+                hS +
+                '">',
+              '<defs><marker id="sarr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--mermaid-edge)"/></marker></defs>'
+            ]
+            actors.forEach(function (a, idx) {
+              var cx = padS + idx * colW + colW / 2
+              outS.push(
+                '<rect x="' +
+                  (cx - 46) +
+                  '" y="10" width="92" height="30" rx="6" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.4"/>'
+              )
+              outS.push(
+                '<text x="' +
+                  cx +
+                  '" y="29" text-anchor="middle" font-size="12" fill="var(--fg)">' +
+                  esc(a.slice(0, 12)) +
+                  '</text>'
+              )
+              outS.push(
+                '<line x1="' +
+                  cx +
+                  '" y1="40" x2="' +
+                  cx +
+                  '" y2="' +
+                  (hS - 12) +
+                  '" stroke="var(--border)" stroke-dasharray="4,3"/>'
+              )
+            })
+            msgs.forEach(function (m, idx) {
+              var x1 = padS + actors.indexOf(m.from) * colW + colW / 2
+              var x2 = padS + actors.indexOf(m.to) * colW + colW / 2
+              var y = topH + 28 + idx * rowH
+              var d = m.dashed ? ' stroke-dasharray="5,3"' : ''
+              outS.push(
+                '<line x1="' +
+                  x1 +
+                  '" y1="' +
+                  y +
+                  '" x2="' +
+                  x2 +
+                  '" y2="' +
+                  y +
+                  '" stroke="var(--mermaid-edge)" stroke-width="1.5"' +
+                  d +
+                  ' marker-end="url(#sarr)"/>'
+              )
+              outS.push(
+                '<text x="' +
+                  (x1 + x2) / 2 +
+                  '" y="' +
+                  (y - 6) +
+                  '" text-anchor="middle" font-size="11" fill="var(--fg)">' +
+                  esc(m.text.slice(0, 26)) +
+                  '</text>'
+              )
+            })
+            outS.push('</svg>')
+            return outS.join('')
+          }
+          return ''
         }
-      });
-      var svgW = horiz ? pad * 2 + nodeOrder.length * (boxW + gapX) - gapX : boxW + pad * 2 + 80;
-      var svgH = horiz ? boxH + pad * 2 + 30 : pad * 2 + nodeOrder.length * (boxH + gapY) - gapY;
 
-      var parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + svgW + ' ' + svgH + '" width="' + svgW + '" height="' + svgH + '">',
-        '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--mermaid-edge)"/></marker></defs>'
-      ];
-      edges.forEach(function (e) {
-        var p1 = pos[e.from], p2 = pos[e.to];
-        var x1 = horiz ? p1.x + boxW : p1.x + boxW / 2;
-        var y1 = horiz ? p1.y + boxH / 2 : p1.y + boxH;
-        var x2 = horiz ? p2.x : p2.x + boxW / 2;
-        var y2 = horiz ? p2.y + boxH / 2 : p2.y;
-        var dash = e.dashed ? ' stroke-dasharray="5,4"' : '';
-        parts.push('<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="var(--mermaid-edge)" stroke-width="1.6"' + dash + ' marker-end="url(#arr)"/>');
-        if (e.label) {
-          parts.push('<text x="' + ((x1 + x2) / 2) + '" y="' + ((y1 + y2) / 2 - 4) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + esc(e.label) + '</text>');
+        // --- Inline markdown renderer ---
+        function renderInline(text) {
+          var tokens = []
+          function stash(html) {
+            var idx = tokens.length
+            tokens.push(html)
+            return '\u0001INL' + idx + '\u0001'
+          }
+          var s = text
+          // Inline code
+          s = s.replace(/`([^`\n]+)`/g, function (_m, code) {
+            return stash('<code class="inline-code">' + esc(code) + '</code>')
+          })
+          // Inline math $...$
+          s = s.replace(/\$([^\$\n]+?)\$/g, function (_m, tex) {
+            return stash('<span class="math-inline">' + renderTex(tex) + '</span>')
+          })
+          // Images ![alt](url)
+          s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_m, alt, url) {
+            return stash('<img alt="' + esc(alt) + '" src="' + esc(url) + '" />')
+          })
+          // Links [text](url)
+          s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_m, label, url) {
+            return stash('<a href="' + esc(url) + '">' + esc(label) + '</a>')
+          })
+          s = esc(s)
+          s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>')
+          s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>')
+          s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+          return s.replace(/\u0001INL(\d+)\u0001/g, function (_m, n) {
+            return tokens[Number(n)]
+          })
         }
-      });
-      nodeOrder.forEach(function (id) {
-        var p = pos[id];
-        parts.push('<rect x="' + p.x + '" y="' + p.y + '" width="' + boxW + '" height="' + boxH + '" rx="8" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.6"/>');
-        parts.push('<text x="' + (p.x + boxW / 2) + '" y="' + (p.y + boxH / 2 + 4) + '" text-anchor="middle" font-size="12" fill="var(--fg)">' + esc(nodes[id].label.slice(0, 18)) + '</text>');
-      });
-      parts.push('</svg>');
-      return parts.join('');
-    }
 
-    // Sequence Diagram
-    if (/^sequenceDiagram/i.test(header)) {
-      var actors = [];
-      var msgs = [];
-      function addActor(name) {
-        if (actors.indexOf(name) === -1) actors.push(name);
-      }
-      for (var s = 1; s < lines.length; s++) {
-        var sl = lines[s];
-        var pm = sl.match(/^participant\s+([^\s]+)(?:\s+as\s+(.+))?$/i);
-        if (pm) { addActor(pm[1]); continue; }
-        var mm = sl.match(/^([A-Za-z0-9_-]+)\s*(->>|-->>|->|-->)\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-        if (mm) {
-          addActor(mm[1]); addActor(mm[3]);
-          msgs.push({ from: mm[1], to: mm[3], dashed: mm[2].startsWith('--'), text: mm[4] });
+        // --- Block markdown parser ---
+        function renderMarkdown(md) {
+          codeStore = []
+          var lines = String(md || '')
+            .replace(/\r\n/g, '\n')
+            .split('\n')
+          var out = []
+          var i = 0
+
+          while (i < lines.length) {
+            var line = lines[i]
+
+            // Blank line
+            if (/^\s*$/.test(line)) {
+              i++
+              continue
+            }
+
+            // Fenced code block ```
+            var fence = line.match(/^```([A-Za-z0-9_+-]*)\s*$/)
+            if (fence) {
+              var lang = fence[1] || ''
+              var buf = []
+              i++
+              while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+                buf.push(lines[i])
+                i++
+              }
+              if (i < lines.length) i++
+              var codeText = buf.join('\n')
+              var cid = codeStore.length
+              codeStore.push({ code: codeText, language: lang })
+
+              if (lang.toLowerCase() === 'mermaid') {
+                var svg = renderMermaidSvg(codeText)
+                if (svg) {
+                  out.push(
+                    '<div class="mermaid-card">' +
+                      '<div class="code-header"><span class="code-lang">mermaid</span>' +
+                      renderCodeActions(cid) +
+                      '</div>' +
+                      '<div class="mermaid-svg-wrap">' +
+                      svg +
+                      '</div></div>'
+                  )
+                  continue
+                }
+              }
+              out.push(
+                '<div class="code-card">' +
+                  '<div class="code-header"><span class="code-lang">' +
+                  esc(lang || 'text') +
+                  '</span>' +
+                  renderCodeActions(cid) +
+                  '</div>' +
+                  '<pre class="code-body"><code>' +
+                  highlightCode(codeText, lang) +
+                  '</code></pre></div>'
+              )
+              continue
+            }
+
+            // Display math $$...$$
+            if (/^\$\$\s*$/.test(line)) {
+              var mbuf = []
+              i++
+              while (i < lines.length && !/^\$\$\s*$/.test(lines[i])) {
+                mbuf.push(lines[i])
+                i++
+              }
+              if (i < lines.length) i++
+              out.push('<div class="math-display">' + renderTex(mbuf.join('\n')) + '</div>')
+              continue
+            }
+            var singleMath = line.match(/^\$\$(.+)\$\$\s*$/)
+            if (singleMath) {
+              out.push('<div class="math-display">' + renderTex(singleMath[1]) + '</div>')
+              i++
+              continue
+            }
+
+            // Headings
+            var hm = line.match(/^(#{1,6})\s+(.+)$/)
+            if (hm) {
+              var lvl = hm[1].length
+              out.push('<h' + lvl + '>' + renderInline(hm[2]) + '</h' + lvl + '>')
+              i++
+              continue
+            }
+
+            // Horizontal rule
+            if (/^(\*{3,}|-{3,}|_{3,})\s*$/.test(line)) {
+              out.push('<hr/>')
+              i++
+              continue
+            }
+
+            // Blockquote
+            if (/^>\s?/.test(line)) {
+              var qbuf = []
+              while (i < lines.length && /^>\s?/.test(lines[i])) {
+                qbuf.push(lines[i].replace(/^>\s?/, ''))
+                i++
+              }
+              out.push('<blockquote>' + renderMarkdown(qbuf.join('\n')) + '</blockquote>')
+              continue
+            }
+
+            // GFM Table
+            if (
+              line.indexOf('|') !== -1 &&
+              i + 1 < lines.length &&
+              /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+            ) {
+              var splitRow = function (r) {
+                return r
+                  .trim()
+                  .replace(/^\|/, '')
+                  .replace(/\|$/, '')
+                  .split('|')
+                  .map(function (c) {
+                    return c.trim()
+                  })
+              }
+              var headers = splitRow(line)
+              i += 2
+              var tbody = []
+              while (i < lines.length && lines[i].indexOf('|') !== -1 && !/^\s*$/.test(lines[i])) {
+                tbody.push(splitRow(lines[i]))
+                i++
+              }
+              var thHtml =
+                '<thead><tr>' +
+                headers
+                  .map(function (h) {
+                    return '<th>' + renderInline(h) + '</th>'
+                  })
+                  .join('') +
+                '</tr></thead>'
+              var tbHtml =
+                '<tbody>' +
+                tbody
+                  .map(function (r) {
+                    return (
+                      '<tr>' +
+                      headers
+                        .map(function (_h, c) {
+                          return '<td>' + renderInline(r[c] || '') + '</td>'
+                        })
+                        .join('') +
+                      '</tr>'
+                    )
+                  })
+                  .join('') +
+                '</tbody>'
+              out.push('<div class="table-wrap"><table>' + thHtml + tbHtml + '</table></div>')
+              continue
+            }
+
+            // Unordered / task list
+            if (/^\s*[-*+]\s+/.test(line)) {
+              var uitems = []
+              while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+                var content = lines[i].replace(/^\s*[-*+]\s+/, '')
+                var tm = content.match(/^\[([ xX])\]\s+(.*)$/)
+                if (tm) {
+                  var checked = tm[1].toLowerCase() === 'x' ? ' checked' : ''
+                  uitems.push(
+                    '<li class="task-item"><input type="checkbox" disabled' +
+                      checked +
+                      '/>' +
+                      renderInline(tm[2]) +
+                      '</li>'
+                  )
+                } else {
+                  uitems.push('<li>' + renderInline(content) + '</li>')
+                }
+                i++
+              }
+              out.push('<ul>' + uitems.join('') + '</ul>')
+              continue
+            }
+
+            // Ordered list
+            if (/^\s*\d+\.\s+/.test(line)) {
+              var oitems = []
+              while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                oitems.push('<li>' + renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')) + '</li>')
+                i++
+              }
+              out.push('<ol>' + oitems.join('') + '</ol>')
+              continue
+            }
+
+            // Paragraph
+            var pbuf = [line]
+            i++
+            while (
+              i < lines.length &&
+              !/^\s*$/.test(lines[i]) &&
+              !/^(```|\$\$|#{1,6}\s|>\s?|\s*[-*+]\s+|\s*\d+\.\s+)/.test(lines[i])
+            ) {
+              pbuf.push(lines[i])
+              i++
+            }
+            out.push('<p>' + pbuf.map(renderInline).join('<br/>') + '</p>')
+          }
+          return out.join('\n')
         }
-      }
-      if (!actors.length) return '';
-      var colW = 120, topH = 44, rowH = 38, padS = 20;
-      var wS = padS * 2 + actors.length * colW;
-      var hS = topH + padS * 2 + Math.max(1, msgs.length) * rowH + 20;
-      var outS = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + wS + ' ' + hS + '" width="' + wS + '" height="' + hS + '">',
-        '<defs><marker id="sarr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--mermaid-edge)"/></marker></defs>'
-      ];
-      actors.forEach(function (a, idx) {
-        var cx = padS + idx * colW + colW / 2;
-        outS.push('<rect x="' + (cx - 46) + '" y="10" width="92" height="30" rx="6" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.4"/>');
-        outS.push('<text x="' + cx + '" y="29" text-anchor="middle" font-size="12" fill="var(--fg)">' + esc(a.slice(0, 12)) + '</text>');
-        outS.push('<line x1="' + cx + '" y1="40" x2="' + cx + '" y2="' + (hS - 12) + '" stroke="var(--border)" stroke-dasharray="4,3"/>');
-      });
-      msgs.forEach(function (m, idx) {
-        var x1 = padS + actors.indexOf(m.from) * colW + colW / 2;
-        var x2 = padS + actors.indexOf(m.to) * colW + colW / 2;
-        var y = topH + 28 + idx * rowH;
-        var d = m.dashed ? ' stroke-dasharray="5,3"' : '';
-        outS.push('<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="var(--mermaid-edge)" stroke-width="1.5"' + d + ' marker-end="url(#sarr)"/>');
-        outS.push('<text x="' + ((x1 + x2) / 2) + '" y="' + (y - 6) + '" text-anchor="middle" font-size="11" fill="var(--fg)">' + esc(m.text.slice(0, 26)) + '</text>');
-      });
-      outS.push('</svg>');
-      return outS.join('');
-    }
-    return '';
-  }
 
-  // --- Inline markdown renderer ---
-  function renderInline(text) {
-    var tokens = [];
-    function stash(html) {
-      var idx = tokens.length;
-      tokens.push(html);
-      return '\u0001INL' + idx + '\u0001';
-    }
-    var s = text;
-    // Inline code
-    s = s.replace(/`([^`\n]+)`/g, function (_m, code) {
-      return stash('<code class="inline-code">' + esc(code) + '</code>');
-    });
-    // Inline math $...$
-    s = s.replace(/\$([^\$\n]+?)\$/g, function (_m, tex) {
-      return stash('<span class="math-inline">' + renderTex(tex) + '</span>');
-    });
-    // Images ![alt](url)
-    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_m, alt, url) {
-      return stash('<img alt="' + esc(alt) + '" src="' + esc(url) + '" />');
-    });
-    // Links [text](url)
-    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_m, label, url) {
-      return stash('<a href="' + esc(url) + '">' + esc(label) + '</a>');
-    });
-    s = esc(s);
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
-    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-    s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-    return s.replace(/\u0001INL(\d+)\u0001/g, function (_m, n) {
-      return tokens[Number(n)];
-    });
-  }
+        var lastPostedHeight = 0
+        var lastPostedRenderId = -1
 
-  // --- Block markdown parser ---
-  function renderMarkdown(md) {
-    codeStore = [];
-    var lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
-    var out = [];
-    var i = 0;
-
-    while (i < lines.length) {
-      var line = lines[i];
-
-      // Blank line
-      if (/^\s*$/.test(line)) { i++; continue; }
-
-      // Fenced code block ```
-      var fence = line.match(/^```([A-Za-z0-9_+-]*)\s*$/);
-      if (fence) {
-        var lang = fence[1] || '';
-        var buf = [];
-        i++;
-        while (i < lines.length && !/^```\s*$/.test(lines[i])) {
-          buf.push(lines[i]);
-          i++;
+        function measureAndPost() {
+          requestAnimationFrame(function () {
+            var h = Math.max(24, Math.ceil(root.scrollHeight + 4))
+            if (h === lastPostedHeight && currentRenderId === lastPostedRenderId) {
+              return
+            }
+            lastPostedHeight = h
+            lastPostedRenderId = currentRenderId
+            post({ type: 'height', height: h, renderId: currentRenderId })
+          })
         }
-        if (i < lines.length) i++;
-        var codeText = buf.join('\n');
-        var cid = codeStore.length;
-        codeStore.push({ code: codeText, language: lang });
 
-        if (lang.toLowerCase() === 'mermaid') {
-          var svg = renderMermaidSvg(codeText);
-          if (svg) {
-            out.push(
-              '<div class="mermaid-card">' +
-              '<div class="code-header"><span class="code-lang">mermaid</span>' +
-              renderCodeActions(cid) + '</div>' +
-              '<div class="mermaid-svg-wrap">' + svg + '</div></div>'
-            );
-            continue;
+        root.addEventListener('click', function (ev) {
+          var target = ev.target
+          if (!target) return
+          var btn = target.closest ? target.closest('button[data-act]') : null
+          if (btn) {
+            var act = btn.getAttribute('data-act')
+            var cid = Number(btn.getAttribute('data-cid'))
+            var item = codeStore[cid]
+            if (item) {
+              post({
+                type: act === 'share' ? 'share-code' : 'copy-code',
+                code: item.code,
+                language: item.language
+              })
+            }
+            ev.preventDefault()
+            return
+          }
+          var link = target.closest ? target.closest('a[href]') : null
+          if (link) {
+            ev.preventDefault()
+            var href = link.getAttribute('href')
+            if (href) {
+              post({ type: 'open-link', url: href })
+            }
+          }
+        })
+
+        if (typeof ResizeObserver !== 'undefined') {
+          var ro = new ResizeObserver(function () {
+            measureAndPost()
+          })
+          ro.observe(root)
+        }
+
+        window.__orcaRenderMarkdown = function (payload) {
+          try {
+            if (typeof payload.lang === 'string' && payload.lang.trim()) {
+              document.documentElement.setAttribute('lang', payload.lang.trim())
+            }
+            if (typeof payload.copyLabel === 'string' && payload.copyLabel.trim()) {
+              copyLabel = payload.copyLabel.trim()
+            }
+            if (typeof payload.shareLabel === 'string' && payload.shareLabel.trim()) {
+              shareLabel = payload.shareLabel.trim()
+            }
+            if (payload.theme === 'dark' || payload.theme === 'light') {
+              document.documentElement.setAttribute('data-theme', payload.theme)
+            }
+            if (
+              typeof payload.fontSize === 'number' &&
+              payload.fontSize >= 10 &&
+              payload.fontSize <= 28
+            ) {
+              document.documentElement.style.setProperty('--font-size', payload.fontSize + 'px')
+            }
+            currentRenderId =
+              typeof payload.renderId === 'number' ? payload.renderId : currentRenderId + 1
+            root.innerHTML = renderMarkdown(payload.content || '')
+            measureAndPost()
+          } catch (err) {
+            post({ type: 'error', message: String(err && err.message ? err.message : err) })
           }
         }
-        out.push(
-          '<div class="code-card">' +
-          '<div class="code-header"><span class="code-lang">' + esc(lang || 'text') + '</span>' +
-          renderCodeActions(cid) + '</div>' +
-          '<pre class="code-body"><code>' + highlightCode(codeText, lang) + '</code></pre></div>'
-        );
-        continue;
-      }
 
-      // Display math $$...$$
-      if (/^\$\$\s*$/.test(line)) {
-        var mbuf = [];
-        i++;
-        while (i < lines.length && !/^\$\$\s*$/.test(lines[i])) {
-          mbuf.push(lines[i]);
-          i++;
-        }
-        if (i < lines.length) i++;
-        out.push('<div class="math-display">' + renderTex(mbuf.join('\n')) + '</div>');
-        continue;
-      }
-      var singleMath = line.match(/^\$\$(.+)\$\$\s*$/);
-      if (singleMath) {
-        out.push('<div class="math-display">' + renderTex(singleMath[1]) + '</div>');
-        i++;
-        continue;
-      }
-
-      // Headings
-      var hm = line.match(/^(#{1,6})\s+(.+)$/);
-      if (hm) {
-        var lvl = hm[1].length;
-        out.push('<h' + lvl + '>' + renderInline(hm[2]) + '</h' + lvl + '>');
-        i++;
-        continue;
-      }
-
-      // Horizontal rule
-      if (/^(\*{3,}|-{3,}|_{3,})\s*$/.test(line)) {
-        out.push('<hr/>');
-        i++;
-        continue;
-      }
-
-      // Blockquote
-      if (/^>\s?/.test(line)) {
-        var qbuf = [];
-        while (i < lines.length && /^>\s?/.test(lines[i])) {
-          qbuf.push(lines[i].replace(/^>\s?/, ''));
-          i++;
-        }
-        out.push('<blockquote>' + renderMarkdown(qbuf.join('\n')) + '</blockquote>');
-        continue;
-      }
-
-      // GFM Table
-      if (
-        line.indexOf('|') !== -1 &&
-        i + 1 < lines.length &&
-        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-      ) {
-        var splitRow = function (r) {
-          return r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); });
-        };
-        var headers = splitRow(line);
-        i += 2;
-        var tbody = [];
-        while (i < lines.length && lines[i].indexOf('|') !== -1 && !/^\s*$/.test(lines[i])) {
-          tbody.push(splitRow(lines[i]));
-          i++;
-        }
-        var thHtml = '<thead><tr>' + headers.map(function (h) { return '<th>' + renderInline(h) + '</th>'; }).join('') + '</tr></thead>';
-        var tbHtml = '<tbody>' + tbody.map(function (r) {
-          return '<tr>' + headers.map(function (_h, c) { return '<td>' + renderInline(r[c] || '') + '</td>'; }).join('') + '</tr>';
-        }).join('') + '</tbody>';
-        out.push('<div class="table-wrap"><table>' + thHtml + tbHtml + '</table></div>');
-        continue;
-      }
-
-      // Unordered / task list
-      if (/^\s*[-*+]\s+/.test(line)) {
-        var uitems = [];
-        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-          var content = lines[i].replace(/^\s*[-*+]\s+/, '');
-          var tm = content.match(/^\[([ xX])\]\s+(.*)$/);
-          if (tm) {
-            var checked = tm[1].toLowerCase() === 'x' ? ' checked' : '';
-            uitems.push('<li class="task-item"><input type="checkbox" disabled' + checked + '/>' + renderInline(tm[2]) + '</li>');
-          } else {
-            uitems.push('<li>' + renderInline(content) + '</li>');
-          }
-          i++;
-        }
-        out.push('<ul>' + uitems.join('') + '</ul>');
-        continue;
-      }
-
-      // Ordered list
-      if (/^\s*\d+\.\s+/.test(line)) {
-        var oitems = [];
-        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          oitems.push('<li>' + renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')) + '</li>');
-          i++;
-        }
-        out.push('<ol>' + oitems.join('') + '</ol>');
-        continue;
-      }
-
-      // Paragraph
-      var pbuf = [line];
-      i++;
-      while (
-        i < lines.length &&
-        !/^\s*$/.test(lines[i]) &&
-        !/^(```|\$\$|#{1,6}\s|>\s?|\s*[-*+]\s+|\s*\d+\.\s+)/.test(lines[i])
-      ) {
-        pbuf.push(lines[i]);
-        i++;
-      }
-      out.push('<p>' + pbuf.map(renderInline).join('<br/>') + '</p>');
-    }
-    return out.join('\n');
-  }
-
-  function measureAndPost() {
-    requestAnimationFrame(function () {
-      var h = Math.max(24, Math.ceil(root.scrollHeight + 4));
-      post({ type: 'height', height: h, renderId: currentRenderId });
-    });
-  }
-
-  root.addEventListener('click', function (ev) {
-    var target = ev.target;
-    if (!target) return;
-    var btn = target.closest ? target.closest('button[data-act]') : null;
-    if (btn) {
-      var act = btn.getAttribute('data-act');
-      var cid = Number(btn.getAttribute('data-cid'));
-      var item = codeStore[cid];
-      if (item) {
-        post({ type: act === 'share' ? 'share-code' : 'copy-code', code: item.code, language: item.language });
-      }
-      ev.preventDefault();
-      return;
-    }
-    var link = target.closest ? target.closest('a[href]') : null;
-    if (link) {
-      ev.preventDefault();
-      var href = link.getAttribute('href');
-      if (href) {
-        post({ type: 'open-link', url: href });
-      }
-    }
-  });
-
-  if (typeof ResizeObserver !== 'undefined') {
-    var ro = new ResizeObserver(function () { measureAndPost(); });
-    ro.observe(root);
-  }
-
-  window.__orcaRenderMarkdown = function (payload) {
-    try {
-      if (typeof payload.lang === 'string' && payload.lang.trim()) {
-        document.documentElement.setAttribute('lang', payload.lang.trim());
-      }
-      if (typeof payload.copyLabel === 'string' && payload.copyLabel.trim()) {
-        copyLabel = payload.copyLabel.trim();
-      }
-      if (typeof payload.shareLabel === 'string' && payload.shareLabel.trim()) {
-        shareLabel = payload.shareLabel.trim();
-      }
-      if (payload.theme === 'dark' || payload.theme === 'light') {
-        document.documentElement.setAttribute('data-theme', payload.theme);
-      }
-      if (typeof payload.fontSize === 'number' && payload.fontSize >= 10 && payload.fontSize <= 28) {
-        document.documentElement.style.setProperty('--font-size', payload.fontSize + 'px');
-      }
-      currentRenderId = typeof payload.renderId === 'number' ? payload.renderId : currentRenderId + 1;
-      root.innerHTML = renderMarkdown(payload.content || '');
-      measureAndPost();
-    } catch (err) {
-      post({ type: 'error', message: String(err && err.message ? err.message : err) });
-    }
-  };
-
-  post({ type: 'ready' });
-})();
-</script>
-</body>
+        post({ type: 'ready' })
+      })()
+    </script>
+  </body>
 </html>

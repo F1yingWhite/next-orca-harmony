@@ -10,7 +10,6 @@ import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
 import {
   OrcaGroupedCard,
   OrcaIconButton,
-  OrcaPrimaryButton,
   OrcaSecondaryButton
 } from '../../ui/OrcaPrimitives';
 import { orcaSheetOptions } from '../../ui/OrcaSheet';
@@ -236,35 +235,17 @@ export struct DevicesTabView {
         }
         .width('100%')
 
-        Row({ space: 10 }) {
-          Column() {
-            OrcaSecondaryButton({
-              label: this.refreshing
-                ? t('hosts.tab.refreshing')
-                : t('hosts.tab.refreshAll'),
-              leadingSymbol: $r('sys.symbol.arrow_clockwise'),
-              buttonHeight: OrcaTouch.COMPACT_CHIP,
-              isEnabled: !this.refreshing && this.store.hosts.length > 0,
-              onTap: () => {
-                void this.handleRefreshAll();
-              }
-            })
+        OrcaSecondaryButton({
+          label: this.refreshing
+            ? t('hosts.tab.refreshing')
+            : t('hosts.tab.refreshAll'),
+          leadingSymbol: $r('sys.symbol.arrow_clockwise'),
+          buttonHeight: OrcaTouch.COMPACT_CHIP,
+          isEnabled: !this.refreshing && this.store.hosts.length > 0,
+          onTap: () => {
+            void this.handleRefreshAll();
           }
-          .layoutWeight(1)
-
-          Column() {
-            OrcaPrimaryButton({
-              label: t('hosts.tab.addDevice'),
-              leadingSymbol: $r('sys.symbol.plus'),
-              buttonHeight: OrcaTouch.COMPACT_CHIP,
-              onTap: () => {
-                this.onOpenPairSheet();
-              }
-            })
-          }
-          .layoutWeight(1)
-        }
-        .width('100%')
+        })
       }
       .width('100%')
     }

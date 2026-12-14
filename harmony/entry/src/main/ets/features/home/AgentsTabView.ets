@@ -22,6 +22,7 @@ import {
   OrcaIconSize,
   OrcaRadius,
   OrcaSpacing,
+  OrcaTouch,
   OrcaTypography,
   contentMaxWidth,
   floatingTabBottomClearance,
@@ -35,6 +36,7 @@ import {
   SectionHeaderView,
   StatusDot
 } from '../../ui/StatusViews';
+import { stripMarkdownPreview } from './FeedActionCard';
 import { HOME_TAB_AGENTS } from './HomeTabConfig';
 import {
   HomeTabControlStrip,
@@ -276,7 +278,7 @@ struct AgentRowItem {
       (row.needsYou ?? 0) <= 0 &&
       isWorkingActivityRow(row, false);
     const pillLabel = isRunningPillVisible ? (row.stateWord || t('common.status.working')) : '';
-    return sanitizeActivityDetail(row.detail, pillLabel, isRunningPillVisible);
+    return stripMarkdownPreview(sanitizeActivityDetail(row.detail, pillLabel, isRunningPillVisible));
   }
 
   private stateWordColor(row: HomeRow): Resource {
@@ -413,16 +415,20 @@ struct AgentRowItem {
                 })
               }
               if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-                Button(t('home.harmony.markRead'), { type: ButtonType.Capsule })
+                Button({ type: ButtonType.Capsule }) {
+                  Text(t('home.harmony.markRead'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_blue'))
+                    .maxLines(1)
+                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                }
                   .height(32)
                   .padding({ left: 10, right: 10 })
-                  .fontSize($r('app.float.orca_badge_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                  .fontColor($r('app.color.orca_blue'))
+                  .flexShrink(0)
                   .stateEffect(false)
                   .backgroundColor($r('app.color.orca_button_secondary_bg'))
-                  .responseRegion({ x: -4, y: -6, width: '100%', height: 44 })
+                  .responseRegion({ x: -4, y: -6, width: '108%', height: OrcaTouch.ICON_BUTTON })
                   .hoverEffect(HoverEffect.Highlight)
                   .stateStyles({
                     normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
@@ -478,16 +484,20 @@ struct AgentRowItem {
                 })
               }
               if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-                Button(t('home.harmony.markRead'), { type: ButtonType.Capsule })
-                  .height(28)
+                Button({ type: ButtonType.Capsule }) {
+                  Text(t('home.harmony.markRead'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_blue'))
+                    .maxLines(1)
+                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                }
+                  .height(30)
                   .padding({ left: 10, right: 10 })
-                  .fontSize($r('app.float.orca_badge_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                  .fontColor($r('app.color.orca_blue'))
+                  .flexShrink(0)
                   .stateEffect(false)
                   .backgroundColor($r('app.color.orca_button_secondary_bg'))
-                  .responseRegion({ x: -4, y: -8, width: '100%', height: 44 })
+                  .responseRegion({ x: -4, y: -7, width: '108%', height: OrcaTouch.ICON_BUTTON })
                   .hoverEffect(HoverEffect.Highlight)
                   .stateStyles({
                     normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
@@ -651,6 +661,7 @@ export struct AgentsTabView {
   @Param store: AppStore = new AppStore();
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
+  @Param inSplitPane: boolean = false;
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
@@ -875,8 +886,8 @@ export struct AgentsTabView {
                 }
                 .width('100%')
                 .padding({
-                  left: horizontalInset(this.effectiveBreakpoint()),
-                  right: horizontalInset(this.effectiveBreakpoint()),
+                  left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
+                  right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
                   top: OrcaSpacing.MD
                 })
               }
@@ -989,7 +1000,10 @@ export struct AgentsTabView {
           .chainAnimation(true)
           .width('100%')
           .height('100%')
-          .padding({ left: horizontalInset(this.effectiveBreakpoint()), right: horizontalInset(this.effectiveBreakpoint()) })
+          .padding({
+            left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
+            right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane)
+          })
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .fadingEdge(true)

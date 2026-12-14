@@ -248,6 +248,8 @@ export class AppStore {
   onRouteCommand: ((command: AppRouteCommand) => void) | null = null;
   onOpenRouteCallback: (route: string) => void = () => {};
   onToastMessage: ((message: string) => void) | null = null;
+  onSessionBackRequest: (() => boolean) | null = null;
+  onSessionEscapeKey: (() => boolean) | null = null;
 
   private readonly bridge: StoreBridge = new AppStoreBridge(this);
 
@@ -1664,6 +1666,7 @@ export class AppStore {
         if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
           void this.reconcileConnectedHosts();
           this.scheduleLiveSync();
+          this.sessionStore.resumeChatPollingIfStopped();
         }
       }
     });
@@ -1685,6 +1688,7 @@ export class AppStore {
         this.terminalEpoch++;
         this.notify();
       }
+      this.sessionStore.resumeChatPollingIfStopped(hostId);
       this.feedStore.invalidateBotFeedStrips(hostId);
       this.botDetailStore.refreshActiveBotDetailIfMatching(hostId);
       void this.feedStore.loadFeedBots(hostId, true).then(() => {
