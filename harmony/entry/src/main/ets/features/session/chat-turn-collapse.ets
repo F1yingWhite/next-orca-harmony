@@ -14,6 +14,9 @@ export interface ChatTimelineEntry {
   toolCount: number;
   intermediateStepCount: number;
   isFirstUnread: boolean;
+  showSenderHeader: boolean;
+  isContinuation: boolean;
+  timestampMs?: number;
 }
 
 export interface TurnCollapseOptions {
@@ -22,7 +25,10 @@ export interface TurnCollapseOptions {
   expandedTurnKeys: ReadonlySet<string>;
   alwaysShowFullMessages: boolean;
   firstUnreadRowId?: string;
+  groupTimeGapMs?: number;
 }
+
+const DEFAULT_GROUP_TIME_GAP_MS = 5 * 60 * 1000;
 
 interface TurnSegment {
   turnKey: string;
@@ -245,8 +251,117 @@ function makeRowEntry(
     durationMs: 0,
     toolCount: 0,
     intermediateStepCount: 0,
-    isFirstUnread: Boolean(firstUnreadRowId && row.id === firstUnreadRowId)
+    isFirstUnread: Boolean(firstUnreadRowId && row.id === firstUnreadRowId),
+    showSenderHeader: true,
+    isContinuation: false,
+    timestampMs: row.timestampMs
   };
+}
+
+function firstSegmentTimestampMs(groupRows: ChatRow[]): number | undefined {
+  for (let i = 0; i < groupRows.length; i++) {
+    const ts = groupRows[i].timestampMs;
+    if (ts !== undefined && ts > 0) {
+      return ts;
+    }
+  }
+  return undefined;
+}
+
+function isAgentMailOrHandoffCard(row: ChatRow): boolean {
+  return Boolean(
+    row.agentSender && (row.messageCategory === 'agent-mail' || row.messageCategory === 'handoff')
+  );
+}
+
+function assistantSenderGroupKey(row: ChatRow): string {
+  if (row.subagentOwner) {
+    return `subagent:${row.subagentOwner}:${row.agentFromName ?? ''}`;
+  }
+  if (row.peerBotId) {
+    return `peer:${row.peerBotId}`;
+  }
+  if (row.agentFromName) {
+    return `named:${row.agentFromName}`;
+  }
+  return 'session-bot';
+}
+
+function applySenderGrouping(
+  entries: ChatTimelineEntry[],
+  isBotSession: boolean,
+  groupTimeGapMs: number
+): void {
+  let activeSenderKey = '';
+  let lastGroupTimestampMs = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.kind === 'turnSummary') {
+      const senderKey = 'session-bot';
+      const ts = entry.timestampMs ?? 0;
+      const timeGapExceeded =
+        lastGroupTimestampMs > 0 && ts > 0 && ts - lastGroupTimestampMs > groupTimeGapMs;
+      const continues =
+        !entry.isFirstUnread &&
+        activeSenderKey.length > 0 &&
+        activeSenderKey === senderKey &&
+        !timeGapExceeded;
+      entry.showSenderHeader = !continues;
+      entry.isContinuation = continues;
+      activeSenderKey = senderKey;
+      if (ts > 0) {
+        lastGroupTimestampMs = ts;
+      }
+      continue;
+    }
+
+    const row = entry.row;
+    if (!row) {
+      activeSenderKey = '';
+      lastGroupTimestampMs = 0;
+      continue;
+    }
+
+    if (row.role === 'reasoning') {
+      if (entry.isFirstUnread) {
+        activeSenderKey = '';
+        lastGroupTimestampMs = 0;
+      }
+      entry.showSenderHeader = false;
+      entry.isContinuation = isBotSession ? true : activeSenderKey.length > 0;
+      continue;
+    }
+
+    if (
+      row.role === 'user' ||
+      row.role === 'system' ||
+      isAgentMailOrHandoffCard(row) ||
+      row.messageCategory === 'handoff'
+    ) {
+      entry.showSenderHeader = true;
+      entry.isContinuation = false;
+      activeSenderKey = '';
+      lastGroupTimestampMs = 0;
+      continue;
+    }
+
+    const senderKey = assistantSenderGroupKey(row);
+    const ts = entry.timestampMs ?? row.timestampMs ?? 0;
+    const timeGapExceeded =
+      lastGroupTimestampMs > 0 && ts > 0 && ts - lastGroupTimestampMs > groupTimeGapMs;
+    const continues =
+      !entry.isFirstUnread &&
+      activeSenderKey.length > 0 &&
+      activeSenderKey === senderKey &&
+      !timeGapExceeded;
+    entry.showSenderHeader = !continues;
+    entry.isContinuation = continues;
+    activeSenderKey = senderKey;
+    if (ts > 0) {
+      lastGroupTimestampMs = ts;
+    }
+  }
 }
 
 function segmentRowsIntoTurns(rows: ChatRow[]): TurnSegment[] {
@@ -424,7 +539,10 @@ export function buildCollapsedChatTimeline(
       durationMs: durationMs,
       toolCount: toolCount,
       intermediateStepCount: Math.max(1, intermediateStepCount),
-      isFirstUnread: !isExpanded && hasHiddenUnread
+      isFirstUnread: !isExpanded && hasHiddenUnread,
+      showSenderHeader: true,
+      isContinuation: false,
+      timestampMs: firstSegmentTimestampMs(groupRows)
     });
 
     for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
@@ -455,6 +573,11 @@ export function buildCollapsedChatTimeline(
     globalRowIndex += groupRows.length;
   }
 
+  const groupTimeGapMs =
+    options.groupTimeGapMs !== undefined && options.groupTimeGapMs > 0
+      ? options.groupTimeGapMs
+      : DEFAULT_GROUP_TIME_GAP_MS;
+  applySenderGrouping(entries, options.isBotSession, groupTimeGapMs);
   return entries;
 }
 
@@ -480,7 +603,9 @@ export function timelineEntryEquals(
     a.durationMs !== b.durationMs ||
     a.toolCount !== b.toolCount ||
     a.intermediateStepCount !== b.intermediateStepCount ||
-    a.isFirstUnread !== b.isFirstUnread
+    a.isFirstUnread !== b.isFirstUnread ||
+    a.showSenderHeader !== b.showSenderHeader ||
+    a.isContinuation !== b.isContinuation
   ) {
     return false;
   }

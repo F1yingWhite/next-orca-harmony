@@ -7,8 +7,12 @@ import { evaluateCompat } from '../main/ets/protocol/protocol-version';
 import { readResult, readTerminalAccepted, readWorktrees, RpcFailure, RpcRefusal, RpcResponse } from '../main/ets/protocol/reply-readers';
 import { DirectTransport, StreamListener } from '../main/ets/transport/direct-transport';
 import { SendOutcome, SessionCommandService } from '../main/ets/application/session-command-service';
-import { ChatRow, ChatToolItem } from '../main/ets/application/chat-transcript';
-import { buildCollapsedChatTimeline } from '../main/ets/features/session/chat-turn-collapse';
+import { ChatAgentSenderInfo, ChatRow, ChatToolItem } from '../main/ets/application/chat-transcript';
+import {
+  buildCollapsedChatTimeline,
+  ChatTimelineEntry,
+  timelineEntryEquals
+} from '../main/ets/features/session/chat-turn-collapse';
 
 interface TabChoice { id:string; isActive:boolean; }
 
@@ -358,6 +362,252 @@ export default function localUnitTest(): void {
       expect(full.map((e) => e.entryKey).join(',')).assertEqual('u1,r1,a1,err1,a2,u2,a3,u3,a4');
       expect(full[full.length - 1].hideInlineWorkParts).assertFalse();
       expect(full[full.length - 1].suppressInlineWorkSummary).assertTrue();
+    });
+
+    it('groups_consecutive_assistant_rows_without_repeating_sender_header', 0, () => {
+      const doneTool: ChatToolItem = {
+        callId: 'c1',
+        name: 'Read',
+        category: 'read',
+        summary: 'a.ts',
+        inputDetail: '',
+        output: 'ok',
+        state: 'completed',
+        endedAs: 'completed',
+        isError: false,
+        durationMs: 250
+      };
+      const rows: ChatRow[] = [
+        { id: 'u1', role: 'user', text: 'Check repo', timestampMs: 1_000 },
+        { id: 'a1', role: 'assistant', text: '', tools: [doneTool], timestampMs: 2_000 },
+        { id: 'a2', role: 'assistant', text: 'Inspecting files', timestampMs: 3_000 },
+        { id: 'a3', role: 'assistant', text: '', tools: [doneTool], timestampMs: 4_000 },
+        { id: 'a4', role: 'assistant', text: 'All clear.', timestampMs: 5_000 }
+      ];
+
+      const full = buildCollapsedChatTimeline(rows, {
+        isBotSession: true,
+        isSessionWorking: false,
+        expandedTurnKeys: new Set<string>(),
+        alwaysShowFullMessages: true
+      });
+      expect(full.map((e) => e.entryKey).join(',')).assertEqual('u1,a1,a2,a3,a4');
+      expect(full[1].showSenderHeader).assertTrue();
+      expect(full[1].isContinuation).assertFalse();
+      for (let i = 2; i < full.length; i++) {
+        expect(full[i].showSenderHeader).assertFalse();
+        expect(full[i].isContinuation).assertTrue();
+      }
+    });
+
+    it('shows_single_header_on_settled_collapsed_and_expanded_bot_turns', 0, () => {
+      const doneTool: ChatToolItem = {
+        callId: 'c1',
+        name: 'Read',
+        category: 'read',
+        summary: 'a.ts',
+        inputDetail: '',
+        output: 'ok',
+        state: 'completed',
+        endedAs: 'completed',
+        isError: false,
+        durationMs: 1200
+      };
+      const rows: ChatRow[] = [
+        { id: 'u1', role: 'user', text: 'Summarize', timestampMs: 10_000 },
+        { id: 'a1', role: 'assistant', text: 'Reading', tools: [doneTool], timestampMs: 11_000 },
+        { id: 'a2', role: 'assistant', text: 'Here is the summary.', timestampMs: 15_000 }
+      ];
+
+      const collapsed = buildCollapsedChatTimeline(rows, {
+        isBotSession: true,
+        isSessionWorking: false,
+        expandedTurnKeys: new Set<string>(),
+        alwaysShowFullMessages: false
+      });
+      expect(collapsed.map((e) => e.entryKey).join(',')).assertEqual('u1,turnSummary:u1,a2');
+      expect(collapsed[1].showSenderHeader).assertTrue();
+      expect(collapsed[1].isContinuation).assertFalse();
+      expect(collapsed[2].showSenderHeader).assertFalse();
+      expect(collapsed[2].isContinuation).assertTrue();
+
+      const expanded = buildCollapsedChatTimeline(rows, {
+        isBotSession: true,
+        isSessionWorking: false,
+        expandedTurnKeys: new Set<string>(['u1']),
+        alwaysShowFullMessages: false
+      });
+      expect(expanded.map((e) => e.entryKey).join(',')).assertEqual('u1,turnSummary:u1,a1,a2');
+      expect(expanded[1].showSenderHeader).assertTrue();
+      expect(expanded[1].isContinuation).assertFalse();
+      expect(expanded[2].showSenderHeader).assertFalse();
+      expect(expanded[2].isContinuation).assertTrue();
+      expect(expanded[3].showSenderHeader).assertFalse();
+      expect(expanded[3].isContinuation).assertTrue();
+    });
+
+    it('hidden_bot_reasoning_at_turn_start_does_not_steal_sender_header', 0, () => {
+      const runningTool: ChatToolItem = {
+        callId: 'c2',
+        name: 'Bash',
+        category: 'terminal',
+        summary: 'ls',
+        inputDetail: '',
+        output: '',
+        state: 'running',
+        endedAs: '',
+        isError: false,
+        durationMs: 0
+      };
+      const rows: ChatRow[] = [
+        { id: 'u1', role: 'user', text: 'Run check', timestampMs: 1_000 },
+        { id: 'r1', role: 'reasoning', text: 'Hidden thought', timestampMs: 2_000 },
+        { id: 'a1', role: 'assistant', text: 'Running command', tools: [runningTool], timestampMs: 3_000 },
+        { id: 'a2', role: 'assistant', text: 'Still checking', timestampMs: 4_000 }
+      ];
+
+      const live = buildCollapsedChatTimeline(rows, {
+        isBotSession: true,
+        isSessionWorking: true,
+        expandedTurnKeys: new Set<string>(),
+        alwaysShowFullMessages: false
+      });
+      expect(live.map((e) => e.entryKey).join(',')).assertEqual('u1,r1,a1,a2');
+      expect(live[1].showSenderHeader).assertFalse();
+      expect(live[1].isContinuation).assertTrue();
+      expect(live[2].showSenderHeader).assertTrue();
+      expect(live[2].isContinuation).assertFalse();
+      expect(live[3].showSenderHeader).assertFalse();
+      expect(live[3].isContinuation).assertTrue();
+    });
+
+    it('resets_sender_header_across_barriers_senders_unread_and_time_gaps', 0, () => {
+      const mailSender: ChatAgentSenderInfo = {
+        name: 'Reviewer',
+        agent: 'codex',
+        relation: 'worker',
+        host: '',
+        isBot: true,
+        dispatchId: 'd1'
+      };
+      const rows: ChatRow[] = [
+        { id: 'a1', role: 'assistant', text: 'First', timestampMs: 1_000 },
+        { id: 'u1', role: 'user', text: 'User barrier', timestampMs: 2_000 },
+        { id: 'a2', role: 'assistant', text: 'After user', timestampMs: 3_000 },
+        { id: 's1', role: 'system', text: 'Context cleared', messageCategory: 'compaction', timestampMs: 4_000 },
+        { id: 'a3', role: 'assistant', text: 'After compaction', timestampMs: 5_000 },
+        {
+          id: 'm1',
+          role: 'assistant',
+          text: 'Mail task',
+          agentFromName: 'Reviewer',
+          agentSender: mailSender,
+          messageCategory: 'agent-mail',
+          timestampMs: 6_000
+        },
+        { id: 'a4', role: 'assistant', text: 'After mail', timestampMs: 7_000 },
+        { id: 'a5', role: 'assistant', text: 'Named peer', agentFromName: 'PeerBot', timestampMs: 8_000 },
+        { id: 'a6', role: 'assistant', text: 'Subagent', subagentOwner: 'worker-1', timestampMs: 9_000 },
+        { id: 'a7', role: 'assistant', text: 'Back to bot', timestampMs: 10_000 },
+        { id: 'a8', role: 'assistant', text: 'First unread', timestampMs: 11_000 },
+        { id: 'a9', role: 'assistant', text: 'Same sender after unread', timestampMs: 12_000 },
+        { id: 'a10', role: 'assistant', text: 'After 6m gap', timestampMs: 12_000 + 6 * 60 * 1000 }
+      ];
+
+      const entries = buildCollapsedChatTimeline(rows, {
+        isBotSession: true,
+        isSessionWorking: false,
+        expandedTurnKeys: new Set<string>(),
+        alwaysShowFullMessages: true,
+        firstUnreadRowId: 'a8',
+        groupTimeGapMs: 5 * 60 * 1000
+      });
+
+      const byKey = new Map<string, ChatTimelineEntry>();
+      for (let i = 0; i < entries.length; i++) {
+        byKey.set(entries[i].entryKey, entries[i]);
+      }
+
+      const mustResetIds: string[] = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a10'];
+      for (let i = 0; i < mustResetIds.length; i++) {
+        const entry = byKey.get(mustResetIds[i]);
+        expect(entry !== undefined).assertTrue();
+        expect(entry!.showSenderHeader).assertTrue();
+        expect(entry!.isContinuation).assertFalse();
+      }
+      const continued = byKey.get('a9');
+      expect(continued !== undefined).assertTrue();
+      expect(continued!.showSenderHeader).assertFalse();
+      expect(continued!.isContinuation).assertTrue();
+    });
+
+    it('timelineEntryEquals_detects_showSenderHeader_and_isContinuation_changes', 0, () => {
+      const row: ChatRow = { id: 'a1', role: 'assistant', text: 'Hello' };
+      const base: ChatTimelineEntry = {
+        kind: 'row',
+        entryKey: 'a1',
+        turnKey: 'u1',
+        row: row,
+        hideInlineWorkParts: false,
+        suppressInlineWorkSummary: false,
+        expanded: false,
+        durationMs: 0,
+        toolCount: 0,
+        intermediateStepCount: 0,
+        isFirstUnread: false,
+        showSenderHeader: true,
+        isContinuation: false
+      };
+      const sameHeader: ChatTimelineEntry = {
+        kind: base.kind,
+        entryKey: base.entryKey,
+        turnKey: base.turnKey,
+        row: base.row,
+        hideInlineWorkParts: base.hideInlineWorkParts,
+        suppressInlineWorkSummary: base.suppressInlineWorkSummary,
+        expanded: base.expanded,
+        durationMs: base.durationMs,
+        toolCount: base.toolCount,
+        intermediateStepCount: base.intermediateStepCount,
+        isFirstUnread: base.isFirstUnread,
+        showSenderHeader: true,
+        isContinuation: false
+      };
+      const flippedHeader: ChatTimelineEntry = {
+        kind: base.kind,
+        entryKey: base.entryKey,
+        turnKey: base.turnKey,
+        row: base.row,
+        hideInlineWorkParts: base.hideInlineWorkParts,
+        suppressInlineWorkSummary: base.suppressInlineWorkSummary,
+        expanded: base.expanded,
+        durationMs: base.durationMs,
+        toolCount: base.toolCount,
+        intermediateStepCount: base.intermediateStepCount,
+        isFirstUnread: base.isFirstUnread,
+        showSenderHeader: false,
+        isContinuation: false
+      };
+      const flippedContinuation: ChatTimelineEntry = {
+        kind: base.kind,
+        entryKey: base.entryKey,
+        turnKey: base.turnKey,
+        row: base.row,
+        hideInlineWorkParts: base.hideInlineWorkParts,
+        suppressInlineWorkSummary: base.suppressInlineWorkSummary,
+        expanded: base.expanded,
+        durationMs: base.durationMs,
+        toolCount: base.toolCount,
+        intermediateStepCount: base.intermediateStepCount,
+        isFirstUnread: base.isFirstUnread,
+        showSenderHeader: true,
+        isContinuation: true
+      };
+      const rowEq = (a: ChatRow, b: ChatRow): boolean => a.id === b.id && a.text === b.text;
+
+      expect(timelineEntryEquals(base, sameHeader, rowEq)).assertTrue();
+      expect(timelineEntryEquals(base, flippedHeader, rowEq)).assertFalse();
+      expect(timelineEntryEquals(base, flippedContinuation, rowEq)).assertFalse();
     });
   });
 }
