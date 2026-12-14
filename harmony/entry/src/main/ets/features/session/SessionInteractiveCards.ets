@@ -573,11 +573,15 @@ export struct InlineQuestionCardsView {
                                 ? $r('app.color.orca_button_primary_fg')
                                 : $r('app.color.orca_foreground')
                             )
+                            .flexShrink(1)
+                            .constraintSize({ minWidth: 0 })
+                            .maxLines(2)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
                         }
                         .alignItems(VerticalAlign.Center)
                       }
-                      .height(38)
-                      .padding({ left: 14, right: 14 })
+                      .constraintSize({ minHeight: 38, maxWidth: '100%' })
+                      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
                       .backgroundColor(
                         this.isQuestionOptionSelected(card.itemId, field.id, option.id)
                           ? $r('app.color.orca_button_primary_bg')
@@ -741,13 +745,19 @@ export struct InlinePairedServerAsksView {
                   .borderRadius(OrcaRadius.CONTROL)
               }
 
-              Row({ space: OrcaSpacing.SM }) {
+              Flex({
+                wrap: FlexWrap.Wrap,
+                space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) }
+              }) {
                 ForEach(buildPairedServerAskOptions(entry.card), (opt: PairedServerAskOption) => {
                   Button(this.optionLabel(opt), { type: ButtonType.Capsule })
-                    .layoutWeight(1)
-                    .constraintSize({ minHeight: 40 })
+                    .flexGrow(1)
+                    .constraintSize({ minHeight: 40, minWidth: 96 })
+                    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
                     .fontSize($r('app.float.orca_buttoncompact_size'))
                     .fontWeight(opt.tone === 'primary' ? FontWeight.Bold : FontWeight.Medium)
+                    .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
+                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                     .backgroundColor(
                       opt.tone === 'primary'
                         ? $r('app.color.orca_primary')

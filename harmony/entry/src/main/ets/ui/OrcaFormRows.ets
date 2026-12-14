@@ -18,7 +18,13 @@ function formRowLeadingBadge(symbol: Resource, iconColor: Resource) {
 }
 
 @Builder
-function formRowTextColumn(title: string, subtitle: string, titleBold: boolean, monospaceTitle: boolean) {
+function formRowTextColumn(
+  title: string,
+  subtitle: string,
+  titleBold: boolean,
+  monospaceTitle: boolean,
+  subtitleMaxLines: number = 4
+) {
   Column({ space: OrcaSpacing.XXS }) {
     Text(title)
       .fontSize($r('app.float.orca_rowtitle_size'))
@@ -33,8 +39,8 @@ function formRowTextColumn(title: string, subtitle: string, titleBold: boolean, 
         .fontSize($r('app.float.orca_meta_size'))
         .lineHeight($r('app.float.orca_meta_line'))
         .fontColor($r('app.color.orca_muted'))
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .maxLines(subtitleMaxLines > 0 ? subtitleMaxLines : undefined)
+        .textOverflow(subtitleMaxLines > 0 ? { overflow: TextOverflow.Ellipsis } : undefined)
     }
   }
   .layoutWeight(1)
@@ -51,6 +57,7 @@ export struct OrcaToggleRow {
   @Param leadingSymbol: Resource | null = null;
   @Param leadingSymbolColor: Resource = $r('app.color.orca_blue');
   @Param monospaceTitle: boolean = false;
+  @Param subtitleMaxLines: number = 4;
   @Param isEnabled: boolean = true;
   @Param a11yLabel: string = '';
   @Event onChange: (value: boolean) => void = () => {};
@@ -62,7 +69,7 @@ export struct OrcaToggleRow {
           formRowLeadingBadge(this.leadingSymbol, this.leadingSymbolColor)
         }
 
-        formRowTextColumn(this.title, this.subtitle, true, this.monospaceTitle)
+        formRowTextColumn(this.title, this.subtitle, true, this.monospaceTitle, this.subtitleMaxLines)
 
         Toggle({ type: ToggleType.Switch, isOn: this.isOn })
           .selectedColor($r('app.color.orca_blue'))

@@ -241,10 +241,13 @@ export struct TailscaleSection {
             dotSize: 8
           })
           Text(tailscaleStatusLabel(this.effectiveState(), this.language))
+            .layoutWeight(1)
+            .constraintSize({ minWidth: 0 })
             .fontSize($r('app.float.orca_rowsubtitle_size'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_foreground'))
-          Blank()
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
           if (this.isDemoShowcase() || this.snapshot.selfIp) {
             OrcaStatusPill({
               label: maskDemoIp(this.isDemoShowcase() ? '100.64.12.8' : this.snapshot.selfIp, this.demoMode),

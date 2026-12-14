@@ -59,6 +59,7 @@ export struct QuickCommandEditor {
           { value: t('terminal.panels.terminalCommand') },
           { value: t('terminal.panels.agentPrompt') }
         ])
+          .layoutWeight(1)
           .selected(this.cmdAgent ? 1 : 0)
           .onSelect((index: number) => {
             this.cmdAgent = index === 1 ? (this.cmdAgent || 'codex') : '';
@@ -66,6 +67,7 @@ export struct QuickCommandEditor {
 
         if (this.cmdAgent) {
           Select(this.supportedAgents().map((agent: ChatAgent): SelectOption => ({ value: agent.label })))
+            .layoutWeight(1)
             .value(this.cmdAgent)
             .onSelect((index: number) => {
               const agents = this.supportedAgents();

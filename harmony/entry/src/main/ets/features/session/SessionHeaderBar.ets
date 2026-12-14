@@ -273,11 +273,11 @@ export struct SessionHeaderBar {
   }
 
   build() {
-    Row({ space: OrcaSpacing.SM }) {
+    Row({ space: this.breakpoint === 'sm' ? OrcaSpacing.XS : OrcaSpacing.SM }) {
       OrcaIconButton({
         symbol: $r('sys.symbol.chevron_backward'),
         iconSize: OrcaIconSize.XL,
-        buttonSize: 40,
+        buttonSize: this.breakpoint === 'sm' ? 36 : 40,
         glass: true,
         bounceTrigger: this.backBounceTrigger,
         a11yLabel: t('session.screen.back'),
@@ -331,6 +331,7 @@ export struct SessionHeaderBar {
         }
       }
       .layoutWeight(1)
+      .constraintSize({ minWidth: 0 })
       .alignItems(HorizontalAlign.Start)
       .onTouch(() => {
         this.onCloseHub();
@@ -343,7 +344,7 @@ export struct SessionHeaderBar {
           badgeCount: this.botPendingCount,
           badgeTone: 'question',
           iconSize: OrcaIconSize.LG,
-          buttonSize: 40,
+          buttonSize: this.breakpoint === 'sm' ? 36 : 40,
           glass: true,
           iconColor: $r('app.color.orca_button_secondary_fg'),
           a11yLabel: t('session.screen.botItems'),
@@ -387,8 +388,8 @@ export struct SessionHeaderBar {
             .width('100%')
             .height('100%')
           }
-          .width(40)
-          .height(40)
+          .width(this.breakpoint === 'sm' ? 36 : 40)
+          .height(this.breakpoint === 'sm' ? 36 : 40)
           .padding(0)
           .accessibilityText(t('session.screen.botTools'))
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
@@ -413,8 +414,8 @@ export struct SessionHeaderBar {
             .width('100%')
             .height('100%')
           }
-          .width(40)
-          .height(40)
+          .width(this.breakpoint === 'sm' ? 36 : 40)
+          .height(this.breakpoint === 'sm' ? 36 : 40)
           .padding(0)
           .accessibilityText(t('common.more'))
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
@@ -460,8 +461,8 @@ export struct SessionHeaderBar {
             .width('100%')
             .height('100%')
           }
-          .width(40)
-          .height(40)
+          .width(this.breakpoint === 'sm' ? 36 : 40)
+          .height(this.breakpoint === 'sm' ? 36 : 40)
           .padding(0)
           .accessibilityText(t('session.screen.workspaceTools'))
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
@@ -491,9 +492,9 @@ export struct SessionHeaderBar {
           .alignItems(VerticalAlign.Center)
           .justifyContent(FlexAlign.Center)
         }
-        .constraintSize({ minWidth: 52 })
-        .height(40)
-        .padding({ left: 10, right: 10 })
+        .constraintSize({ minWidth: this.breakpoint === 'sm' ? 46 : 52 })
+        .height(this.breakpoint === 'sm' ? 36 : 40)
+        .padding({ left: this.breakpoint === 'sm' ? 8 : 10, right: this.breakpoint === 'sm' ? 8 : 10 })
         .backgroundColor($r('app.color.orca_button_secondary_bg'))
         .border({ width: 0.5, color: $r('app.color.orca_border') })
         .stateEffect(false)

@@ -1,6 +1,6 @@
 import { BreakpointType } from '../navigation/Routes';
 import { systemKits } from '../platform/system-kits-facade';
-import { OrcaFeedback, OrcaSpacing, OrcaTouch } from './OrcaTheme';
+import { OrcaFeedback, OrcaSpacing, OrcaTouch, OrcaTypography } from './OrcaTheme';
 
 export function orcaSheetOptions(
   breakpoint: BreakpointType,
@@ -40,11 +40,14 @@ export struct OrcaSheetHeader {
         if (this.cancelLabel) {
           Button(this.cancelLabel, { type: ButtonType.Normal })
             .height(OrcaTouch.ICON_BUTTON)
+            .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
             .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM })
             .backgroundColor(Color.Transparent)
             .fontSize($r('app.float.orca_navaction_size'))
             .fontWeight(FontWeight.Regular)
             .fontColor($r('app.color.orca_muted'))
+            .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
             .stateEffect(false)
             .stateStyles({
               normal: { .opacity(1) },
@@ -55,13 +58,15 @@ export struct OrcaSheetHeader {
               systemKits.haptics.impact('light');
               this.onCancel();
             })
-        } else {
+        } else if (!this.actionLabel) {
           Blank().width(OrcaTouch.ICON_BUTTON)
         }
 
         Text(this.title)
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
+          .constraintSize({ minWidth: 0 })
+          .textAlign(!this.cancelLabel && this.actionLabel ? TextAlign.Start : TextAlign.Center)
+          .padding({ left: !this.cancelLabel && this.actionLabel ? OrcaSpacing.SM : 0 })
           .fontSize($r('app.float.orca_navtitle_size'))
           .lineHeight($r('app.float.orca_navtitle_line'))
           .fontWeight(FontWeight.Medium)
@@ -72,11 +77,14 @@ export struct OrcaSheetHeader {
         if (this.actionLabel) {
           Button(this.actionLabel, { type: ButtonType.Normal })
             .height(OrcaTouch.ICON_BUTTON)
+            .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
             .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM })
             .backgroundColor(Color.Transparent)
             .fontSize($r('app.float.orca_navaction_size'))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.actionDestructive ? $r('app.color.orca_destructive') : $r('app.color.orca_blue'))
+            .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
             .enabled(this.actionEnabled)
             .opacity(this.actionEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
             .stateEffect(false)

@@ -323,9 +323,10 @@ export struct HomeScreen {
         .fontSize($r('app.float.orca_tablabel_size'))
         .fontWeight(this.activeTab === tab.index ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(this.activeTab === tab.index ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+        .padding({ left: 2, right: 2 })
         .textAlign(TextAlign.Center)
         .maxLines(1)
-        .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+        .maxFontScale(1.15)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')

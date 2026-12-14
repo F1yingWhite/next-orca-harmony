@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { unifiedDataChannel } from '@kit.ArkData';
 import { image } from '@kit.ImageKit';
 import { SessionTab, Workspace } from '../../application/agent-catalog-service';
@@ -371,11 +372,20 @@ export struct HostScreen {
                 .fontSize(OrcaTypography.BADGE)
                 .lineHeight(OrcaTypography.BADGE_LINE)
                 .fontColor($r('app.color.orca_muted'))
+                .flexShrink(1)
+                .constraintSize({ minWidth: 0 })
                 .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             if (card.repo) {
               Image($r('app.media.orca_folder')).width(11).height(11)
-              Text(card.repo).fontSize($r('app.float.orca_badge_size')).fontColor($r('app.color.orca_muted')).maxLines(1).constraintSize({ maxWidth: 100 })
+              Text(card.repo)
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontColor($r('app.color.orca_muted'))
+                .flexShrink(1)
+                .constraintSize({ minWidth: 0, maxWidth: 100 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             if (card.meta) {
               Text(card.meta).layoutWeight(1).fontColor($r('app.color.orca_muted')).fontSize($r('app.float.orca_badge_size')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -601,7 +611,11 @@ export struct HostScreen {
                 .fontSize($r('app.float.orca_pagetitle_size'))
                 .fontWeight(FontWeight.Bold)
                 .fontColor($r('app.color.orca_foreground'))
-              Row({ space: OrcaSpacing.SM }) {
+              Flex({
+                wrap: FlexWrap.Wrap,
+                alignItems: ItemAlign.Center,
+                space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.XS) }
+              }) {
                 OrcaActivityPill({
                   state: this.store.connectedIds.includes(this.store.currentHost?.id ?? '') ? 'completed' : 'offline',
                   label: this.store.computerPlatform['platform'] === 'darwin' ? 'macOS' :

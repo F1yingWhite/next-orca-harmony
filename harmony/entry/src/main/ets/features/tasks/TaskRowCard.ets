@@ -100,15 +100,23 @@ export struct TaskRowCard {
             .lineHeight($r('app.float.orca_badge_line'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_muted'))
+            .flexShrink(1)
+            .constraintSize({ minWidth: 0 })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         }
 
         if (this.item.status) {
-          OrcaActivityPill({
-            state: normalizeOrcaLiveState(this.item.state || this.item.status),
-            label: this.item.status,
-            compact: true
-          })
+          Row() {
+            OrcaActivityPill({
+              state: normalizeOrcaLiveState(this.item.state || this.item.status),
+              label: this.item.status,
+              compact: true
+            })
+          }
+          .flexShrink(1)
+          .constraintSize({ minWidth: 0 })
         }
 
         Blank()

@@ -456,30 +456,34 @@ export struct TasksScreen {
         .fadingEdge(true)
         .width('100%')
       } else {
-        Row({ space: OrcaSpacing.SM }) {
-          OrcaFilterChip({
-            label: taskProviderLabel(this.provider),
-            selected: true,
-            onTap: () => {}
-          })
+        Scroll() {
+          Row({ space: OrcaSpacing.SM }) {
+            OrcaFilterChip({
+              label: taskProviderLabel(this.provider),
+              selected: true,
+              onTap: () => {}
+            })
 
-          OrcaFilterChip({
-            label: this.filterSummaryText(),
-            selected: this.activeFilterCount > 0,
-            leadingSymbol: $r('sys.symbol.slider_horizontal_2'),
-            onTap: () => {
-              this.filterSheetOpen = true;
-            }
+            OrcaFilterChip({
+              label: this.filterSummaryText(),
+              selected: this.activeFilterCount > 0,
+              leadingSymbol: $r('sys.symbol.slider_horizontal_2'),
+              onTap: () => {
+                this.filterSheetOpen = true;
+              }
+            })
+          }
+          .padding({
+            left: horizontalInset(this.effectiveBreakpoint()),
+            right: horizontalInset(this.effectiveBreakpoint()),
+            top: OrcaSpacing.XS,
+            bottom: OrcaSpacing.XS
           })
-          Blank()
         }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .fadingEdge(true)
         .width('100%')
-        .padding({
-          left: horizontalInset(this.effectiveBreakpoint()),
-          right: horizontalInset(this.effectiveBreakpoint()),
-          top: OrcaSpacing.XS,
-          bottom: OrcaSpacing.XS
-        })
       }
     }
     .width('100%')

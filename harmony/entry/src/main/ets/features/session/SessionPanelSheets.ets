@@ -249,22 +249,24 @@ export struct UnifiedPanelSheetView {
         .strokeWidth(0.5)
 
       Row() {
-        Column() {
-          if (this.panelCount() > 1) {
-            OrcaIconButton({
-              symbol: $r('sys.symbol.chevron_backward'),
-              iconSize: OrcaIconSize.MD,
-              buttonSize: this.breakpoint === 'sm' ? 30 : 34,
-              glass: true,
-              a11yLabel: t('session.screen.previousPanel'),
-              onTap: () => this.onStepPanel(-1)
-            })
+        if (this.breakpoint !== 'sm') {
+          Column() {
+            if (this.panelCount() > 1) {
+              OrcaIconButton({
+                symbol: $r('sys.symbol.chevron_backward'),
+                iconSize: OrcaIconSize.MD,
+                buttonSize: 34,
+                glass: true,
+                a11yLabel: t('session.screen.previousPanel'),
+                onTap: () => this.onStepPanel(-1)
+              })
+            }
           }
+          .width(42)
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
         }
-        .width(this.breakpoint === 'sm' ? 34 : 42)
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
 
         Swiper(this.panelSwiper) {
           if (this.activeBot) {
@@ -276,6 +278,7 @@ export struct UnifiedPanelSheetView {
                 botId: this.activeBot?.botId || this.store.activeBotId,
                 botName: this.activeBot?.title || this.store.currentSession?.title || 'Bot',
                 activeBot: this.activeBot,
+                embedded: true,
                 onOpenChat: (chatId: string) => {
                   this.onClose();
                   this.onOpenBotLinkedChat(chatId);
@@ -295,6 +298,7 @@ export struct UnifiedPanelSheetView {
                 botName: this.activeBot?.title || this.store.currentSession?.title || 'Bot',
                 activeBot: this.activeBot,
                 currentSessionId: this.store.currentSession?.providerId || this.store.currentSession?.id || '',
+                embedded: true,
                 onSelectChat: (chat: BotChatEntry) => {
                   this.onClose();
                   this.onOpenBotLinkedChat(chat.id);
@@ -317,6 +321,7 @@ export struct UnifiedPanelSheetView {
                 botId: this.activeBot?.botId || this.store.activeBotId,
                 botName: this.activeBot?.title || this.store.currentSession?.title || 'Bot',
                 activeBot: this.activeBot,
+                embedded: true,
                 onClose: () => this.onClose()
               })
             }
@@ -355,22 +360,24 @@ export struct UnifiedPanelSheetView {
         .height('100%')
         .onChange((idx: number) => this.onPanelSwiped(idx))
 
-        Column() {
-          if (this.panelCount() > 1) {
-            OrcaIconButton({
-              symbol: $r('sys.symbol.chevron_forward'),
-              iconSize: OrcaIconSize.MD,
-              buttonSize: this.breakpoint === 'sm' ? 30 : 34,
-              glass: true,
-              a11yLabel: t('session.screen.nextPanel'),
-              onTap: () => this.onStepPanel(1)
-            })
+        if (this.breakpoint !== 'sm') {
+          Column() {
+            if (this.panelCount() > 1) {
+              OrcaIconButton({
+                symbol: $r('sys.symbol.chevron_forward'),
+                iconSize: OrcaIconSize.MD,
+                buttonSize: 34,
+                glass: true,
+                a11yLabel: t('session.screen.nextPanel'),
+                onTap: () => this.onStepPanel(1)
+              })
+            }
           }
+          .width(42)
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
         }
-        .width(this.breakpoint === 'sm' ? 34 : 42)
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
       }
       .layoutWeight(1)
       .width('100%')

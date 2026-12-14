@@ -867,6 +867,10 @@ export struct ChatTimelineRowView {
           .fontSize($r('app.float.orca_footnote_size'))
           .fontWeight(FontWeight.Medium)
           .fontColor(tool.isError || tool.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground'))
+          .flexShrink(1)
+          .constraintSize({ minWidth: 0 })
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         if (tool.summary && !this.compactWidth) {
           Text(this.masked(tool.summary))
@@ -1010,12 +1014,15 @@ export struct ChatTimelineRowView {
                   .fontSize($r('app.float.orca_meta_size'))
                   .fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.orca_foreground'))
+                  .flexShrink(1)
+                  .constraintSize({ minWidth: 0 })
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
               }
               .alignItems(VerticalAlign.Center)
             }
             .height(28)
+            .constraintSize({ maxWidth: '100%' })
             .padding({ left: 10, right: 10 })
             .backgroundColor($r('app.color.orca_button_secondary_bg'))
             .border({ width: 0.5, color: $r('app.color.orca_border') })
@@ -1065,6 +1072,8 @@ export struct ChatTimelineRowView {
               .fontSize($r('app.float.orca_footnote_size'))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
+              .flexShrink(1)
+              .constraintSize({ minWidth: 0 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
 
@@ -1075,6 +1084,10 @@ export struct ChatTimelineRowView {
                 .backgroundColor($r('app.color.orca_accent'))
                 .borderRadius(OrcaRadius.PILL)
                 .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: 1, bottom: 1 })
+                .flexShrink(1)
+                .constraintSize({ minWidth: 0, maxWidth: 110 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
 
             if (agent.operation) {
@@ -1406,73 +1419,86 @@ export struct ChatTimelineRowView {
               .fontColor([$r('app.color.orca_blue')])
           }
 
-          if (row.deliveryFailed) {
-            Text(this.notSentToLabel(row.peerBotName || sender.name || row.agentFromName || 'Bot'))
-              .fontSize($r('app.float.orca_footnote_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_destructive'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          } else if (row.taskHeading) {
-            Text(row.taskHeading)
-              .fontSize($r('app.float.orca_badge_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_skill_token'))
-              .backgroundColor($r('app.color.orca_skill_token_bg'))
-              .borderRadius(OrcaRadius.PILL)
-              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-            Text(row.peerBotName || sender.name || row.agentFromName || 'Task')
-              .fontSize($r('app.float.orca_footnote_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_foreground'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          } else {
-            Text(row.peerBotName || sender.name || row.agentFromName || 'Agent')
-              .fontSize($r('app.float.orca_footnote_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_foreground'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
+          Flex({
+            wrap: FlexWrap.Wrap,
+            alignItems: ItemAlign.Center,
+            space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XS) }
+          }) {
+            if (row.deliveryFailed) {
+              Text(this.notSentToLabel(row.peerBotName || sender.name || row.agentFromName || 'Bot'))
+                .fontSize($r('app.float.orca_footnote_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_destructive'))
+                .constraintSize({ minWidth: 0, maxWidth: '100%' })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else if (row.taskHeading) {
+              Text(row.taskHeading)
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_skill_token'))
+                .backgroundColor($r('app.color.orca_skill_token_bg'))
+                .borderRadius(OrcaRadius.PILL)
+                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+              Text(row.peerBotName || sender.name || row.agentFromName || 'Task')
+                .fontSize($r('app.float.orca_footnote_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .constraintSize({ minWidth: 0, maxWidth: '100%' })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else {
+              Text(row.peerBotName || sender.name || row.agentFromName || 'Agent')
+                .fontSize($r('app.float.orca_footnote_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .constraintSize({ minWidth: 0, maxWidth: '100%' })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
 
-          if (row.peerHostLabel || sender.host) {
-            Text(row.peerHostLabel || sender.host)
-              .fontSize($r('app.float.orca_badge_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_muted'))
-              .backgroundColor($r('app.color.orca_composer_control'))
-              .borderRadius(OrcaRadius.MARK)
-              .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: 2, bottom: 2 })
-              .maxLines(1)
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
+            if (row.peerHostLabel || sender.host) {
+              Text(row.peerHostLabel || sender.host)
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_muted'))
+                .backgroundColor($r('app.color.orca_composer_control'))
+                .borderRadius(OrcaRadius.MARK)
+                .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: 2, bottom: 2 })
+                .maxLines(1)
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
 
-          if (row.deliveryFailed && row.deliveryFailureReason) {
-            Text(row.deliveryFailureReason)
-              .fontSize($r('app.float.orca_badge_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_destructive'))
-              .backgroundColor($r('app.color.orca_diff_deleted_bg'))
-              .borderRadius(OrcaRadius.PILL)
-              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-              .maxLines(1)
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          } else if (sender.relation) {
-            Text(sender.relation)
-              .fontSize($r('app.float.orca_badge_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_blue'))
-              .backgroundColor($r('app.color.orca_accent'))
-              .borderRadius(OrcaRadius.PILL)
-              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+            if (row.deliveryFailed && row.deliveryFailureReason) {
+              Text(row.deliveryFailureReason)
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_destructive'))
+                .backgroundColor($r('app.color.orca_diff_deleted_bg'))
+                .borderRadius(OrcaRadius.PILL)
+                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                .maxLines(1)
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else if (sender.relation) {
+              Text(sender.relation)
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+                .backgroundColor($r('app.color.orca_accent'))
+                .borderRadius(OrcaRadius.PILL)
+                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+            }
           }
-
-          Blank()
+          .layoutWeight(1)
+          .constraintSize({ minWidth: 0 })
 
           if (row.timestampLabel) {
             Text(row.timestampLabel)
@@ -1555,7 +1581,12 @@ export struct ChatTimelineRowView {
           Text(this.masked(row.text))
             .fontSize($r('app.float.orca_meta_size'))
             .fontColor($r('app.color.orca_muted'))
+            .flexShrink(1)
+            .constraintSize({ minWidth: 0 })
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
+        .constraintSize({ maxWidth: '78%' })
         .padding({ left: 10, right: 10, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
         .backgroundColor($r('app.color.orca_panel'))
         .borderRadius(OrcaRadius.PILL)
@@ -1574,7 +1605,12 @@ export struct ChatTimelineRowView {
         Text(this.masked(row.text) || t('session.screen.nothingToReport'))
           .fontSize($r('app.float.orca_meta_size'))
           .fontColor($r('app.color.orca_muted'))
+          .flexShrink(1)
+          .constraintSize({ minWidth: 0 })
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
+      .constraintSize({ maxWidth: '100%' })
       .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 5, bottom: 5 })
       .backgroundColor($r('app.color.orca_panel'))
       .borderRadius(OrcaRadius.PILL)
@@ -1831,9 +1867,12 @@ export struct ChatTimelineRowView {
                 )
                   .fontSize($r('app.float.orca_badge_size'))
                   .fontColor($r('app.color.orca_skill_token'))
+                  .flexShrink(1)
+                  .constraintSize({ minWidth: 0 })
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
               }
+              .constraintSize({ maxWidth: '100%' })
               .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
               .backgroundColor($r('app.color.orca_skill_token_bg'))
               .borderRadius(OrcaRadius.PILL)

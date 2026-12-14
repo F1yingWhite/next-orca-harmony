@@ -434,6 +434,8 @@ export struct WorkspaceHubSheet {
               .fontSize($r('app.float.orca_footnote_size'))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
+              .flexShrink(1)
+              .constraintSize({ minWidth: 0 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             OrcaStatusPill({
@@ -441,6 +443,7 @@ export struct WorkspaceHubSheet {
               tone: 'accent'
             })
           }
+          .width('100%')
           .alignItems(VerticalAlign.Center)
 
           Text(t('terminal.hub.freshKeepMemory'))

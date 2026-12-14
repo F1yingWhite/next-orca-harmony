@@ -242,7 +242,7 @@ export struct AboutSettings {
 
                 Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
 
-                Row() {
+                Row({ space: OrcaSpacing.SM }) {
                   Text(t('settings.harmony.about.bundleNameLabel'))
                     .fontSize($r('app.float.orca_rowtitle_size'))
                     .fontWeight(FontWeight.Medium)
@@ -252,6 +252,9 @@ export struct AboutSettings {
                     .fontSize($r('app.float.orca_meta_size'))
                     .fontFamily(OrcaTypography.MONO_FAMILY)
                     .fontColor($r('app.color.orca_muted'))
+                    .constraintSize({ maxWidth: '55%' })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 52 })
@@ -320,7 +323,7 @@ export struct AboutSettings {
                 .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
 
               OrcaGroupedCard() {
-                Row() {
+                Row({ space: OrcaSpacing.SM }) {
                   Text(t('settings.harmony.about.repositoryLabel'))
                     .fontSize($r('app.float.orca_rowtitle_size'))
                     .fontWeight(FontWeight.Medium)
@@ -330,6 +333,9 @@ export struct AboutSettings {
                     .fontSize($r('app.float.orca_meta_size'))
                     .fontFamily(OrcaTypography.MONO_FAMILY)
                     .fontColor($r('app.color.orca_muted'))
+                    .constraintSize({ maxWidth: '55%' })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 52 })

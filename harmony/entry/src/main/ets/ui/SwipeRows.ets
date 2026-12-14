@@ -33,6 +33,8 @@ export struct SettingsRowItem {
           .fontSize($r('app.float.orca_rowtitle_size'))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.destructive ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.subtitle) {
           Text(this.subtitle)
             .fontSize($r('app.float.orca_rowsubtitle_size'))

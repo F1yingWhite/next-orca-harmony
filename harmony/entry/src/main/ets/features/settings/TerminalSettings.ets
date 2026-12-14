@@ -103,13 +103,14 @@ export struct TerminalSettings {
 
                 Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
 
-                Row() {
+                Row({ space: OrcaSpacing.SM }) {
                   Text(t('settings.harmony.terminal.fontFamily'))
                     .fontSize($r('app.float.orca_rowtitle_size'))
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.orca_foreground'))
                     .layoutWeight(1)
                   Select(FONT_FAMILIES.map((f: string): SelectOption => ({ value: f })))
+                    .constraintSize({ maxWidth: '55%' })
                     .selected(Math.max(0, FONT_FAMILIES.indexOf(this.store.terminalFontFamily)))
                     .value(this.store.terminalFontFamily)
                     .onSelect((idx: number) => {

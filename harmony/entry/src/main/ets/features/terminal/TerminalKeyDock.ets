@@ -826,7 +826,10 @@ export struct TerminalKeyDock {
                               .fontSize($r('app.float.orca_meta_size'))
                               .fontWeight(FontWeight.Medium)
                               .fontColor($r('app.color.orca_foreground'))
+                              .flexShrink(1)
+                              .constraintSize({ minWidth: 0, maxWidth: 200 })
                               .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
                               .maxFontScale(1.25)
                             if (key.enter) {
                               Text('↵')

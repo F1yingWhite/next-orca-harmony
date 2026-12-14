@@ -51,6 +51,7 @@ export struct BotItemsSheet {
   @Param botId: string = '';
   @Param botName: string = '';
   @Param activeBot: HomeRow | null = null;
+  @Param embedded: boolean = false;
 
   @Event onOpenChat: (chatId: string) => void = () => {};
   @Event onClose: () => void = () => {};
@@ -782,12 +783,14 @@ export struct BotItemsSheet {
             }
           })
 
-          OrcaIconButton({
-            symbol: OrcaIcons.CLOSE,
-            iconSize: OrcaIconSize.MD,
-            a11yLabel: t('common.close'),
-            onTap: () => this.onClose()
-          })
+          if (!this.embedded) {
+            OrcaIconButton({
+              symbol: OrcaIcons.CLOSE,
+              iconSize: OrcaIconSize.MD,
+              a11yLabel: t('common.close'),
+              onTap: () => this.onClose()
+            })
+          }
         }
         .width('100%')
         .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.MD, top: 14, bottom: 10 })
@@ -810,6 +813,7 @@ export struct BotItemsSheet {
                       .fontSize(OrcaIconSize.LG)
                       .fontColor([$r('app.color.orca_green')])
                     Text(t('bots.harmony.itemsSheet.nothingNeedsYou'))
+                      .layoutWeight(1)
                       .fontSize($r('app.float.orca_rowsubtitle_size'))
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.orca_muted'))
