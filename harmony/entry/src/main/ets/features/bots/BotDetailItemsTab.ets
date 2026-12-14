@@ -1,4 +1,9 @@
-import { botItemQuestionSummary, filterOpenBotItems } from '../../application/bot-management-service';
+import { util } from '@kit.ArkTS';
+import {
+  botItemQuestionSummary,
+  filterOpenBotItems,
+  isClosedBotItemStatus
+} from '../../application/bot-management-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { BotItemEntry, HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
@@ -44,7 +49,12 @@ export struct BotDetailItemsTab {
 
   @Event onOpenHomeChat: () => void = () => {};
   @Event onOpenLinkedChat: (chatId: string) => void = () => {};
-  @Event onItemAction: (item: BotItemEntry, action: string, reply?: string) => Promise<void> = async () => {};
+  @Event onItemAction: (
+    item: BotItemEntry,
+    action: string,
+    reply?: string,
+    requestId?: string
+  ) => Promise<boolean> = async () => false;
   @Event onDictationError: (message: string) => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
@@ -53,6 +63,8 @@ export struct BotDetailItemsTab {
   @Local private replyingItemUid: string = '';
   @Local private replyDraft: string = '';
   @Local private isDictating: boolean = false;
+  private pendingRequestKey: string = '';
+  private pendingRequestId: string = '';
 
   aboutToDisappear(): void {
     void this.dictation.stop(this.kits, this.keepScreenOn);
@@ -126,12 +138,28 @@ export struct BotDetailItemsTab {
     return t('bots.harmony.detailScreen.waitingOnPrefix', p);
   }
 
+  private stableRequestIdFor(itemUid: string, questionId: string, replyText: string): string {
+    const key = `${itemUid}|${questionId}|${replyText}`;
+    if (this.pendingRequestKey !== key || !this.pendingRequestId) {
+      this.pendingRequestKey = key;
+      this.pendingRequestId = util.generateRandomUUID();
+    }
+    return this.pendingRequestId;
+  }
+
   private async triggerAction(item: BotItemEntry, action: string, reply?: string): Promise<void> {
     this.stopDictationIfActive();
-    await this.onItemAction(item, action, reply);
-    if (this.replyingItemUid === item.uid) {
-      this.replyingItemUid = '';
-      this.replyDraft = '';
+    const requestId = action === 'reply'
+      ? this.stableRequestIdFor(item.uid, item.question?.eventId ?? '', (reply ?? '').trim())
+      : undefined;
+    const ok = await this.onItemAction(item, action, reply, requestId);
+    if (ok) {
+      this.pendingRequestKey = '';
+      this.pendingRequestId = '';
+      if (this.replyingItemUid === item.uid) {
+        this.replyingItemUid = '';
+        this.replyDraft = '';
+      }
     }
   }
 
@@ -259,56 +287,60 @@ export struct BotDetailItemsTab {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
               }
 
-              Row({ space: OrcaSpacing.SM }) {
-                Button(t('bots.harmony.status.done'), { type: ButtonType.Capsule })
+              if (!isClosedBotItemStatus(item.status)) {
+                Row({ space: OrcaSpacing.SM }) {
+                  Button(t('bots.harmony.status.done'), { type: ButtonType.Capsule })
+                    .layoutWeight(1)
+                    .height(OrcaTouch.COMPACT_CHIP)
+                    .fontSize($r('app.float.orca_buttoncompact_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                    .fontColor($r('app.color.orca_button_primary_fg'))
+                    .backgroundColor($r('app.color.orca_merge_green'))
+                    .enabled(!this.actionBusy)
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => {
+                      void this.triggerAction(item, 'done');
+                    })
+
+                  Column() {
+                    OrcaSecondaryButton({
+                      label: t('bots.harmony.status.snooze1h'),
+                      buttonHeight: OrcaTouch.COMPACT_CHIP,
+                      isEnabled: !this.actionBusy,
+                      onTap: () => {
+                        void this.triggerAction(item, 'snooze');
+                      }
+                    })
+                  }
                   .layoutWeight(1)
-                  .height(OrcaTouch.COMPACT_CHIP)
-                  .fontSize($r('app.float.orca_buttoncompact_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                  .fontColor($r('app.color.orca_button_primary_fg'))
-                  .backgroundColor($r('app.color.orca_merge_green'))
-                  .enabled(!this.actionBusy)
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                  .onClick(() => {
-                    void this.triggerAction(item, 'done');
-                  })
 
-                Column() {
-                  OrcaSecondaryButton({
-                    label: t('bots.harmony.status.snooze1h'),
-                    buttonHeight: OrcaTouch.COMPACT_CHIP,
-                    isEnabled: !this.actionBusy,
-                    onTap: () => {
-                      void this.triggerAction(item, 'snooze');
-                    }
-                  })
+                  Column() {
+                    OrcaSecondaryButton({
+                      label: t('bots.harmony.detailScreen.reply'),
+                      buttonHeight: OrcaTouch.COMPACT_CHIP,
+                      isEnabled: !this.actionBusy,
+                      onTap: () => {
+                        this.stopDictationIfActive();
+                        this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SMOOTH }, () => {
+                          if (this.replyingItemUid === item.uid) {
+                            this.replyingItemUid = '';
+                          } else {
+                            this.replyingItemUid = item.uid;
+                            this.replyDraft = '';
+                            this.pendingRequestKey = '';
+                            this.pendingRequestId = '';
+                          }
+                        });
+                      }
+                    })
+                  }
+                  .layoutWeight(1)
                 }
-                .layoutWeight(1)
-
-                Column() {
-                  OrcaSecondaryButton({
-                    label: t('bots.harmony.detailScreen.reply'),
-                    buttonHeight: OrcaTouch.COMPACT_CHIP,
-                    isEnabled: !this.actionBusy,
-                    onTap: () => {
-                      this.stopDictationIfActive();
-                      this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SMOOTH }, () => {
-                        if (this.replyingItemUid === item.uid) {
-                          this.replyingItemUid = '';
-                        } else {
-                          this.replyingItemUid = item.uid;
-                          this.replyDraft = '';
-                        }
-                      });
-                    }
-                  })
-                }
-                .layoutWeight(1)
+                .width('100%')
               }
-              .width('100%')
 
-              if (this.replyingItemUid === item.uid) {
+              if (!isClosedBotItemStatus(item.status) && this.replyingItemUid === item.uid) {
                 Row({ space: OrcaSpacing.SM }) {
                   Column() {
                     OrcaTextField({

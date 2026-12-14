@@ -102,6 +102,18 @@ export struct BotItemDetailPane {
   private onItemChanged(): void {
     if (this.item.uid !== this.lastUid || this.askQuestionId !== this.lastAskId) {
       const uidChanged = this.item.uid !== this.lastUid;
+      if (!uidChanged && this.replyDraft.trim().length === 0) {
+        const pickedValues: string[] = [];
+        for (const key of Object.keys(this.multiPicks)) {
+          const val = (this.multiPicks[key] ?? '').trim();
+          if (val) {
+            pickedValues.push(val);
+          }
+        }
+        if (pickedValues.length > 0) {
+          this.onReplyDraftChange(pickedValues.join('\n'));
+        }
+      }
       this.lastUid = this.item.uid;
       this.lastAskId = this.askQuestionId;
       this.descriptionExpanded = false;
@@ -455,7 +467,17 @@ export struct BotItemDetailPane {
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.minus_circle_fill')),
           content: t('bots.harmony.status.waiting')
         })
-          .onClick(() => this.onRunAction('waiting'))
+          .onClick(() => {
+            const note = this.replyDraft.trim();
+            if (!note) {
+              try {
+                this.getUIContext().getFocusController().requestFocus('botItemReplyInput');
+              } catch {
+                // Ignore focus controller fallback
+              }
+            }
+            this.onRunAction('waiting', note);
+          })
         MenuItem({
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.circle_dashed')),
           content: t('bots.harmony.status.planned')

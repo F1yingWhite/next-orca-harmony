@@ -92,7 +92,9 @@
       },
       "itemsSheet": {
         "defaultItemTitle": "Bot item",
+        "itemClosed": "This item is already closed.",
         "noClosed": "No closed items",
+        "noLongerWaiting": "This item is no longer waiting on that question.",
         "nothingNeedsYou": "Nothing needs you",
         "openCount": "{{count}} open",
         "questionUpdated": "The agent asked a new question. Read it, then reply.",
@@ -106,7 +108,8 @@
         "sectionWaiting": "Waiting",
         "title": "Items",
         "unsupportedSubtitle": "Update Orca Desktop to manage bot items here.",
-        "unsupportedTitle": "Items not supported on this device"
+        "unsupportedTitle": "Items not supported on this device",
+        "waitingNoteRequired": "Enter what this item is waiting on in the reply box first."
       },
       "itemDetail": {
         "activity": "Activity",

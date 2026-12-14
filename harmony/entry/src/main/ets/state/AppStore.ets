@@ -10,6 +10,7 @@ import {
   cloneHomeRowWithAvatarUri,
   CreateBotInput
 } from '../application/home-catalog';
+import { BotChangeNotice } from '../application/host-client-events-sync';
 import { HostConnectionService } from '../application/host-connection-service';
 import { SendOutcome, SessionCommandService } from '../application/session-command-service';
 import {
@@ -220,6 +221,10 @@ class AppFeedHooks implements FeedActionHooks {
 
   syncActiveBotAvatar(hostId: string, botId: string, version: string, uri: string): void {
     this.owner.syncActiveBotAvatar(hostId, botId, version, uri);
+  }
+
+  refreshActiveBotDetailIfMatching(hostId: string, botId?: string): void {
+    this.owner.botDetailStore.refreshActiveBotDetailIfMatching(hostId, botId ? [botId] : undefined);
   }
 }
 
@@ -1592,6 +1597,58 @@ export class AppStore {
       }
       void this.handleHostActivitySignal(hostId);
     };
+    this.service.onClientEventsReplay = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
+      this.feedStore.invalidateBotFeedStrips(hostId);
+      this.botDetailStore.refreshActiveBotDetailIfMatching(hostId);
+      void this.handleHostActivitySignal(hostId);
+    };
+    this.service.onBotsChanged = (hostId: string, notice: BotChangeNotice) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
+      this.handleBotsChangedEvent(hostId, notice);
+    };
+    this.service.onAutomationsChanged = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
+      this.botDetailStore.refreshActiveBotAutomationsIfMatching(hostId);
+      if (this.tasksStore.taskHost === hostId) {
+        void this.tasksStore.loadTasksForCurrentFilter(false);
+      }
+    };
+    this.service.onActivityMarksChanged = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
+      void this.feedStore.loadFeedBots(hostId, true).then(() => {
+        if (!this.feedStore.isFeedRefreshInFlight()) {
+          void this.feedStore.refreshFeed(false, true);
+        }
+      });
+    };
+    this.service.onWorkspacesChanged = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
+      if (!this.service || !this.connectedIds.includes(hostId)) {
+        return;
+      }
+      void this.service.refresh(hostId).then(() => {
+        if (!this.feedStore.isFeedRefreshInFlight()) {
+          void this.feedStore.refreshFeed(false, true);
+        }
+      }).catch(() => {});
+    };
+    this.service.onPeerMailReturned = (hostId: string) => {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
+        return;
+      }
+      void this.catalogStore.refreshPairedServerAsks(hostId).catch(() => {});
+    };
 
     this.appInForeground = appLifecycleBus.isForeground();
     this.unsubscribeLifecycle = appLifecycleBus.subscribe((fg: boolean) => {
@@ -1606,9 +1663,7 @@ export class AppStore {
         });
         if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
           void this.reconcileConnectedHosts();
-          if (this.currentNavDepth === 0) {
-            this.scheduleLiveSync();
-          }
+          this.scheduleLiveSync();
         }
       }
     });
@@ -1630,6 +1685,13 @@ export class AppStore {
         this.terminalEpoch++;
         this.notify();
       }
+      this.feedStore.invalidateBotFeedStrips(hostId);
+      this.botDetailStore.refreshActiveBotDetailIfMatching(hostId);
+      void this.feedStore.loadFeedBots(hostId, true).then(() => {
+        if (!this.feedStore.isFeedRefreshInFlight()) {
+          void this.feedStore.refreshFeed(false, true);
+        }
+      });
     };
 
     notificationRoutes.listener = (route: NotificationRoute) => {
@@ -1745,6 +1807,7 @@ export class AppStore {
         this.feedStore.rebuildFeedBots();
       }
       void this.feedStore.loadFeedBots(hostId, true);
+      this.botDetailStore.refreshActiveBotDetailIfMatching(hostId);
       const existingCatalog = this.hostCatalogs.get(hostId);
       if (this.service && (!existingCatalog || existingCatalog.length === 0 || this.hydratedFromCache)) {
         void this.service.refresh(hostId).catch(() => {});
@@ -1820,18 +1883,31 @@ export class AppStore {
     }
   }
 
+  private shouldFallbackSyncActiveBot(): boolean {
+    const activeHostId = this.botDetailStore.activeBotHostId;
+    const activeBotId = this.botDetailStore.activeBotId;
+    return activeHostId.length > 0 &&
+      activeBotId.length > 0 &&
+      this.connectedIds.includes(activeHostId) &&
+      this.service !== null &&
+      !this.service.isClientEventsReady(activeHostId);
+  }
+
   private scheduleLiveSync(): void {
     this.stopLiveSyncTimer();
+    const allowNavFallback = this.currentNavDepth > 0 && this.shouldFallbackSyncActiveBot();
     if (
       isDemoModeEffective(this.settingsState.demoModeEnabled) ||
       !this.appInForeground ||
-      this.currentNavDepth > 0 ||
+      (this.currentNavDepth > 0 && !allowNavFallback) ||
       this.connectedIds.length === 0 ||
       !this.service
     ) {
       return;
     }
-    const intervalMs = this.feedStore.hasActiveOrPendingWork() ? LIVE_SYNC_ACTIVE_MS : LIVE_SYNC_IDLE_MS;
+    const intervalMs = (allowNavFallback || this.feedStore.hasActiveOrPendingWork())
+      ? LIVE_SYNC_ACTIVE_MS
+      : LIVE_SYNC_IDLE_MS;
     this.liveSyncTimer = setTimeout(() => {
       this.liveSyncTimer = -1;
       void this.runLiveSyncTick();
@@ -1839,16 +1915,21 @@ export class AppStore {
   }
 
   private async runLiveSyncTick(): Promise<void> {
+    const allowNavFallback = this.currentNavDepth > 0 && this.shouldFallbackSyncActiveBot();
     if (
       isDemoModeEffective(this.settingsState.demoModeEnabled) ||
       !this.appInForeground ||
-      this.currentNavDepth > 0 ||
+      (this.currentNavDepth > 0 && !allowNavFallback) ||
       this.connectedIds.length === 0 ||
       !this.service
     ) {
       return;
     }
-    await this.reconcileConnectedHosts();
+    if (allowNavFallback) {
+      this.botDetailStore.refreshActiveBotDetailIfMatching(this.botDetailStore.activeBotHostId);
+    } else {
+      await this.reconcileConnectedHosts();
+    }
     this.scheduleLiveSync();
   }
 
@@ -1875,11 +1956,57 @@ export class AppStore {
           ]);
         })
       );
-      if (this.activeTab === 0 && !this.feedStore.isFeedRefreshInFlight()) {
+      if (this.botDetailStore.activeBotHostId && targets.includes(this.botDetailStore.activeBotHostId)) {
+        this.botDetailStore.refreshActiveBotDetailIfMatching(this.botDetailStore.activeBotHostId);
+      }
+      if (!this.feedStore.isFeedRefreshInFlight()) {
         await this.refreshFeed(false, true);
       }
     } finally {
       this.liveSyncInFlight = false;
+    }
+  }
+
+  private handleBotsChangedEvent(hostId: string, notice: BotChangeNotice): void {
+    const kinds = notice.kinds;
+    const hasItemsOrWorkers = notice.allKinds || kinds.includes('items') || kinds.includes('workers');
+    const hasBotCore = notice.allKinds ||
+      kinds.includes('bot') ||
+      kinds.includes('chats') ||
+      kinds.includes('status') ||
+      kinds.includes('settings');
+    const hasAutomations = notice.allKinds || kinds.includes('automations');
+    const hasAccess = notice.allKinds || kinds.includes('access');
+    const botFilter = notice.allBots ? undefined : notice.botIds;
+
+    if (hasItemsOrWorkers) {
+      this.feedStore.invalidateBotFeedStrips(hostId, botFilter);
+      this.botDetailStore.refreshActiveBotDetailIfMatching(hostId, botFilter);
+      void this.feedStore.loadFeedBots(hostId, true).then(() => {
+        if (!this.feedStore.isFeedRefreshInFlight()) {
+          void this.feedStore.refreshFeed(false, true);
+        }
+      });
+    } else if (hasBotCore) {
+      this.botDetailStore.refreshActiveBotDetailIfMatching(hostId, botFilter);
+      void this.feedStore.loadFeedBots(hostId, true).then(() => {
+        if (!this.feedStore.isFeedRefreshInFlight()) {
+          void this.feedStore.refreshFeed(false, true);
+        }
+      });
+    }
+
+    if (hasAutomations) {
+      this.botDetailStore.refreshActiveBotAutomationsIfMatching(hostId, botFilter);
+      if (this.tasksStore.taskHost === hostId) {
+        void this.tasksStore.loadTasksForCurrentFilter(false);
+      }
+    }
+
+    if (hasAccess && !hasItemsOrWorkers && !hasBotCore) {
+      if (!this.feedStore.isFeedRefreshInFlight()) {
+        void this.feedStore.refreshFeed(false, true);
+      }
     }
   }
 
@@ -1896,7 +2023,8 @@ export class AppStore {
         this.service.refresh(hostId),
         this.feedStore.loadFeedBots(hostId, true)
       ]);
-      if (this.activeTab === 0 && !this.feedStore.isFeedRefreshInFlight()) {
+      this.botDetailStore.refreshActiveBotDetailIfMatching(hostId);
+      if (!this.feedStore.isFeedRefreshInFlight()) {
         await this.refreshFeed(false, true);
       }
       this.scheduleLiveSync();
@@ -2452,8 +2580,8 @@ export class AppStore {
     await this.botDetailStore.openBotDetail(hostId, botId);
   }
 
-  async loadBotDetail(hostId: string, botId: string): Promise<void> {
-    await this.botDetailStore.loadBotDetail(hostId, botId);
+  async loadBotDetail(hostId: string, botId: string, silent: boolean = false): Promise<void> {
+    await this.botDetailStore.loadBotDetail(hostId, botId, silent);
   }
 
   openSessionTabs(): SessionTab[] {

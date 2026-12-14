@@ -18,6 +18,8 @@
       "questionExpired": "问题上下文已过期，请刷新",
       "answerNotConfirmed": "回答未确认",
       "questionUpdated": "问题已更新，请重新查看后再回复",
+      "itemClosed": "该事项已关闭",
+      "noLongerWaiting": "该事项已不再等待此问题的回复",
       "replyEmpty": "回复内容不能为空"
     },
     "workspaceCreate": {

@@ -1,3 +1,4 @@
+import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
 import { compareActivityRows } from '../application/activity-ranking';
 import { SessionTab, Workspace } from '../application/agent-catalog-service';
@@ -37,6 +38,7 @@ import {
   SystemKitsFacade
 } from '../platform/contracts';
 import { appLog } from '../platform/diagnostic-log-service';
+import { RpcRefusal } from '../protocol/reply-readers';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { CatalogStore } from './CatalogStore';
 import {
@@ -54,6 +56,7 @@ export interface FeedActionHooks {
   toggleBotActive(hostId: string, botId: string, active: boolean): Promise<boolean>;
   scheduleLiveSync(): void;
   syncActiveBotAvatar(hostId: string, botId: string, version: string, uri: string): void;
+  refreshActiveBotDetailIfMatching(hostId: string, botId?: string): void;
 }
 
 const LIVE_VIEW_COALESCE_MS = 800;
@@ -951,6 +954,39 @@ export class FeedStore {
     this.feedStripActivityCache.clear();
   }
 
+  private readonly pendingQuickActionRequestIds: Map<string, string> = new Map();
+
+  invalidateBotFeedStrips(hostId: string, botIds?: string[]): void {
+    if (!hostId) {
+      return;
+    }
+    const filterBots = botIds && botIds.length > 0;
+    const keysToDelete: string[] = [];
+    this.feedStripCache.forEach((strip: FeedCardActionStrip, key: string) => {
+      if (strip.hostId === hostId && strip.kind === 'bot-item-options') {
+        if (!filterBots || (strip.botId && botIds!.includes(strip.botId))) {
+          keysToDelete.push(key);
+        }
+      }
+    });
+    for (let i = 0; i < this.feedItems.length; i++) {
+      const item = this.feedItems[i];
+      if (item.sourceKind === 'bot' && item.hostId === hostId) {
+        if (!filterBots || (item.botId && botIds!.includes(item.botId))) {
+          if (!keysToDelete.includes(item.id)) {
+            keysToDelete.push(item.id);
+          }
+        }
+      }
+    }
+    for (let i = 0; i < keysToDelete.length; i++) {
+      const key = keysToDelete[i];
+      this.feedStripCache.delete(key);
+      this.feedStripActivityCache.delete(key);
+      this.feedMultiSelectCache.delete(key);
+    }
+  }
+
   reprojectForLocale(): void {
     this.clearFeedStripCachesForLocale();
     this.refreshActiveFeed();
@@ -1056,6 +1092,10 @@ export class FeedStore {
                 this.feedStripCache.set(item.id, hydrated.strip);
                 this.feedStripActivityCache.set(item.id, `${item.activityAt}|${item.needsYou}|${item.detail}`);
                 this.feedMultiSelectCache.set(item.id, hydrated.multiSelect);
+              } else {
+                this.feedStripCache.delete(item.id);
+                this.feedStripActivityCache.delete(item.id);
+                this.feedMultiSelectCache.delete(item.id);
               }
             } catch {
               // Keep fallback strip on hydration error
@@ -1118,9 +1158,37 @@ export class FeedStore {
       return false;
     }
     const currentStrip = item.actionStrip;
+    if (currentStrip.busy || this.feedStripCache.get(item.id)?.busy) {
+      return false;
+    }
+    const requestKey = `${item.id}|${currentStrip.kind}|${currentStrip.askEventId || currentStrip.itemId}|${option.id}|${(customText ?? '').trim()}`;
+    let stableRequestId = this.pendingQuickActionRequestIds.get(requestKey);
+    if (!stableRequestId) {
+      stableRequestId = util.generateRandomUUID();
+      this.pendingQuickActionRequestIds.set(requestKey, stableRequestId);
+    }
     this.feedStripCache.set(item.id, setStripBusy(currentStrip, true, ''));
     this.rebuildFeedItems();
     this.bridge.notify();
+
+    const targetHostId = item.hostId;
+    const targetBotId = item.sourceKind === 'bot' ? item.botId : '';
+    const triggerStaleRefresh = (): void => {
+      this.feedStripCache.delete(item.id);
+      this.feedStripActivityCache.delete(item.id);
+      this.feedMultiSelectCache.delete(item.id);
+      this.pendingQuickActionRequestIds.delete(requestKey);
+      this.rebuildFeedItems();
+      if (this.service) {
+        void Promise.allSettled([
+          this.service.refresh(targetHostId),
+          this.loadFeedBots(targetHostId, true)
+        ]).then(() => this.refreshFeed(false, true));
+      }
+      if (targetBotId && this.hooks) {
+        this.hooks.refreshActiveBotDetailIfMatching(targetHostId, targetBotId);
+      }
+    };
 
     try {
       const client = this.service.client(item.hostId);
@@ -1129,16 +1197,22 @@ export class FeedStore {
         item,
         option,
         customText,
-        this.settingsState.language
+        this.settingsState.language,
+        stableRequestId
       );
       if (!outcome.ok) {
         const msg = outcome.errorMessage || t('platform.state.actionFailed');
-        this.feedStripCache.set(item.id, setStripBusy(currentStrip, false, msg));
-        this.rebuildFeedItems();
+        if (outcome.staleItem) {
+          triggerStaleRefresh();
+        } else {
+          this.feedStripCache.set(item.id, setStripBusy(currentStrip, false, msg));
+          this.rebuildFeedItems();
+        }
         this.bridge.setBanner(msg, true);
         return false;
       }
 
+      this.pendingQuickActionRequestIds.delete(requestKey);
       if (outcome.openSession && this.hooks) {
         this.feedStripCache.set(item.id, setStripBusy(currentStrip, false, ''));
         return await this.hooks.openFeedItem(item);
@@ -1172,16 +1246,22 @@ export class FeedStore {
       this.feedMultiSelectCache.delete(item.id);
       this.optimisticallyResolveFeedItem(item);
       this.bridge.notifyImmediate('home');
-      const targetHostId = item.hostId;
       void Promise.allSettled([
         this.service.refresh(targetHostId),
         this.loadFeedBots(targetHostId, true)
       ]).then(() => this.refreshFeed(false, true));
+      if (targetBotId && this.hooks) {
+        this.hooks.refreshActiveBotDetailIfMatching(targetHostId, targetBotId);
+      }
       return true;
     } catch (error) {
       const msg = (error as Error).message || t('platform.state.actionFailed');
-      this.feedStripCache.set(item.id, setStripBusy(currentStrip, false, msg));
-      this.rebuildFeedItems();
+      if (error instanceof RpcRefusal) {
+        triggerStaleRefresh();
+      } else {
+        this.feedStripCache.set(item.id, setStripBusy(currentStrip, false, msg));
+        this.rebuildFeedItems();
+      }
       this.bridge.setBanner(msg, true);
       return false;
     }

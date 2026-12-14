@@ -387,6 +387,7 @@ export interface FeedCardActionStrip {
   botId: string;
   botItemUid: string;
   askEventId: string;
+  othersLastEventId?: string;
   decisionIndex: number;
   accessRequestId: string;
   promptText: string;
