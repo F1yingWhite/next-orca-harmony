@@ -1,16 +1,37 @@
 import { AGC_BASE, agcRequest, fetchAuthHeaders } from './agc-auth.mjs'
 
-export function extractTaskIdFromShareLink(shareLink) {
+export function parseAgcShareLink(shareLink) {
   if (typeof shareLink !== 'string' || !shareLink.trim()) {
     return null
   }
   try {
     const parsed = new URL(shareLink.trim())
-    const taskId = parsed.searchParams.get('taskId')
-    return taskId ? taskId.trim() : null
+    const joinMatch = parsed.pathname.match(/^\/apptest\/join\/([^/?#]+)\/?$/)
+    if (joinMatch?.[1]) {
+      return {
+        kind: 'apptest-join',
+        url: parsed.toString(),
+        joinId: joinMatch[1].trim(),
+        taskId: null
+      }
+    }
+    const taskId = parsed.searchParams.get('taskId')?.trim()
+    if (taskId) {
+      return {
+        kind: 'legacy-wap',
+        url: parsed.toString(),
+        joinId: null,
+        taskId
+      }
+    }
+    return null
   } catch {
     return null
   }
+}
+
+export function extractTaskIdFromShareLink(shareLink) {
+  return parseAgcShareLink(shareLink)?.taskId ?? null
 }
 
 function compareBigIntDesc(a, b) {
@@ -61,60 +82,107 @@ export async function resolveActiveTaskId(cfg, headers, flags = {}) {
   const explicitTaskId = typeof flags['task-id'] === 'string' ? flags['task-id'].trim() : ''
   if (explicitTaskId) {
     return {
+      mode: 'legacy-wap',
       taskId: explicitTaskId,
+      joinId: null,
       source: 'flag',
       versionId: null,
       versionName: null,
       shareLink: null
     }
   }
+  const explicitVersionId =
+    typeof flags['version-id'] === 'string' ? flags['version-id'].trim() : ''
   try {
     const versions = await listTestVersions(cfg, headers)
-    const activeVersions = sortActiveTestVersions(versions)
-    const latest = activeVersions[0]
-    if (!latest?.versionId) {
+    const targetEntry = explicitVersionId
+      ? versions.find((entry) => String(entry?.versionId ?? '') === explicitVersionId)
+      : sortActiveTestVersions(versions)[0]
+    const versionId =
+      explicitVersionId || (targetEntry?.versionId ? String(targetEntry.versionId) : '')
+    if (!versionId) {
       console.warn(
         `[agc] No active (state=0) HarmonyOS test version found; falling back to configured taskId (${cfg.taskId}).`
       )
       return {
+        mode: 'legacy-wap',
         taskId: cfg.taskId,
+        joinId: null,
         source: 'config-fallback',
         versionId: null,
         versionName: null,
         shareLink: null
       }
     }
-    const versionId = String(latest.versionId)
     const infoUrl = `${AGC_BASE}/api/publish/v3/app-info?appId=${encodeURIComponent(cfg.appId)}&releaseType=6&versionId=${encodeURIComponent(versionId)}`
     const info = await agcRequest(infoUrl, { method: 'GET', headers })
     const shareLink =
       info?.appInfo?.shareLink ?? info?.openTestInfo?.testTaskInfo?.shareLink ?? null
-    const taskId = extractTaskIdFromShareLink(shareLink)
-    if (taskId) {
+    const parsedShare = parseAgcShareLink(shareLink)
+    const versionName =
+      targetEntry?.packageList?.[0]?.versionName ?? info?.appInfo?.versionNumber ?? null
+    const source = explicitVersionId ? 'version-id-flag' : 'agc-active-version'
+    if (parsedShare?.kind === 'apptest-join') {
       return {
-        taskId,
-        source: 'agc-active-version',
+        mode: 'apptest-join',
+        taskId: null,
+        joinId: parsedShare.joinId,
+        source,
         versionId,
-        versionName: latest?.packageList?.[0]?.versionName ?? info?.appInfo?.versionNumber ?? null,
-        shareLink
+        versionName,
+        shareLink: parsedShare.url
+      }
+    }
+    if (parsedShare?.kind === 'legacy-wap') {
+      return {
+        mode: 'legacy-wap',
+        taskId: parsedShare.taskId,
+        joinId: null,
+        source,
+        versionId,
+        versionName,
+        shareLink: parsedShare.url
       }
     }
     console.warn(
-      `[agc] Active test version ${versionId} did not return a shareLink with taskId; falling back to configured taskId (${cfg.taskId}).`
+      `[agc] Test version ${versionId} did not return a recognized shareLink; falling back to configured taskId (${cfg.taskId}).`
     )
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     console.warn(
-      `[agc] Failed to resolve active test version taskId (${msg}); falling back to configured taskId (${cfg.taskId}).`
+      `[agc] Failed to resolve test version shareLink (${msg}); falling back to configured taskId (${cfg.taskId}).`
     )
   }
   return {
+    mode: 'legacy-wap',
     taskId: cfg.taskId,
+    joinId: null,
     source: 'config-fallback',
     versionId: null,
     versionName: null,
     shareLink: null
   }
+}
+
+export function isInvitationCodeApiDisabledError(err) {
+  const msg = err instanceof Error ? err.message : String(err)
+  return msg.includes('permission denied by api permission control')
+}
+
+export function logDisabledInvitationCodeSummary(resolvedTask) {
+  const summary = {
+    mode: 'legacy-wap',
+    invitationCodeApiDisabled: true,
+    taskId: resolvedTask.taskId,
+    taskIdSource: resolvedTask.source,
+    versionId: resolvedTask.versionId,
+    versionName: resolvedTask.versionName,
+    shareLink: resolvedTask.shareLink,
+    readmeSync: null,
+    note: 'AGC invitation-code API is disabled on this app (switched to AppTest /apptest/join links). Wait for an AppTest version to become active (state=0) or pass --version-id <id>.'
+  }
+  console.log(JSON.stringify(summary, null, 2))
+  return summary
 }
 
 export async function handleStopOldTestVersions(cfg, flags, dryRun) {

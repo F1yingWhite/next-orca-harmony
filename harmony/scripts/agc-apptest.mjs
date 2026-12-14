@@ -2,7 +2,13 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { AGC_BASE, agcRequest, fetchAuthHeaders } from './agc-auth.mjs'
-import { handleStopOldTestVersions, resolveActiveTaskId } from './agc-test-versions.mjs'
+import {
+  handleStopOldTestVersions,
+  isInvitationCodeApiDisabledError,
+  logDisabledInvitationCodeSummary,
+  parseAgcShareLink,
+  resolveActiveTaskId
+} from './agc-test-versions.mjs'
 import {
   ROOT_DIR,
   loadAgcConfig,
@@ -14,18 +20,63 @@ import { extractAgcNewFeatures, extractAgcTestDesc, resolveReleaseNotes } from '
 
 const README_PATH = resolve(ROOT_DIR, 'README.md')
 
-export function syncInviteLinkInReadme({ taskId, code, expireDate }) {
+export function syncInviteLinkInReadme({ shareLink, taskId, code, expireDate }) {
   const raw = readFileSync(README_PATH, 'utf8')
-  const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${taskId}&invitationCode=${code}`
+  const parsedShare = shareLink ? parseAgcShareLink(shareLink) : null
   const linkPattern =
-    /https:\/\/appgallery\.huawei\.com\/link\/invite-test-wap\?taskId=[^&)\s"'`]+(?:&invitationCode=[^&)\s"'`]+)?/g
-  let next = raw.replace(linkPattern, inviteUrl)
-  next = next.replace(/（邀请码 `[^`]+`/g, `（邀请码 \`${code}\``)
-  if (expireDate) {
-    next = next.replace(/邀请码有效期至 `[^`]+`/g, `邀请码有效期至 \`${expireDate}\``)
+    /https:\/\/appgallery\.huawei\.com\/(?:link\/invite-test-wap\?taskId=[^&)\s"'`]+(?:&invitationCode=[^&)\s"'`]+)?|apptest\/join\/[^)\s"'`]+)/g
+  let next = raw
+  let inviteUrl
+  if (parsedShare?.kind === 'apptest-join') {
+    inviteUrl = parsedShare.url
+    next = next.replace(linkPattern, inviteUrl)
+    next = next.replace(/（邀请码[^）]*）/g, '')
+  } else {
+    inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${taskId}&invitationCode=${code}`
+    next = next.replace(linkPattern, inviteUrl)
+    next = next.replace(/（邀请码 `[^`]+`/g, `（邀请码 \`${code}\``)
+    if (expireDate) {
+      next = next.replace(/邀请码有效期至 `[^`]+`/g, `邀请码有效期至 \`${expireDate}\``)
+    }
   }
   writeFileSync(README_PATH, next)
   return { readmePath: README_PATH, inviteUrl, changed: next !== raw }
+}
+
+function finalizeInviteSummary({ resolvedTask, syncReadme, code, expireDate, extra = {} }) {
+  if (resolvedTask.mode === 'apptest-join' && resolvedTask.shareLink) {
+    const readmeSync = syncReadme
+      ? syncInviteLinkInReadme({ shareLink: resolvedTask.shareLink })
+      : null
+    const summary = {
+      mode: 'apptest-join',
+      ...extra,
+      joinId: resolvedTask.joinId,
+      taskIdSource: resolvedTask.source,
+      versionId: resolvedTask.versionId,
+      versionName: resolvedTask.versionName,
+      inviteUrl: resolvedTask.shareLink,
+      readmeSync
+    }
+    console.log(JSON.stringify(summary, null, 2))
+    return summary
+  }
+  const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${resolvedTask.taskId}&invitationCode=${code}`
+  const readmeSync = syncReadme
+    ? syncInviteLinkInReadme({ taskId: resolvedTask.taskId, code, expireDate })
+    : null
+  const summary = {
+    code,
+    taskId: resolvedTask.taskId,
+    taskIdSource: resolvedTask.source,
+    versionId: resolvedTask.versionId,
+    versionName: resolvedTask.versionName,
+    inviteUrl,
+    expireDate,
+    readmeSync
+  }
+  console.log(JSON.stringify(summary, null, 2))
+  return summary
 }
 
 async function handleUpload(cfg, flags, dryRun) {
@@ -339,7 +390,16 @@ async function handleInviteTestSubmit(cfg, flags, dryRun) {
       body: JSON.stringify({ versionId })
     })
   )
-  return { submitted: true, versionId, pkgId, testDesc, languages, updateRes, submitRes }
+  let shareLink = null
+  try {
+    const versionInfoUrl = `${AGC_BASE}/api/publish/v3/app-info?appId=${encodeURIComponent(cfg.appId)}&releaseType=6&versionId=${encodeURIComponent(versionId)}`
+    const versionInfo = await agcRequest(versionInfoUrl, { method: 'GET', headers })
+    shareLink =
+      versionInfo?.appInfo?.shareLink ?? versionInfo?.openTestInfo?.testTaskInfo?.shareLink ?? null
+  } catch {
+    shareLink = null
+  }
+  return { submitted: true, versionId, pkgId, shareLink, testDesc, languages, updateRes, submitRes }
 }
 
 export async function runAgcCommand(argv = process.argv.slice(2)) {
@@ -471,10 +531,21 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     }
     const baseHeaders = await fetchAuthHeaders(cfg)
     const resolvedTask = await resolveActiveTaskId(cfg, baseHeaders, flags)
-    const inviteRes = await agcRequest(listUrl, {
-      method: 'GET',
-      headers: { ...baseHeaders, appId: cfg.appId }
-    })
+    if (resolvedTask.mode === 'apptest-join' && resolvedTask.shareLink) {
+      return finalizeInviteSummary({ resolvedTask, syncReadme })
+    }
+    let inviteRes
+    try {
+      inviteRes = await agcRequest(listUrl, {
+        method: 'GET',
+        headers: { ...baseHeaders, appId: cfg.appId }
+      })
+    } catch (err) {
+      if (isInvitationCodeApiDisabledError(err)) {
+        return logDisabledInvitationCodeSummary(resolvedTask)
+      }
+      throw err
+    }
     const codes =
       inviteRes?.invitationCodes ??
       inviteRes?.invitationCodeList ??
@@ -489,22 +560,7 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     const expireDate = activeCode?.endTime
       ? new Date(Number(activeCode.endTime)).toISOString().slice(0, 10)
       : undefined
-    const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${resolvedTask.taskId}&invitationCode=${code}`
-    const readmeSync = syncReadme
-      ? syncInviteLinkInReadme({ taskId: resolvedTask.taskId, code, expireDate })
-      : null
-    const summary = {
-      code,
-      taskId: resolvedTask.taskId,
-      taskIdSource: resolvedTask.source,
-      versionId: resolvedTask.versionId,
-      versionName: resolvedTask.versionName,
-      inviteUrl,
-      expireDate,
-      readmeSync
-    }
-    console.log(JSON.stringify(summary, null, 2))
-    return summary
+    return finalizeInviteSummary({ resolvedTask, syncReadme, code, expireDate })
   }
 
   if (subcommand === 'invite-refresh') {
@@ -534,12 +590,27 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     }
     const baseHeaders = await fetchAuthHeaders(cfg)
     const resolvedTask = await resolveActiveTaskId(cfg, baseHeaders, flags)
+    if (resolvedTask.mode === 'apptest-join' && resolvedTask.shareLink) {
+      return finalizeInviteSummary({
+        resolvedTask,
+        syncReadme,
+        extra: { skippedCodeGeneration: true }
+      })
+    }
     const headers = { ...baseHeaders, appId: cfg.appId }
-    const out = await agcRequest(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
-    })
+    let out
+    try {
+      out = await agcRequest(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      })
+    } catch (err) {
+      if (isInvitationCodeApiDisabledError(err)) {
+        return logDisabledInvitationCodeSummary(resolvedTask)
+      }
+      throw err
+    }
     const code = out?.invitationCode ?? out?.code ?? out?.data?.invitationCode
     if (!code) {
       throw new Error(`AGC invitation-code response did not return code: ${JSON.stringify(out)}`)
@@ -547,22 +618,7 @@ export async function runAgcCommand(argv = process.argv.slice(2)) {
     const expireDate = out?.endTime
       ? new Date(Number(out.endTime)).toISOString().slice(0, 10)
       : undefined
-    const inviteUrl = `https://appgallery.huawei.com/link/invite-test-wap?taskId=${resolvedTask.taskId}&invitationCode=${code}`
-    const readmeSync = syncReadme
-      ? syncInviteLinkInReadme({ taskId: resolvedTask.taskId, code, expireDate })
-      : null
-    const summary = {
-      code,
-      taskId: resolvedTask.taskId,
-      taskIdSource: resolvedTask.source,
-      versionId: resolvedTask.versionId,
-      versionName: resolvedTask.versionName,
-      inviteUrl,
-      expireDate,
-      readmeSync
-    }
-    console.log(JSON.stringify(summary, null, 2))
-    return summary
+    return finalizeInviteSummary({ resolvedTask, syncReadme, code, expireDate })
   }
 
   throw new Error(
