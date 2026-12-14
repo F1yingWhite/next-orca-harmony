@@ -341,6 +341,10 @@ export struct SectionHeaderView {
         .fontSize($r('app.float.orca_sectionheader_size'))
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.orca_muted'))
+        .flexShrink(1)
+        .constraintSize({ minWidth: 0 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.countText) {
         Text(this.countText)
           .fontSize($r('app.float.orca_badge_size'))

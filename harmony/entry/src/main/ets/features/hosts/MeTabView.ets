@@ -257,17 +257,28 @@ export struct MeTabView {
               .fontColor($r('app.color.orca_muted'))
               .maxLines(this.store.hosts.length === 0 ? 2 : 1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
 
-          if (this.store.hosts.length > 0) {
-            Row({ space: OrcaSpacing.XS }) {
+            if (this.store.hosts.length > 0 && this.effectiveBreakpoint() === 'sm') {
               OrcaActivityPill({
                 state: this.overviewLiveState(),
                 label: this.overviewStatusLabel(),
                 compact: true
               })
+            }
+          }
+          .layoutWeight(1)
+          .constraintSize({ minWidth: 0 })
+          .alignItems(HorizontalAlign.Start)
+
+          if (this.store.hosts.length > 0) {
+            Row({ space: OrcaSpacing.XS }) {
+              if (this.effectiveBreakpoint() !== 'sm') {
+                OrcaActivityPill({
+                  state: this.overviewLiveState(),
+                  label: this.overviewStatusLabel(),
+                  compact: true
+                })
+              }
               SymbolGlyph($r('sys.symbol.chevron_right'))
                 .fontSize(OrcaIconSize.MD)
                 .fontColor([$r('app.color.orca_muted')])

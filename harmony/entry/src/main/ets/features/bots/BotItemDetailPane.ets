@@ -761,7 +761,13 @@ export struct BotItemDetailPane {
                       .fontSize($r('app.float.orca_meta_size'))
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.orca_question_text'))
+                      .flexShrink(1)
+                      .constraintSize({ minWidth: 0 })
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
                   }
+                  .flexShrink(1)
+                  .constraintSize({ minWidth: 0 })
                   .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
                   .borderRadius(OrcaRadius.PILL)
                   .backgroundColor($r('app.color.orca_accent'))
@@ -771,6 +777,8 @@ export struct BotItemDetailPane {
                     Text(this.multiAskCounterText())
                       .fontSize($r('app.float.orca_badge_size'))
                       .fontColor($r('app.color.orca_muted'))
+                      .maxLines(1)
+                      .flexShrink(0)
                   }
                   OrcaIconButton({
                     symbol: this.askCardFolded ? OrcaIcons.CHEVRON_DOWN : $r('sys.symbol.chevron_up'),
@@ -958,7 +966,13 @@ export struct BotItemDetailPane {
                       .fontSize($r('app.float.orca_meta_size'))
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.orca_question_text'))
+                      .flexShrink(1)
+                      .constraintSize({ minWidth: 0 })
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
                   }
+                  .flexShrink(1)
+                  .constraintSize({ minWidth: 0 })
                   .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
                   .borderRadius(OrcaRadius.PILL)
                   .backgroundColor($r('app.color.orca_accent'))
@@ -968,6 +982,8 @@ export struct BotItemDetailPane {
                     Text(this.item.age)
                       .fontSize($r('app.float.orca_badge_size'))
                       .fontColor($r('app.color.orca_muted'))
+                      .maxLines(1)
+                      .flexShrink(0)
                   }
                   OrcaIconButton({
                     symbol: this.askCardFolded ? OrcaIcons.CHEVRON_DOWN : $r('sys.symbol.chevron_up'),
@@ -1149,6 +1165,8 @@ export struct BotItemDetailPane {
                   })
                 }
                 Text(this.item.assigneeName || this.botName || 'Bot')
+                  .layoutWeight(1)
+                  .constraintSize({ minWidth: 0 })
                   .fontSize($r('app.float.orca_rowsubtitle_size'))
                   .fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.orca_foreground'))

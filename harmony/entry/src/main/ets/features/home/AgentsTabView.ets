@@ -1,4 +1,4 @@
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { KeyCode } from '@kit.InputKit';
 import {
   activityRowPriority,
@@ -377,12 +377,13 @@ struct AgentRowItem {
             }
             Text(this.row.title)
               .layoutWeight(1)
+              .constraintSize({ minWidth: 0 })
               .fontSize(this.isChild ? $r('app.float.orca_code_size') : $r('app.float.orca_rowtitle_size'))
               .fontWeight((this.row.unread && !this.rowOffline()) ? FontWeight.Bold : FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            if (this.row.forked) {
+            if (getWindowMetrics().windowBreakpoint !== 'sm' && this.row.forked) {
               Text(t('home.harmony.fork'))
                 .fontSize($r('app.float.orca_badge_size'))
                 .fontWeight(FontWeight.Medium)
@@ -396,46 +397,111 @@ struct AgentRowItem {
                 .fontSize($r('app.float.orca_meta_size'))
                 .fontColor($r('app.color.orca_muted'))
             }
-            if ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) {
-              OrcaActivityPill({
-                state: 'needs_you',
-                label: String(this.row.needsYou),
-                solid: true,
-                compact: true
-              })
-            } else if (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) {
-              OrcaActivityPill({
-                state: normalizeOrcaLiveState(this.row.state),
-                label: this.row.stateWord || '',
-                compact: true
-              })
-            }
-            if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-              Button(t('home.harmony.markRead'), { type: ButtonType.Capsule })
-                .height(32)
-                .padding({ left: 10, right: 10 })
-                .fontSize($r('app.float.orca_badge_size'))
-                .fontWeight(FontWeight.Medium)
-                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                .fontColor($r('app.color.orca_blue'))
-                .stateEffect(false)
-                .backgroundColor($r('app.color.orca_button_secondary_bg'))
-                .responseRegion({ x: -4, y: -6, width: '100%', height: 44 })
-                .hoverEffect(HoverEffect.Highlight)
-                .stateStyles({
-                  normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
-                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+            if (getWindowMetrics().windowBreakpoint !== 'sm') {
+              if ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) {
+                OrcaActivityPill({
+                  state: 'needs_you',
+                  label: String(this.row.needsYou),
+                  solid: true,
+                  compact: true
                 })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-                .onClick(() => {
-                  this.store.kits?.haptics.impact('light');
-                  void this.store.markAgentRead(this.row.hostId!, agentRowId(this.row), false);
+              } else if (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) {
+                OrcaActivityPill({
+                  state: normalizeOrcaLiveState(this.row.state),
+                  label: this.row.stateWord || '',
+                  compact: true
                 })
+              }
+              if (this.row.unread && this.row.hostId && !this.rowOffline()) {
+                Button(t('home.harmony.markRead'), { type: ButtonType.Capsule })
+                  .height(32)
+                  .padding({ left: 10, right: 10 })
+                  .fontSize($r('app.float.orca_badge_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  .fontColor($r('app.color.orca_blue'))
+                  .stateEffect(false)
+                  .backgroundColor($r('app.color.orca_button_secondary_bg'))
+                  .responseRegion({ x: -4, y: -6, width: '100%', height: 44 })
+                  .hoverEffect(HoverEffect.Highlight)
+                  .stateStyles({
+                    normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
+                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                  })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                  .onClick(() => {
+                    this.store.kits?.haptics.impact('light');
+                    void this.store.markAgentRead(this.row.hostId!, agentRowId(this.row), false);
+                  })
+              }
             }
           }
           .width('100%')
-          .constraintSize({ minHeight: (this.row.unread && this.row.hostId && !this.rowOffline()) ? 32 : 22 })
+          .constraintSize({ minHeight: (this.row.unread && this.row.hostId && !this.rowOffline() && getWindowMetrics().windowBreakpoint !== 'sm') ? 32 : 22 })
           .alignItems(VerticalAlign.Center)
+
+          if (
+            getWindowMetrics().windowBreakpoint === 'sm' &&
+            (
+              this.row.forked ||
+              ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) ||
+              (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) ||
+              (this.row.unread && this.row.hostId && !this.rowOffline())
+            )
+          ) {
+            Flex({
+              wrap: FlexWrap.Wrap,
+              alignItems: ItemAlign.Center,
+              space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XS) }
+            }) {
+              if (this.row.forked) {
+                Text(t('home.harmony.fork'))
+                  .fontSize($r('app.float.orca_badge_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_muted'))
+                  .backgroundColor($r('app.color.orca_accent'))
+                  .borderRadius(OrcaRadius.PILL)
+                  .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
+              }
+              if ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) {
+                OrcaActivityPill({
+                  state: 'needs_you',
+                  label: String(this.row.needsYou),
+                  solid: true,
+                  compact: true
+                })
+              } else if (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) {
+                OrcaActivityPill({
+                  state: normalizeOrcaLiveState(this.row.state),
+                  label: this.row.stateWord || '',
+                  compact: true
+                })
+              }
+              if (this.row.unread && this.row.hostId && !this.rowOffline()) {
+                Button(t('home.harmony.markRead'), { type: ButtonType.Capsule })
+                  .height(28)
+                  .padding({ left: 10, right: 10 })
+                  .fontSize($r('app.float.orca_badge_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  .fontColor($r('app.color.orca_blue'))
+                  .stateEffect(false)
+                  .backgroundColor($r('app.color.orca_button_secondary_bg'))
+                  .responseRegion({ x: -4, y: -8, width: '100%', height: 44 })
+                  .hoverEffect(HoverEffect.Highlight)
+                  .stateStyles({
+                    normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
+                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                  })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                  .onClick(() => {
+                    this.store.kits?.haptics.impact('light');
+                    void this.store.markAgentRead(this.row.hostId!, agentRowId(this.row), false);
+                  })
+              }
+            }
+            .width('100%')
+          }
 
           if (this.visibleAgentStateWord(this.row) || this.visibleAgentDetail(this.row)) {
             Text() {
@@ -918,7 +984,7 @@ export struct AgentsTabView {
             }
           }
           .cachedCount(6)
-          .contentEndOffset(floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) + 48)
+          .contentEndOffset(floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) + 88)
           .alignListItem(ListItemAlign.Center)
           .chainAnimation(true)
           .width('100%')

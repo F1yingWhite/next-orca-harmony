@@ -521,7 +521,11 @@ export struct TaskDetailSheet {
           Column({ space: 14 }) {
             OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
               Column({ space: 10 }) {
-                Row({ space: OrcaSpacing.SM }) {
+                Flex({
+                  wrap: FlexWrap.Wrap,
+                  alignItems: ItemAlign.Center,
+                  space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.XS) }
+                }) {
                   Text(this.providerLabel())
                     .fontSize($r('app.float.orca_badge_size'))
                     .fontWeight(FontWeight.Medium)
@@ -557,8 +561,6 @@ export struct TaskDetailSheet {
                       .backgroundColor($r('app.color.orca_accent'))
                       .borderRadius(OrcaRadius.PILL)
                   }
-
-                  Blank()
 
                   if (this.item.age) {
                     Text(this.item.age)

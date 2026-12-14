@@ -51,12 +51,15 @@ export struct CodeBlockCard {
     Column() {
       Row({ space: OrcaSpacing.SM }) {
         Text(this.language || 'text')
+          .layoutWeight(1)
+          .constraintSize({ minWidth: 0 })
           .fontFamily(OrcaTypography.MONO_FAMILY)
           .fontSize($r('app.float.orca_meta_size'))
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.orca_text_tertiary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-        Blank()
         Button({ type: ButtonType.Capsule }) {
           Row({ space: OrcaSpacing.XS }) {
             SymbolGlyph($r(this.copied ? 'sys.symbol.checkmark' : 'sys.symbol.doc_text_on_doc_text'))

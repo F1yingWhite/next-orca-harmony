@@ -42,9 +42,9 @@ const USAGE_ICON_TILE_SIZE: number = 36;
 const USAGE_HEADER_GAP: number = OrcaSpacing.MD;
 const USAGE_LEADING_GUTTER: number = USAGE_ICON_TILE_SIZE + USAGE_HEADER_GAP;
 const USAGE_WINDOW_GAP: number = OrcaSpacing.SM;
-const USAGE_WINDOW_LABEL_WIDTH: number = USAGE_LEADING_GUTTER - USAGE_WINDOW_GAP;
-const USAGE_VALUE_WIDTH_USED: number = 44;
-const USAGE_VALUE_WIDTH_REMAINING: number = 68;
+const USAGE_WINDOW_LABEL_WIDTH: number = 48;
+const USAGE_VALUE_WIDTH_USED: number = 48;
+const USAGE_VALUE_WIDTH_REMAINING: number = 78;
 
 @ComponentV2
 export struct UsageTabView {
@@ -243,56 +243,63 @@ export struct UsageTabView {
   @Builder
   private controlBar() {
     Row({ space: OrcaSpacing.SM }) {
-      if (this.activeHost() !== null) {
-        if (this.store.hosts.length > 1) {
-          Row({ space: OrcaSpacing.XSM }) {
-            StatusDot({
-              state: this.isHostConnected(this.activeHostId) ? 'connected' : 'inactive',
-              dotSize: 7
-            })
-            Text(this.activeHostTitle())
-              .fontSize($r('app.float.orca_buttoncompact_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_foreground'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: this.effectiveBreakpoint() === 'sm' ? 124 : 160 })
-            SymbolGlyph($r('sys.symbol.chevron_down'))
-              .fontSize(OrcaIconSize.XS)
-              .fontColor([$r('app.color.orca_muted')])
+      Row() {
+        if (this.activeHost() !== null) {
+          if (this.store.hosts.length > 1) {
+            Row({ space: OrcaSpacing.XSM }) {
+              StatusDot({
+                state: this.isHostConnected(this.activeHostId) ? 'connected' : 'inactive',
+                dotSize: 7
+              })
+              Text(this.activeHostTitle())
+                .fontSize($r('app.float.orca_buttoncompact_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .flexShrink(1)
+                .constraintSize({ minWidth: 0, maxWidth: this.effectiveBreakpoint() === 'sm' ? 124 : 160 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              SymbolGlyph($r('sys.symbol.chevron_down'))
+                .fontSize(OrcaIconSize.XS)
+                .fontColor([$r('app.color.orca_muted')])
+            }
+            .height(34)
+            .constraintSize({ maxWidth: '100%' })
+            .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.SM })
+            .borderRadius(OrcaRadius.PILL)
+            .backgroundColor($r('app.color.orca_card'))
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .alignItems(VerticalAlign.Center)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+            .bindMenu(this.hostPickerMenu())
+          } else {
+            Row({ space: OrcaSpacing.XSM }) {
+              StatusDot({
+                state: this.isHostConnected(this.activeHostId) ? 'connected' : 'inactive',
+                dotSize: 7
+              })
+              Text(this.activeHostTitle())
+                .fontSize($r('app.float.orca_buttoncompact_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .flexShrink(1)
+                .constraintSize({ minWidth: 0, maxWidth: this.effectiveBreakpoint() === 'sm' ? 124 : 180 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .height(34)
+            .constraintSize({ maxWidth: '100%' })
+            .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+            .borderRadius(OrcaRadius.PILL)
+            .backgroundColor($r('app.color.orca_card'))
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .alignItems(VerticalAlign.Center)
           }
-          .height(34)
-          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.SM })
-          .borderRadius(OrcaRadius.PILL)
-          .backgroundColor($r('app.color.orca_card'))
-          .border({ width: 0.5, color: $r('app.color.orca_border') })
-          .alignItems(VerticalAlign.Center)
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-          .bindMenu(this.hostPickerMenu())
-        } else {
-          Row({ space: OrcaSpacing.XSM }) {
-            StatusDot({
-              state: this.isHostConnected(this.activeHostId) ? 'connected' : 'inactive',
-              dotSize: 7
-            })
-            Text(this.activeHostTitle())
-              .fontSize($r('app.float.orca_buttoncompact_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_foreground'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: this.effectiveBreakpoint() === 'sm' ? 124 : 180 })
-          }
-          .height(34)
-          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-          .borderRadius(OrcaRadius.PILL)
-          .backgroundColor($r('app.color.orca_card'))
-          .border({ width: 0.5, color: $r('app.color.orca_border') })
-          .alignItems(VerticalAlign.Center)
         }
       }
-
-      Blank()
+      .layoutWeight(1)
+      .constraintSize({ minWidth: 0 })
+      .alignItems(VerticalAlign.Center)
 
       // Segmented display mode toggle: Used vs Remaining
       Row({ space: 2 }) {
@@ -437,9 +444,10 @@ export struct UsageTabView {
             .lineHeight($r('app.float.orca_meta_line'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_muted'))
-            .width(USAGE_WINDOW_LABEL_WIDTH)
+            .constraintSize({ minWidth: USAGE_WINDOW_LABEL_WIDTH })
             .flexShrink(0)
             .maxLines(1)
+            .maxFontScale(1.15)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
 
           Row() {
@@ -497,10 +505,11 @@ export struct UsageTabView {
             .fontFeature('"tnum" on')
             .textAlign(TextAlign.End)
             .maxLines(1)
+            .maxFontScale(1.15)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
-      .width(this.meterValueSlotWidth())
+      .constraintSize({ minWidth: this.meterValueSlotWidth() })
       .justifyContent(FlexAlign.End)
       .alignItems(VerticalAlign.Center)
       .flexShrink(0)

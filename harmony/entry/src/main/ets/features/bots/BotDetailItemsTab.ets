@@ -292,8 +292,10 @@ export struct BotDetailItemsTab {
                   Button(t('bots.harmony.status.done'), { type: ButtonType.Capsule })
                     .layoutWeight(1)
                     .height(OrcaTouch.COMPACT_CHIP)
+                    .padding({ left: 10, right: 10 })
                     .fontSize($r('app.float.orca_buttoncompact_size'))
                     .fontWeight(FontWeight.Medium)
+                    .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
                     .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                     .fontColor($r('app.color.orca_button_primary_fg'))
                     .backgroundColor($r('app.color.orca_merge_green'))
@@ -307,6 +309,7 @@ export struct BotDetailItemsTab {
                     OrcaSecondaryButton({
                       label: t('bots.harmony.status.snooze1h'),
                       buttonHeight: OrcaTouch.COMPACT_CHIP,
+                      horizontalPadding: 10,
                       isEnabled: !this.actionBusy,
                       onTap: () => {
                         void this.triggerAction(item, 'snooze');
@@ -319,6 +322,7 @@ export struct BotDetailItemsTab {
                     OrcaSecondaryButton({
                       label: t('bots.harmony.detailScreen.reply'),
                       buttonHeight: OrcaTouch.COMPACT_CHIP,
+                      horizontalPadding: 10,
                       isEnabled: !this.actionBusy,
                       onTap: () => {
                         this.stopDictationIfActive();

@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { BreakpointType } from '../../navigation/Routes';
 import { systemKits } from '../../platform/system-kits-facade';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
@@ -170,7 +171,10 @@ export struct PrivacyConsentDialog {
               .lineHeight(20)
               .width('100%')
 
-              Row({ space: OrcaSpacing.SM }) {
+              Flex({
+                wrap: FlexWrap.Wrap,
+                space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) }
+              }) {
                 Button({ type: ButtonType.Capsule }) {
                   Row({ space: OrcaSpacing.XS }) {
                     SymbolGlyph($r('sys.symbol.checkmark_shield_fill'))

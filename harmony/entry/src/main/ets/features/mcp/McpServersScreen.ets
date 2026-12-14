@@ -164,7 +164,11 @@ export struct McpServersScreen {
         })
 
         Column({ space: OrcaSpacing.MD }) {
-          Row({ space: OrcaSpacing.SM }) {
+          Flex({
+            wrap: FlexWrap.Wrap,
+            alignItems: ItemAlign.Center,
+            space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.XS) }
+          }) {
             StatusDot({ state: this.selectedServer.status, dotSize: 10 })
             OrcaStatusPill({
               label: this.statusLabel(this.selectedServer.status),
@@ -182,7 +186,6 @@ export struct McpServersScreen {
             }
           }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
 
           if (this.selectedServer.command) {
             Column({ space: OrcaSpacing.XS }) {

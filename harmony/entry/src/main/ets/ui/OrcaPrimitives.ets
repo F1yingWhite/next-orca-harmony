@@ -85,6 +85,7 @@ export struct OrcaPrimaryButton {
   @Param loading: boolean = false;
   @Param destructive: boolean = false;
   @Param buttonHeight: number = OrcaTouch.MIN_TARGET;
+  @Param horizontalPadding: number = OrcaSpacing.LGX;
   @Param a11yLabel: string = '';
   @Event onTap: () => void = () => {};
 
@@ -108,6 +109,8 @@ export struct OrcaPrimaryButton {
           .lineHeight($r('app.float.orca_button_line'))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.destructive ? $r('app.color.orca_on_destructive') : $r('app.color.orca_button_primary_fg'))
+          .flexShrink(1)
+          .constraintSize({ minWidth: 0 })
           .maxLines(1)
           .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -117,7 +120,7 @@ export struct OrcaPrimaryButton {
     }
     .width(this.fullWidth ? '100%' : undefined)
     .height(this.buttonHeight)
-    .padding({ left: OrcaSpacing.LGX, right: OrcaSpacing.LGX })
+    .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
     .backgroundColor(this.destructive ? $r('app.color.orca_destructive') : $r('app.color.orca_button_primary_bg'))
     .enabled(this.isEnabled && !this.loading)
     .opacity(this.isEnabled && !this.loading ? 1 : OrcaFeedback.DISABLED_OPACITY)
@@ -151,6 +154,7 @@ export struct OrcaSecondaryButton {
   @Param isEnabled: boolean = true;
   @Param destructive: boolean = false;
   @Param buttonHeight: number = OrcaTouch.MIN_TARGET;
+  @Param horizontalPadding: number = OrcaSpacing.LGX;
   @Param a11yLabel: string = '';
   @Event onTap: () => void = () => {};
 
@@ -169,6 +173,8 @@ export struct OrcaSecondaryButton {
           .lineHeight($r('app.float.orca_button_line'))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.destructive ? $r('app.color.orca_destructive') : $r('app.color.orca_button_secondary_fg'))
+          .flexShrink(1)
+          .constraintSize({ minWidth: 0 })
           .maxLines(1)
           .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -178,7 +184,7 @@ export struct OrcaSecondaryButton {
     }
     .width(this.fullWidth ? '100%' : undefined)
     .height(this.buttonHeight)
-    .padding({ left: OrcaSpacing.LGX, right: OrcaSpacing.LGX })
+    .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
     .backgroundColor($r('app.color.orca_button_secondary_bg'))
     .border({ width: 0.5, color: $r('app.color.orca_border') })
     .enabled(this.isEnabled)
@@ -298,6 +304,8 @@ export struct OrcaStatusPill {
         .lineHeight($r('app.float.orca_badge_line'))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.toneColors().fg)
+        .flexShrink(1)
+        .constraintSize({ minWidth: 0 })
         .maxLines(1)
         .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -499,6 +507,8 @@ export struct OrcaFilterChip {
           .lineHeight($r('app.float.orca_buttoncompact_line'))
           .fontWeight(this.selected ? FontWeight.Medium : FontWeight.Regular)
           .fontColor(this.fgColor())
+          .flexShrink(1)
+          .constraintSize({ minWidth: 0 })
           .maxLines(1)
           .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
           .textOverflow({ overflow: TextOverflow.Ellipsis })

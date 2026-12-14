@@ -534,6 +534,10 @@ export struct RichComposer {
                   ? $r('app.color.orca_question_text')
                   : $r('app.color.orca_text_tertiary')
               )
+              .flexShrink(1)
+              .constraintSize({ minWidth: 0 })
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
             Blank()
             Button(t('session.composer.compact'), { type: ButtonType.Capsule })
@@ -591,7 +595,69 @@ export struct RichComposer {
             }
           })
 
-        Row({ space: OrcaSpacing.XSM }) {
+        if ((getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420) && (this.planFirst || this.showRawSend)) {
+          Flex({
+            wrap: FlexWrap.Wrap,
+            space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XSM) }
+          }) {
+            if (this.planFirst) {
+              Button({ type: ButtonType.Capsule }) {
+                Row({ space: OrcaSpacing.XS }) {
+                  SymbolGlyph(OrcaIcons.PLAN)
+                    .fontSize(OrcaIconSize.XS)
+                    .fontColor([$r('app.color.orca_skill_token')])
+                  Text(t('session.composer.plan'))
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_skill_token'))
+                    .maxLines(1)
+                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  SymbolGlyph(OrcaIcons.CLOSE)
+                    .fontSize(10)
+                    .fontColor([$r('app.color.orca_skill_token')])
+                }
+                .alignItems(VerticalAlign.Center)
+              }
+              .height(30)
+              .padding({ left: 10, right: 10 })
+              .backgroundColor($r('app.color.orca_skill_token_bg'))
+              .border({ width: 0.5, color: $r('app.color.orca_blue') })
+              .stateEffect(false)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.onTogglePlanFirst(false);
+              })
+            }
+            if (this.showRawSend) {
+              Button(t('session.composer.rawSend'), { type: ButtonType.Capsule })
+                .height(30)
+                .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontWeight(FontWeight.Medium)
+                .backgroundColor($r('app.color.orca_composer_control'))
+                .fontColor($r('app.color.orca_foreground'))
+                .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+                .enabled(this.canSend())
+                .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
+                .stateEffect(false)
+                .stateStyles({
+                  normal: { .backgroundColor($r('app.color.orca_composer_control')) },
+                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                .onClick(() => {
+                  systemKits.haptics.impact('light');
+                  this.onSend(this.value, this.attachments, false);
+                })
+            }
+          }
+          .width('100%')
+          .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS })
+        }
+
+        Row({ space: (getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420) ? OrcaSpacing.XS : OrcaSpacing.XSM }) {
           Button({ type: ButtonType.Circle }) {
             Stack({ alignContent: Alignment.Center }) {
               SymbolGlyph($r('sys.symbol.plus'))
@@ -753,7 +819,7 @@ export struct RichComposer {
             })
           }
 
-          if (this.planFirst) {
+          if (this.planFirst && !(getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420)) {
             Button({ type: ButtonType.Capsule }) {
               Row({ space: OrcaSpacing.XS }) {
                 SymbolGlyph(OrcaIcons.PLAN)
@@ -787,7 +853,7 @@ export struct RichComposer {
 
           Blank()
 
-          if (this.showRawSend) {
+          if (this.showRawSend && !(getWindowMetrics().windowBreakpoint === 'sm' || getWindowMetrics().windowWidthVp < 420)) {
             Button(t('session.composer.rawSend'), { type: ButtonType.Capsule })
               .height(36)
               .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })

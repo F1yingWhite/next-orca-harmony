@@ -295,6 +295,8 @@ export struct HostNetworkSheet {
                     .fontSize($r('app.float.orca_meta_size'))
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.orca_text_tertiary'))
+                    .flexShrink(1)
+                    .constraintSize({ minWidth: 0, maxWidth: '55%' })
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
@@ -352,10 +354,11 @@ export struct HostNetworkSheet {
                         .layoutWeight(1)
                         .height(32)
                         .textAlign(TextAlign.Center)
+                        .padding({ left: 2, right: 2 })
                         .fontSize($r('app.float.orca_meta_size'))
                         .fontWeight(FontWeight.Medium)
                         .maxLines(1)
-                        .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                        .maxFontScale(1.15)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .fontColor(
                           this.selectedPref === optWrap.item.id

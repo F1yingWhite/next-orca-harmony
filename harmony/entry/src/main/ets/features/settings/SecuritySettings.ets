@@ -123,6 +123,7 @@ export struct SecuritySettings {
                       .fontSize(OrcaIconSize.LG)
                       .fontColor([$r('app.color.orca_done')])
                     Text(t('settings.harmony.security.e2eeStorage'))
+                      .layoutWeight(1)
                       .fontSize($r('app.float.orca_rowtitle_size'))
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.orca_foreground'))

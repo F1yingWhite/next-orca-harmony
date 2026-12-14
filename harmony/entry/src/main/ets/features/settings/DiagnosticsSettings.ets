@@ -474,7 +474,7 @@ export struct DiagnosticsSettings {
                 .padding({ left: OrcaSpacing.XS, bottom: OrcaSpacing.XSM })
 
               OrcaGroupedCard() {
-                Row() {
+                Row({ space: OrcaSpacing.SM }) {
                   Text(t('settings.harmony.diagnostics.appVersion'))
                     .fontSize($r('app.float.orca_rowtitle_size'))
                     .fontWeight(FontWeight.Medium)
@@ -483,6 +483,9 @@ export struct DiagnosticsSettings {
                   Text(`${APP_VERSION} · API ${HARMONY_API_VERSION}`)
                     .fontSize($r('app.float.orca_rowsubtitle_size'))
                     .fontColor($r('app.color.orca_muted'))
+                    .constraintSize({ maxWidth: '55%' })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 52 })
@@ -490,7 +493,7 @@ export struct DiagnosticsSettings {
 
                 Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
 
-                Row() {
+                Row({ space: OrcaSpacing.SM }) {
                   Text(t('settings.harmony.diagnostics.protocolAndBaseline'))
                     .fontSize($r('app.float.orca_rowtitle_size'))
                     .fontWeight(FontWeight.Medium)
@@ -500,6 +503,9 @@ export struct DiagnosticsSettings {
                     .fontSize($r('app.float.orca_rowsubtitle_size'))
                     .fontFamily(OrcaTypography.MONO_FAMILY)
                     .fontColor($r('app.color.orca_muted'))
+                    .constraintSize({ maxWidth: '55%' })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 52 })
@@ -520,6 +526,7 @@ export struct DiagnosticsSettings {
                 OrcaToggleRow({
                   title: t('settings.harmony.diagnostics.collectLogsTitle'),
                   subtitle: t('settings.harmony.diagnostics.collectLogsDesc'),
+                  subtitleMaxLines: 0,
                   isOn: this.store.diagnosticLogsEnabled,
                   grouped: true,
                   showDivider: true,

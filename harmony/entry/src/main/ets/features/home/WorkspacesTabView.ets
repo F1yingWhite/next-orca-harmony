@@ -1,4 +1,4 @@
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { KeyCode } from '@kit.InputKit';
 import {
   WorkspaceCardItem,
@@ -288,11 +288,12 @@ struct WorkspaceCardItemView {
               .fontSize($r('app.float.orca_rowtitle_size'))
               .fontWeight(this.card.unread ? FontWeight.Bold : FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
+              .constraintSize({ minWidth: 0 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
-            if (this.card.pinned) {
+            if (getWindowMetrics().windowBreakpoint !== 'sm' && this.card.pinned) {
               OrcaStatusPill({
                 label: t('home.workspaces.pinned'),
                 tone: 'accent',
@@ -300,7 +301,7 @@ struct WorkspaceCardItemView {
               })
             }
 
-            if (this.card.active && this.cardNeedsYouCount() === 0) {
+            if (getWindowMetrics().windowBreakpoint !== 'sm' && this.card.active && this.cardNeedsYouCount() === 0) {
               OrcaActivityPill({
                 state: normalizeOrcaLiveState(this.card.state || 'working'),
                 label: t('home.workspaces.active'),
@@ -320,7 +321,27 @@ struct WorkspaceCardItemView {
           .width('100%')
           .alignItems(VerticalAlign.Center)
 
-          Row({ space: OrcaSpacing.XSM }) {
+          Flex({
+            wrap: FlexWrap.Wrap,
+            alignItems: ItemAlign.Center,
+            space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XSM) }
+          }) {
+            if (getWindowMetrics().windowBreakpoint === 'sm' && this.card.pinned) {
+              OrcaStatusPill({
+                label: t('home.workspaces.pinned'),
+                tone: 'accent',
+                leadingSymbol: $r('sys.symbol.pin_fill')
+              })
+            }
+
+            if (getWindowMetrics().windowBreakpoint === 'sm' && this.card.active && this.cardNeedsYouCount() === 0) {
+              OrcaActivityPill({
+                state: normalizeOrcaLiveState(this.card.state || 'working'),
+                label: t('home.workspaces.active'),
+                compact: true
+              })
+            }
+
             if (this.card.isFolder) {
               Row({ space: OrcaSpacing.XS }) {
                 Image($r('app.media.orca_folder'))
@@ -341,6 +362,7 @@ struct WorkspaceCardItemView {
                 Text(this.card.branch)
                   .fontSize($r('app.float.orca_badge_size'))
                   .fontColor($r('app.color.orca_foreground'))
+                  .flexShrink(1)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .constraintSize({ maxWidth: 150 })
@@ -372,6 +394,7 @@ struct WorkspaceCardItemView {
                 Text(this.hostName)
                   .fontSize($r('app.float.orca_badge_size'))
                   .fontColor($r('app.color.orca_muted'))
+                  .flexShrink(1)
                   .maxLines(1)
                   .constraintSize({ maxWidth: 110 })
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -383,7 +406,6 @@ struct WorkspaceCardItemView {
             }
           }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
 
           if (this.cardStatusText()) {
             Text(this.cardStatusText())

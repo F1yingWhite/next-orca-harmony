@@ -425,7 +425,9 @@ export struct FeedActionCard {
         .lineHeight($r('app.float.orca_buttoncompact_line'))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.optionPillTextColor(opt))
-        .maxLines(1)
+        .flexShrink(1)
+        .constraintSize({ minWidth: 0 })
+        .maxLines(2)
         .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (opt.recommended) {
@@ -440,7 +442,7 @@ export struct FeedActionCard {
     Button({ type: ButtonType.Capsule }) {
       this.optionCapsuleContent(opt)
     }
-    .constraintSize({ minHeight: OrcaTouch.COMPACT_CHIP })
+    .constraintSize({ minHeight: OrcaTouch.COMPACT_CHIP, maxWidth: '100%' })
     .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
     .backgroundColor(this.optionPillBg(opt))
     .border(this.isPrimaryOption(opt)
@@ -578,7 +580,7 @@ export struct FeedActionCard {
       }
       .alignItems(VerticalAlign.Center)
     }
-    .constraintSize({ minHeight: OrcaTouch.COMPACT_CHIP })
+    .constraintSize({ minHeight: OrcaTouch.COMPACT_CHIP, maxWidth: '100%' })
     .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
     .backgroundColor($r('app.color.orca_button_secondary_bg'))
     .border({ width: 0.6, color: $r('app.color.orca_border') })
@@ -616,7 +618,7 @@ export struct FeedActionCard {
         .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
-    .constraintSize({ minHeight: OrcaTouch.COMPACT_CHIP })
+    .constraintSize({ minHeight: OrcaTouch.COMPACT_CHIP, maxWidth: '100%' })
     .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
     .backgroundColor($r('app.color.orca_button_primary_bg'))
     .enabled(!this.isBusy() && this.selectedOptionCount() > 0)

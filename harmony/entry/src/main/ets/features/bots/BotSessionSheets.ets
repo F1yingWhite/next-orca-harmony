@@ -34,6 +34,7 @@ export struct BotChatsHistorySheet {
   @Param botName: string = '';
   @Param activeBot: HomeRow | null = null;
   @Param currentSessionId: string = '';
+  @Param embedded: boolean = false;
 
   @Event onSelectChat: (chat: BotChatEntry) => void = () => {};
   @Event onNewChat: () => void = () => {};
@@ -221,6 +222,8 @@ export struct BotChatsHistorySheet {
             .fontSize($r('app.float.orca_detailtitle_size'))
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.orca_foreground'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.chatsCountSubtitle())
             .fontSize($r('app.float.orca_meta_size'))
             .fontColor($r('app.color.orca_muted'))
@@ -228,18 +231,42 @@ export struct BotChatsHistorySheet {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .layoutWeight(1)
+        .constraintSize({ minWidth: 0 })
         .alignItems(HorizontalAlign.Start)
 
-        OrcaPrimaryButton({
-          label: t('bots.harmony.chatsSheet.newChat'),
-          leadingSymbol: $r('sys.symbol.plus'),
-          fullWidth: false,
-          buttonHeight: 34,
-          onTap: () => {
+        if (this.metrics.windowBreakpoint === 'sm') {
+          Button({ type: ButtonType.Circle }) {
+            Stack({ alignContent: Alignment.Center }) {
+              SymbolGlyph($r('sys.symbol.plus'))
+                .fontSize(OrcaIconSize.LG)
+                .fontColor([$r('app.color.orca_button_primary_fg')])
+            }
+            .width('100%')
+            .height('100%')
+          }
+          .width(36)
+          .height(36)
+          .padding(0)
+          .backgroundColor($r('app.color.orca_button_primary_bg'))
+          .accessibilityText(t('bots.harmony.chatsSheet.newChat'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+          .onClick(() => {
+            systemKits.haptics.impact('light');
             this.onClose();
             this.onNewChat();
-          }
-        })
+          })
+        } else {
+          OrcaPrimaryButton({
+            label: t('bots.harmony.chatsSheet.newChat'),
+            leadingSymbol: $r('sys.symbol.plus'),
+            fullWidth: false,
+            buttonHeight: 34,
+            onTap: () => {
+              this.onClose();
+              this.onNewChat();
+            }
+          })
+        }
 
         OrcaIconButton({
           symbol: $r('sys.symbol.arrow_clockwise'),
@@ -254,12 +281,14 @@ export struct BotChatsHistorySheet {
           }
         })
 
-        OrcaIconButton({
-          symbol: OrcaIcons.CLOSE,
-          iconSize: OrcaIconSize.MD,
-          a11yLabel: t('common.close'),
-          onTap: () => this.onClose()
-        })
+        if (!this.embedded) {
+          OrcaIconButton({
+            symbol: OrcaIcons.CLOSE,
+            iconSize: OrcaIconSize.MD,
+            a11yLabel: t('common.close'),
+            onTap: () => this.onClose()
+          })
+        }
       }
       .width('100%')
       .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.MD, top: 14, bottom: 10 })
@@ -318,6 +347,7 @@ export struct BotAutomationsSheet {
   @Param botId: string = '';
   @Param botName: string = '';
   @Param activeBot: HomeRow | null = null;
+  @Param embedded: boolean = false;
 
   @Event onClose: () => void = () => {};
 
@@ -473,16 +503,28 @@ export struct BotAutomationsSheet {
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
+
+          if (this.metrics.windowBreakpoint === 'sm' && this.compactNextRunLabel(item).length > 0) {
+            Text(this.compactNextRunLabel(item))
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_muted'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
         }
         .layoutWeight(1)
+        .constraintSize({ minWidth: 0 })
         .alignItems(HorizontalAlign.Start)
 
-        if (this.compactNextRunLabel(item).length > 0) {
+        if (this.metrics.windowBreakpoint !== 'sm' && this.compactNextRunLabel(item).length > 0) {
           Text(this.compactNextRunLabel(item))
             .fontSize($r('app.float.orca_meta_size'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_muted'))
+            .flexShrink(1)
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
 
         if (!item.isWait && this.resolvedTriggerKind(item) !== 'tidy') {
@@ -501,23 +543,30 @@ export struct BotAutomationsSheet {
 
       if (item.failing || item.lastRunStatus || (!item.isWait && this.resolvedTriggerKind(item) !== 'tidy')) {
         Row({ space: OrcaSpacing.SM }) {
-          if (item.failing || item.lastRunStatus) {
-            Text(
-              item.failing
-                ? t('bots.harmony.automationsSheet.lastRunFailed')
-                : (item.lastRunAt > 0
-                  ? `${item.lastRunStatus} · ${this.formatTimestamp(item.lastRunAt)}`
-                  : item.lastRunStatus)
-            )
-              .fontSize($r('app.float.orca_badge_size'))
-              .fontColor(item.failing ? $r('app.color.orca_destructive') : $r('app.color.orca_muted'))
-              .backgroundColor($r('app.color.orca_button_secondary_bg'))
-              .borderRadius(OrcaRadius.PILL)
-              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-              .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: 3, bottom: 3 })
+          Row() {
+            if (item.failing || item.lastRunStatus) {
+              Text(
+                item.failing
+                  ? t('bots.harmony.automationsSheet.lastRunFailed')
+                  : (item.lastRunAt > 0
+                    ? `${item.lastRunStatus} · ${this.formatTimestamp(item.lastRunAt)}`
+                    : item.lastRunStatus)
+              )
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontColor(item.failing ? $r('app.color.orca_destructive') : $r('app.color.orca_muted'))
+                .backgroundColor($r('app.color.orca_button_secondary_bg'))
+                .borderRadius(OrcaRadius.PILL)
+                .flexShrink(1)
+                .constraintSize({ minWidth: 0 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: 3, bottom: 3 })
+            }
           }
-
-          Blank()
+          .layoutWeight(1)
+          .constraintSize({ minWidth: 0 })
+          .alignItems(VerticalAlign.Center)
 
           if (!item.isWait && this.resolvedTriggerKind(item) !== 'tidy') {
             OrcaSecondaryButton({
@@ -525,6 +574,7 @@ export struct BotAutomationsSheet {
               leadingSymbol: OrcaIcons.QUICK_COMMANDS,
               fullWidth: false,
               buttonHeight: 32,
+              horizontalPadding: 12,
               isEnabled: !this.busyAutomationId,
               onTap: () => {
                 void this.handleRunNow(item);
@@ -597,12 +647,14 @@ export struct BotAutomationsSheet {
           }
         })
 
-        OrcaIconButton({
-          symbol: OrcaIcons.CLOSE,
-          iconSize: OrcaIconSize.MD,
-          a11yLabel: t('common.close'),
-          onTap: () => this.onClose()
-        })
+        if (!this.embedded) {
+          OrcaIconButton({
+            symbol: OrcaIcons.CLOSE,
+            iconSize: OrcaIconSize.MD,
+            a11yLabel: t('common.close'),
+            onTap: () => this.onClose()
+          })
+        }
       }
       .width('100%')
       .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.MD, top: 14, bottom: 10 })
