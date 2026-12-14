@@ -13,14 +13,14 @@ _HarmonyOS companion for Orca — remote AI agents & terminals_
 
 <p align="left">
   <img src="https://img.shields.io/badge/HarmonyOS-6.0%2B%20(API%2020%2B)-0A59F7?style=flat" alt="HarmonyOS 6.0+ (API 20+)" />
-  <a href="https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw"><img src="https://img.shields.io/badge/App%20Test-v0.1.16%20%E5%B7%B2%E5%BC%80%E6%94%BE-07C160?style=flat" alt="App Test v0.1.16 已开放" /></a>
+  <a href="https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw"><img src="https://img.shields.io/badge/App%20Test-v0.1.16%20%E5%B7%B2%E5%BC%80%E6%94%BE%20%7C%20v0.1.17%20%E5%AE%A1%E6%A0%B8%E4%B8%AD-07C160?style=flat" alt="App Test v0.1.16 已开放 | v0.1.17 审核中" /></a>
   <img src="https://img.shields.io/badge/license-MIT-08C?style=flat" alt="License: MIT" />
   <a href="https://afdian.com/a/floyd4900"><img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-Afdian-946ce6?style=flat" alt="Sponsor on Afdian" /></a>
 </p>
 
 ## 当前分发状态
 
-- **App Test（华为「应用尝鲜」/ 邀请测试）**：**v0.1.16 已开放测试**，邀请链接：[`https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw`](https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw)（邀请码有效期至 `2026-12-16`）。
+- **App Test（华为「应用尝鲜」/ AppTest 邀请测试）**：**v0.1.16 已开放测试，v0.1.17 测试版已提交审核（已切换至华为新版 AppTest 客户端分发）**，邀请链接：[`https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw`](https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw)（邀请码有效期至 `2026-12-16`）。
 - **其他安装路径**：也可以在 GitHub Releases 下载 `.hap` 自行重签名安装，或使用 DevEco Studio 从源码编译安装。
 
 ---
@@ -65,7 +65,7 @@ _HarmonyOS companion for Orca — remote AI agents & terminals_
 为保证社区自签可用性与真机稳定运行，当前版本存在以下限制：
 
 1. **分发方式与签名差异**  
-   HarmonyOS NEXT 要求安装包经过证书签名。通过 [**App Test 邀请测试**](https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw) 可直接在华为应用市场下载安装；如果使用 GitHub Releases 未签名 `.hap` 自行重签名安装，个人账号调试证书存在有效期限制（未实名约 **14 天**，实名约 **180 天 ~ 1 年**，过期后重新签名覆盖安装即可保留数据）。
+   HarmonyOS NEXT 要求安装包经过证书签名。通过 [**App Test 邀请测试**](https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw) 可通过华为应用市场 / **AppTest** 客户端直接下载安装与自动更新；如果使用 GitHub Releases 未签名 `.hap` 自行重签名安装，个人账号调试证书存在有效期限制（未实名约 **14 天**，实名约 **180 天 ~ 1 年**，过期后重新签名覆盖安装即可保留数据）。
 2. **实况窗与后台保活**
    - **实况窗权限说明**：华为仅向已在应用市场**正式上架**的应用开放全量实况窗权限。在 App Test 测试与社区自签阶段，仅被添加到 AGC **调测设备管理**（Push Token 白名单）的设备可触发系统实况窗；其余设备会自动回退为本地通知（支持快捷回复）与应用内实时状态提示。
    - **后台保活**：未开通系统级 Push 权限前，应用被系统彻底清理后无法离线唤醒。
@@ -90,11 +90,11 @@ _HarmonyOS companion for Orca — remote AI agents & terminals_
 
 ### 方式一：华为「应用尝鲜」/ AGC 邀请测试（推荐，已开放）
 
-> **状态**：**v0.1.16 已开放测试**  
+> **状态**：**v0.1.16 已开放测试，v0.1.17 测试版已提交审核（已切换至华为新版 AppTest 客户端分发）**  
 > **邀请测试链接**：[`https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw`](https://appgallery.huawei.com/link/invite-test-wap?taskId=00a13cd79383cf5c4abda37ca69196f1&invitationCode=5RxrS11OTmw)
 
-1. 在鸿蒙手机 / 平板 **自带系统浏览器** 中打开上方邀请测试链接。
-2. 点击 **开始测试（Start test）** 后通过华为应用市场下载安装。
+1. 在鸿蒙手机 / 平板 **自带系统浏览器** 中打开上方邀请测试链接（首次参与按提示通过华为应用市场安装 **AppTest** 客户端）。
+2. 点击 **开始测试（Start test）** 后在 AppTest 客户端下载安装（后续新测试版支持自动升级）。
 
 ### 方式二：下载 GitHub Releases 预编译 `.hap` + 一键重签名安装（备选）
 

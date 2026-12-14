@@ -3,6 +3,24 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.17] - 2026-12-14
+
+### 中文更新说明
+
+- 修复定时任务消息中有序与无序列表文本横向溢出不换行问题（#16），同步加固原生 Markdown 与 WebView 换行约束。
+- 适配 HarmonyOS 自由多窗、分屏与悬浮窗：动态响应窗口状态与装饰栏高度，自动同步沉浸式安全区布局。
+- 统一设置页架构：抽象 `OrcaSettingsPage` 与 `SettingsMenuSections`，将「智能体默认视图」独立为二级设置页。
+- 优化用量统计页、会话顶栏、代码块卡片、终端快捷键栏及动态/Bot 卡片渲染体验。
+- 切换至华为新版 AppTest 邀请测试：支持在邀测邮件查看完整更新说明，后续可通过 AppTest 客户端自动更新。
+
+### English Release Notes
+
+- Fixed ordered/unordered list text overflowing horizontally instead of wrapping in scheduled-task messages (#16) across both native Markdown and WebView renderers.
+- Added HarmonyOS freeform multi-window, split-screen, and floating-window adaptation with dynamic window status and decor height tracking.
+- Unified Settings pages via `OrcaSettingsPage` and `SettingsMenuSections`, extracting Default Agent View into a dedicated subpage.
+- Refined Usage tab, session header/sheets, code block cards, terminal key dock, and Markdown/feed rendering.
+- Switched to Huawei's new AppTest invite-testing channel with full release notes in invite emails and automatic client updates.
+
 ## [0.1.16] - 2026-12-14
 
 ### 中文更新说明
