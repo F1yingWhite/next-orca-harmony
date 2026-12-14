@@ -3,6 +3,20 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.16] - 2026-12-14
+
+### 中文更新说明
+
+- 修复 Bot 待处理事项「Needs you」状态过期问题（#10）：接入 `runtime.clientEvents.subscribe` 实时推送，屏蔽已关闭项的过期提示，提交冲突时自动刷新并保留草稿，同步更新跨 Store 状态与流式审批卡片。
+- 合并连续 Bot 输出头部（#11）：同一轮连续文本、工具调用与折叠轮次共用单一头像与名称头部，不再逐条重复显示。
+- 手机端与小窗（392.6vp）全量防文字超框与截断优化：修复 Bot 历史/自动化/事项抽屉、诊断与设置页、输入栏、工具卡片与智能体列表留白等 38 处紧凑布局问题。
+
+### English Release Notes
+
+- Fixed stale Bot item "Needs you" prompts (#10): subscribed to real-time `runtime.clientEvents.subscribe` pushes, suppressed stale prompts on closed items, preserved user drafts on stale-prompt conflict recovery, and synchronized `FeedStore`, `BotDetailStore`, `SessionStore`, and streaming approval cards.
+- Grouped consecutive bot output under a single avatar + name header (#11), keeping consecutive text, tool calls, and collapsed turn summaries visually attached without repeating the sender header.
+- Eliminated text overflows, horizontal clipping, and cramped spacing across 38 HarmonyOS UI components in compact phone / small-window (392.6vp) layouts (Bot history/automation/item sheets, Diagnostics & Settings, RichComposer, tool cards, Agents/Workspaces/Usage/Tasks lists).
+
 ## [0.1.15] - 2026-12-14
 
 ### 中文更新说明
