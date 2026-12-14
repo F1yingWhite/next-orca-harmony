@@ -2137,7 +2137,7 @@ export struct SessionScreen {
               })
             } else {
               Stack({ alignContent: Alignment.BottomEnd }) {
-                List({ space: OrcaSpacing.MD, scroller: this.chatScroll }) {
+                List({ space: OrcaSpacing.XSM, scroller: this.chatScroll }) {
                   if (this.store.chatHasOlder) {
                     ListItem() {
                       Row() {
@@ -2175,6 +2175,10 @@ export struct SessionScreen {
                           intermediateStepCount: entry.intermediateStepCount,
                           breakpoint: this.currentBreakpoint(),
                           isFirstUnread: entry.isFirstUnread,
+                          activeBot: this.resolvedActiveBot(),
+                          sessionAgent: this.store.currentSession?.agent ?? '',
+                          showSenderHeader: entry.showSenderHeader,
+                          isContinuation: entry.isContinuation,
                           onToggle: () => this.toggleTurnExpanded(entry.turnKey)
                         })
                       } else if (entry.row) {
@@ -2193,6 +2197,8 @@ export struct SessionScreen {
                             this.activeLiveState() === 'working'
                           ).has(entry.row.id),
                           compactWidth: this.screenWidthVp > 0 && this.screenWidthVp < 360,
+                          showSenderHeader: entry.showSenderHeader,
+                          isContinuation: entry.isContinuation,
                           maskText: (text: string) => this.store.maskText(text),
                           onOpenLink: (url: string) => this.handleChatOpenLink(url, false),
                           onCopyText: (text: string, bannerMsg: string) => {
@@ -2206,14 +2212,14 @@ export struct SessionScreen {
                     }
                   }, (entry: ChatTimelineEntry, idx: number) => {
                     if (entry.kind === 'turnSummary') {
-                      return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}`;
+                      return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                     }
                     const replyActionBit =
                       entry.row &&
                       computeReplyActionRowIds(this.store.chat, this.activeLiveState() === 'working').has(entry.row.id)
                         ? 1
                         : 0;
-                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.screenWidthVp > 0 && this.screenWidthVp < 360 ? 1 : 0}`;
+                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.screenWidthVp > 0 && this.screenWidthVp < 360 ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                   })
                 }
                 .width('100%')

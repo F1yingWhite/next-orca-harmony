@@ -164,6 +164,7 @@ export interface ChatRow {
   role: string;
   text: string;
   timestamp?: string;
+  timestampMs?: number;
   hasRichContent?: boolean;
   tools?: ChatToolItem[];
   agentFromName?: string;
@@ -766,6 +767,26 @@ function parseBotItemNoteBody(body: Record<string, Object>): ChatBotItemNoteInfo
   };
 }
 
+function parseTimestampMs(raw: Object | undefined): number | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw > 1e12 ? raw : raw * 1000;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || /^\d{1,2}:\d{2}$/.test(trimmed)) {
+      return undefined;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
 function formatTimestampLabel(raw: Object | undefined): string {
   if (raw === undefined || raw === null) {
     return '';
@@ -943,12 +964,14 @@ function projectUncoveredJournalEntry(
   const kind = typeof body['kind'] === 'string' ? (body['kind'] as string) : '';
   if (kind === 'bot-item-note') {
     const info = parseBotItemNoteBody(body);
+    const rawTs = readRawTimestampField(rawEntry, undefined);
     return {
       order: order,
       row: {
         id: itemId,
         role: info.isOwnerComment ? 'user' : 'system',
         text: info.isOwnerComment ? info.commentText : info.summaryLine,
+        timestampMs: parseTimestampMs(rawTs),
         hasRichContent: richMarkdownCheck(info.isOwnerComment ? info.commentText : info.summaryLine),
         botItemNote: info,
         messageCategory: 'item'
@@ -967,7 +990,8 @@ function projectUncoveredJournalEntry(
     const relation = typeof worker?.['relation'] === 'string' ? (worker['relation'] as string) : 'worker';
     const dispatchId = typeof body['dispatchId'] === 'string' ? (body['dispatchId'] as string) : '';
     const task = typeof body['task'] === 'string' ? (body['task'] as string) : '';
-    const tsLabel = formatTimestampLabel(readRawTimestampField(rawEntry, undefined));
+    const rawTs = readRawTimestampField(rawEntry, undefined);
+    const tsLabel = formatTimestampLabel(rawTs);
     const senderInfo: ChatAgentSenderInfo = {
       name: workerName || workerAgent || t('application.chatTranscript.worker'),
       agent: workerAgent,
@@ -982,6 +1006,7 @@ function projectUncoveredJournalEntry(
         id: itemId,
         role: 'assistant',
         text: task,
+        timestampMs: parseTimestampMs(rawTs),
         timestampLabel: tsLabel || undefined,
         hasRichContent: richMarkdownCheck(task),
         agentFromName: senderInfo.name,
@@ -1003,7 +1028,8 @@ function projectUncoveredJournalEntry(
     const targetAvatar = typeof agentObj?.['avatar'] === 'string' ? (agentObj['avatar'] as string) : '';
     const host = typeof agentObj?.['host'] === 'string' ? (agentObj['host'] as string) : '';
     const task = typeof body['task'] === 'string' ? (body['task'] as string) : '';
-    const tsLabel = formatTimestampLabel(readRawTimestampField(rawEntry, undefined));
+    const rawTs = readRawTimestampField(rawEntry, undefined);
+    const tsLabel = formatTimestampLabel(rawTs);
     const senderInfo: ChatAgentSenderInfo = {
       name: targetName || targetAgent || t('application.chatTranscript.agent'),
       agent: targetAgent,
@@ -1018,6 +1044,7 @@ function projectUncoveredJournalEntry(
         id: itemId,
         role: 'assistant',
         text: task,
+        timestampMs: parseTimestampMs(rawTs),
         timestampLabel: tsLabel || undefined,
         hasRichContent: richMarkdownCheck(task),
         agentFromName: senderInfo.name,
@@ -1039,13 +1066,15 @@ function projectUncoveredJournalEntry(
       ? t('application.chatTranscript.createdAutomation')
       : t('application.chatTranscript.updatedAutomation');
     const text = `${prefix}: ${name}`;
-    const tsLabel = formatTimestampLabel(readRawTimestampField(rawEntry, undefined));
+    const rawTs = readRawTimestampField(rawEntry, undefined);
+    const tsLabel = formatTimestampLabel(rawTs);
     return {
       order: order,
       row: {
         id: itemId,
         role: 'system',
         text: text,
+        timestampMs: parseTimestampMs(rawTs),
         timestampLabel: tsLabel || undefined,
         automationName: name,
         messageCategory: 'automation'
@@ -1064,6 +1093,7 @@ function projectUncoveredJournalEntry(
         id: itemId,
         role: 'system',
         text: t('application.chatTranscript.addedTool', toolParams),
+        timestampMs: parseTimestampMs(readRawTimestampField(rawEntry, undefined)),
         messageCategory: 'item'
       }
     };
@@ -1071,7 +1101,8 @@ function projectUncoveredJournalEntry(
   if (kind === 'wait-ended') {
     const auto = body['automation'] as Record<string, Object> | undefined;
     const name = typeof auto?.['name'] === 'string' ? (auto['name'] as string) : 'Wait';
-    const tsLabel = formatTimestampLabel(readRawTimestampField(rawEntry, undefined));
+    const rawTs = readRawTimestampField(rawEntry, undefined);
+    const tsLabel = formatTimestampLabel(rawTs);
     const waitParams: I18nParams = { 'name': name };
     return {
       order: order,
@@ -1079,6 +1110,7 @@ function projectUncoveredJournalEntry(
         id: itemId,
         role: 'system',
         text: t('application.chatTranscript.waitEnded', waitParams),
+        timestampMs: parseTimestampMs(rawTs),
         timestampLabel: tsLabel || undefined,
         automationName: name,
         messageCategory: 'automation'
@@ -1097,6 +1129,7 @@ function projectUncoveredJournalEntry(
         id: itemId,
         role: 'system',
         text: text,
+        timestampMs: parseTimestampMs(readRawTimestampField(rawEntry, undefined)),
         messageCategory: 'error'
       }
     };
@@ -1250,12 +1283,14 @@ export function projectChatPageFromEntries(
     const subagentOwner = typeof message['agentId'] === 'string'
       ? (message['agentId'] as string)
       : (typeof rawEntry?.['agentId'] === 'string' ? (rawEntry['agentId'] as string) : '');
+    const rawTimestamp = readRawTimestampField(rawEntry, message) ?? readRawTimestampField(rawBody, undefined);
     const timestamp =
       typeof message['timestamp'] === 'string'
         ? (message['timestamp'] as string)
         : typeof message['createdAt'] === 'string'
           ? (message['createdAt'] as string)
           : undefined;
+    const timestampMs = parseTimestampMs(rawTimestamp);
     if (!Array.isArray(message['blocks'])) {
       const caption =
         message['title'] || message['name'] || message['path'] || message['description'];
@@ -1277,6 +1312,7 @@ export function projectChatPageFromEntries(
             role: 'system',
             text: caption,
             timestamp,
+            timestampMs,
             hasRichContent: richMarkdownCheck(caption),
             messageCategory: fallbackCategory,
             categoryDetail: readRawCategoryDetail(fallbackCategory, rawBody) || undefined
@@ -1463,6 +1499,7 @@ export function projectChatPageFromEntries(
           role: effectiveRole,
           text: cleaned.text,
           timestamp,
+          timestampMs,
           timestampLabel: timestampLabel || undefined,
           hasRichContent: richMarkdownCheck(cleaned.text),
           tools: tools.length > 0 ? tools : undefined,

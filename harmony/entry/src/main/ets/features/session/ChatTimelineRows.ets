@@ -165,6 +165,104 @@ function chatUnreadBadgeDivider(breakpoint: BreakpointType) {
   .alignItems(VerticalAlign.Center)
 }
 
+function hasAssistantSenderHeader(
+  activeBot: HomeRow | null,
+  sessionAgent: string,
+  agentFromName: string,
+  messageCategory: ChatMessageCategory | undefined,
+  subagentOwner: string
+): boolean {
+  return Boolean(
+    activeBot ||
+    agentFromName ||
+    (sessionAgent && resolveAgentIcon(sessionAgent) !== undefined) ||
+    messageCategory === 'handoff' ||
+    subagentOwner
+  );
+}
+
+@Builder
+function chatAssistantSenderHeader(
+  activeBot: HomeRow | null,
+  sessionAgent: string,
+  agentFromName: string,
+  messageCategory: ChatMessageCategory | undefined,
+  subagentOwner: string
+) {
+  Row({ space: OrcaSpacing.SM }) {
+    if (messageCategory === 'handoff') {
+      SymbolGlyph($r('sys.symbol.arrow_up_right'))
+        .fontSize(OrcaIconSize.MD)
+        .fontColor([$r('app.color.orca_blue')])
+    } else if (subagentOwner) {
+      SymbolGlyph(OrcaIcons.BOT)
+        .fontSize(OrcaIconSize.MD)
+        .fontColor([$r('app.color.orca_blue')])
+    } else if (activeBot) {
+      BotAvatarView({
+        avatarUri: activeBot.avatarUri ?? '',
+        mascot: activeBot.mascot ?? '',
+        avatarColor: activeBot.avatarColor ?? '',
+        avatarText: activeBot.avatarText ?? '',
+        avatarSize: 24
+      })
+    } else if (sessionAgent && resolveAgentIcon(sessionAgent) !== undefined) {
+      Image(resolveAgentIcon(sessionAgent) as Resource)
+        .width(OrcaIconSize.LG)
+        .height(OrcaIconSize.LG)
+        .borderRadius(5)
+    } else if (agentFromName) {
+      SymbolGlyph(OrcaIcons.BOT)
+        .fontSize(OrcaIconSize.MD)
+        .fontColor([$r('app.color.orca_blue')])
+    } else {
+      SymbolGlyph($r('sys.symbol.AI_message'))
+        .fontSize(OrcaIconSize.MD)
+        .fontColor([$r('app.color.orca_blue')])
+    }
+
+    if (activeBot) {
+      Text(agentFromName || activeBot.title || 'Bot')
+        .fontSize($r('app.float.orca_chatauthor_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_muted'))
+    } else if (sessionAgent && resolveAgentIcon(sessionAgent) !== undefined) {
+      Text(agentFromName || agentDisplayLabel(sessionAgent))
+        .fontSize($r('app.float.orca_chatauthor_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_muted'))
+    } else if (agentFromName) {
+      Text(agentFromName)
+        .fontSize($r('app.float.orca_chatauthor_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_muted'))
+    }
+
+    if (subagentOwner) {
+      Text(t('session.screen.subagentBadge'))
+        .fontSize($r('app.float.orca_badge_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_blue'))
+        .backgroundColor($r('app.color.orca_panel'))
+        .borderRadius(OrcaRadius.PILL)
+        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+    }
+
+    if (messageCategory === 'handoff') {
+      Text(t('session.screen.handoffBadge'))
+        .fontSize($r('app.float.orca_badge_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_blue'))
+        .backgroundColor($r('app.color.orca_panel'))
+        .borderRadius(OrcaRadius.PILL)
+        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+    }
+    Blank()
+  }
+  .width('100%')
+  .alignItems(VerticalAlign.Center)
+}
+
 function toolCategorySymbol(category: ChatToolCategory): Resource {
   if (category === 'read') {
     return $r('sys.symbol.eye');
@@ -351,6 +449,10 @@ export struct ChatTurnSummaryRowView {
   @Param intermediateStepCount: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
   @Param isFirstUnread: boolean = false;
+  @Param activeBot: HomeRow | null = null;
+  @Param sessionAgent: string = '';
+  @Param showSenderHeader: boolean = false;
+  @Param isContinuation: boolean = false;
   @Event onToggle: () => void = () => {};
 
   private summaryText(): string {
@@ -363,50 +465,65 @@ export struct ChatTurnSummaryRowView {
         chatUnreadBadgeDivider(this.breakpoint)
       }
 
-      Row() {
-        Row({ space: OrcaSpacing.XSM }) {
-          SymbolGlyph(this.durationMs > 0 ? OrcaIcons.CLOCK : $r('sys.symbol.wrench_and_screwdriver'))
-            .fontSize(OrcaIconSize.SM)
-            .fontColor([this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
-          Text(this.summaryText())
-            .fontSize($r('app.float.orca_meta_size'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.expanded ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-            .constraintSize({ maxWidth: '82%' })
-          SymbolGlyph(this.expanded ? OrcaIcons.CHEVRON_DOWN : OrcaIcons.CHEVRON_RIGHT)
-            .fontSize(OrcaIconSize.XS)
-            .fontColor([this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+      Column({ space: OrcaSpacing.SM }) {
+        if (
+          this.showSenderHeader &&
+          hasAssistantSenderHeader(this.activeBot, this.sessionAgent, '', undefined, '')
+        ) {
+          chatAssistantSenderHeader(this.activeBot, this.sessionAgent, '', undefined, '')
         }
-        .constraintSize({ minHeight: 34 })
-        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 6, bottom: 6 })
-        .backgroundColor(this.expanded ? $r('app.color.orca_accent') : $r('app.color.orca_panel'))
-        .borderRadius(OrcaRadius.PILL)
-        .border({
-          width: 0.5,
-          color: this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_border')
-        })
-        .alignItems(VerticalAlign.Center)
-        .responseRegion({ x: 0, y: -5, width: '100%', height: 44 })
-        .stateStyles({
-          normal: { .opacity(1) },
-          pressed: { .opacity(0.76) }
-        })
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-        .hoverEffect(HoverEffect.Highlight)
-        .accessibilityGroup(true)
-        .accessibilityText(this.summaryText())
-        .onClick(() => {
-          systemKits.haptics.impact('selection');
-          this.onToggle();
-        })
+
+        Row() {
+          Row({ space: OrcaSpacing.XSM }) {
+            SymbolGlyph(this.durationMs > 0 ? OrcaIcons.CLOCK : $r('sys.symbol.wrench_and_screwdriver'))
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+            Text(this.summaryText())
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.expanded ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+              .constraintSize({ maxWidth: '82%' })
+            SymbolGlyph(this.expanded ? OrcaIcons.CHEVRON_DOWN : OrcaIcons.CHEVRON_RIGHT)
+              .fontSize(OrcaIconSize.XS)
+              .fontColor([this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+          }
+          .constraintSize({ minHeight: 34 })
+          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 6, bottom: 6 })
+          .backgroundColor(this.expanded ? $r('app.color.orca_accent') : $r('app.color.orca_panel'))
+          .borderRadius(OrcaRadius.PILL)
+          .border({
+            width: 0.5,
+            color: this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_border')
+          })
+          .alignItems(VerticalAlign.Center)
+          .responseRegion({ x: 0, y: -5, width: '100%', height: 44 })
+          .stateStyles({
+            normal: { .opacity(1) },
+            pressed: { .opacity(0.76) }
+          })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+          .hoverEffect(HoverEffect.Highlight)
+          .accessibilityGroup(true)
+          .accessibilityText(this.summaryText())
+          .onClick(() => {
+            systemKits.haptics.impact('selection');
+            this.onToggle();
+          })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Start)
       }
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
-      .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-      .justifyContent(FlexAlign.Start)
+      .padding({
+        left: OrcaSpacing.LG,
+        right: OrcaSpacing.LG,
+        top: this.isContinuation ? 0 : OrcaSpacing.SM
+      })
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
@@ -426,6 +543,8 @@ export struct ChatTimelineRowView {
   @Param suppressInlineWorkSummary: boolean = false;
   @Param showReplyActions: boolean = true;
   @Param compactWidth: boolean = false;
+  @Param showSenderHeader: boolean = true;
+  @Param isContinuation: boolean = false;
 
   @Param maskText: (text: string) => string = (text: string) => text;
   @Event onOpenLink: (url: string) => void = () => {};
@@ -1527,79 +1646,23 @@ export struct ChatTimelineRowView {
       this.agentMailMessageView(row, row.agentSender)
     } else {
       Column({ space: OrcaSpacing.SM }) {
-        if (this.activeBot || row.agentFromName || (this.sessionAgent && resolveAgentIcon(this.sessionAgent) !== undefined) || row.messageCategory === 'handoff' || row.subagentOwner) {
-          Row({ space: OrcaSpacing.SM }) {
-            if (row.messageCategory === 'handoff') {
-              SymbolGlyph($r('sys.symbol.arrow_up_right'))
-                .fontSize(OrcaIconSize.MD)
-                .fontColor([$r('app.color.orca_blue')])
-            } else if (row.subagentOwner) {
-              SymbolGlyph(OrcaIcons.BOT)
-                .fontSize(OrcaIconSize.MD)
-                .fontColor([$r('app.color.orca_blue')])
-            } else if (this.activeBot) {
-              BotAvatarView({
-                avatarUri: this.activeBot.avatarUri ?? '',
-                mascot: this.activeBot.mascot ?? '',
-                avatarColor: this.activeBot.avatarColor ?? '',
-                avatarText: this.activeBot.avatarText ?? '',
-                avatarSize: 24
-              })
-            } else if (this.sessionAgent && resolveAgentIcon(this.sessionAgent) !== undefined) {
-              Image(resolveAgentIcon(this.sessionAgent) as Resource)
-                .width(OrcaIconSize.LG)
-                .height(OrcaIconSize.LG)
-                .borderRadius(5)
-            } else if (row.agentFromName) {
-              SymbolGlyph(OrcaIcons.BOT)
-                .fontSize(OrcaIconSize.MD)
-                .fontColor([$r('app.color.orca_blue')])
-            } else {
-              SymbolGlyph($r('sys.symbol.AI_message'))
-                .fontSize(OrcaIconSize.MD)
-                .fontColor([$r('app.color.orca_blue')])
-            }
-
-            if (this.activeBot) {
-              Text(row.agentFromName || this.activeBot.title || 'Bot')
-                .fontSize($r('app.float.orca_chatauthor_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-            } else if (this.sessionAgent && resolveAgentIcon(this.sessionAgent) !== undefined) {
-              Text(row.agentFromName || agentDisplayLabel(this.sessionAgent))
-                .fontSize($r('app.float.orca_chatauthor_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-            } else if (row.agentFromName) {
-              Text(row.agentFromName)
-                .fontSize($r('app.float.orca_chatauthor_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-            }
-
-            if (row.subagentOwner) {
-              Text(t('session.screen.subagentBadge'))
-                .fontSize($r('app.float.orca_badge_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_blue'))
-                .backgroundColor($r('app.color.orca_panel'))
-                .borderRadius(OrcaRadius.PILL)
-                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            }
-
-            if (row.messageCategory === 'handoff') {
-              Text(t('session.screen.handoffBadge'))
-                .fontSize($r('app.float.orca_badge_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_blue'))
-                .backgroundColor($r('app.color.orca_panel'))
-                .borderRadius(OrcaRadius.PILL)
-                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            }
-            Blank()
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center)
+        if (
+          this.showSenderHeader &&
+          hasAssistantSenderHeader(
+            this.activeBot,
+            this.sessionAgent,
+            row.agentFromName ?? '',
+            row.messageCategory,
+            row.subagentOwner ?? ''
+          )
+        ) {
+          chatAssistantSenderHeader(
+            this.activeBot,
+            this.sessionAgent,
+            row.agentFromName ?? '',
+            row.messageCategory,
+            row.subagentOwner ?? ''
+          )
         }
 
         if (row.botItemNote && !row.botItemNote.isOwnerComment) {
@@ -1817,7 +1880,7 @@ export struct ChatTimelineRowView {
       .padding({
         left: OrcaSpacing.LG,
         right: OrcaSpacing.LG,
-        top: this.row.role === 'user' ? OrcaSpacing.SM : 0,
+        top: this.row.role === 'user' ? OrcaSpacing.SM : (this.isContinuation ? 0 : OrcaSpacing.SM),
         bottom: this.row.role === 'user' ? OrcaSpacing.SM : 0
       })
       .alignItems(this.row.role === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
