@@ -26,7 +26,7 @@ import {
   FeedQuickActionOption
 } from '../platform/contracts';
 import { t } from '../i18n/harmony-i18n';
-import { readResult } from '../protocol/reply-readers';
+import { readResult, RpcRefusal } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 import {
   isNeedsYouActivityRow,
@@ -35,9 +35,11 @@ import {
 import { loadSessions, SessionTab, Workspace } from './agent-catalog-service';
 import {
   decideBotAccessRequest,
+  isClosedBotItemStatus,
   loadBotAccessRequests,
   loadBotChats,
   loadBotItems,
+  readBotItemDetail,
   readBotItemOpenAsk,
   respondToBotItem
 } from './home-catalog';
@@ -84,6 +86,7 @@ export interface FeedQuickExecuteResult {
   openHost?: boolean;
   togglePauseBot?: boolean;
   markReadAgent?: boolean;
+  staleItem?: boolean;
   errorMessage?: string;
 }
 
@@ -142,6 +145,7 @@ function createEmptyStrip(
     botId: '',
     botItemUid: '',
     askEventId: '',
+    othersLastEventId: '',
     decisionIndex: 0,
     accessRequestId: '',
     promptText: '',
@@ -314,6 +318,7 @@ function cloneStripWithOptions(
     botId: strip.botId,
     botItemUid: strip.botItemUid,
     askEventId: strip.askEventId,
+    othersLastEventId: strip.othersLastEventId,
     decisionIndex: strip.decisionIndex,
     accessRequestId: strip.accessRequestId,
     promptText: strip.promptText,
@@ -760,6 +765,55 @@ export interface HydratedPromptResult {
   multiSelect: boolean;
 }
 
+export interface SessionPromptSnapshot {
+  fence: number;
+  approvals: ApprovalCard[];
+  questions: QuestionCard[];
+}
+
+export async function readSessionPromptSnapshot(
+  client: DirectTransport,
+  sessionId: string
+): Promise<SessionPromptSnapshot | null> {
+  if (!sessionId) {
+    return null;
+  }
+  try {
+    const historyParams: Record<string, Object> = {
+      'sessionId': sessionId,
+      'direction': 'tail',
+      'limit': 20
+    };
+    const historyRaw = readResult(await client.request('agentSession.history', historyParams));
+    const page = historyRaw['page'] as Record<string, Object> | undefined;
+    const fence = page && typeof page['fence'] === 'number' ? page['fence'] as number : -1;
+    if (fence < 0 || !page) {
+      return null;
+    }
+    const currentItems = await readCurrentRequestsItems(client, sessionId, page);
+    if (currentItems !== null) {
+      const syntheticPage: Record<string, Object> = {
+        'items': currentItems,
+        'fence': fence
+      };
+      const cards = promptCards(syntheticPage);
+      return {
+        fence: fence,
+        approvals: cards.approvals,
+        questions: cards.questions
+      };
+    }
+    const cards = promptCards(page);
+    return {
+      fence: fence,
+      approvals: cards.approvals,
+      questions: cards.questions
+    };
+  } catch {
+    return null;
+  }
+}
+
 interface CurrentRequestsReadArgs {
   sessionId: string;
   version: string;
@@ -868,6 +922,7 @@ function buildBotItemStrip(
   strip.botId = botId;
   strip.botItemUid = botItem.uid;
   strip.askEventId = openAsk?.askId ?? botItem.question?.eventId ?? '';
+  strip.othersLastEventId = botItem.othersLastEventId ?? '';
   strip.decisionIndex = openAsk?.openIndices[0] ?? 0;
   strip.supportsOtherInput = true;
   strip.supportsOpenChat = true;
@@ -985,7 +1040,8 @@ export async function executeFeedQuickActionOnClient(
   item: FeedItemModel,
   option: FeedQuickActionOption,
   customText?: string,
-  language: string = 'zh'
+  language: string = 'zh',
+  requestId?: string
 ): Promise<FeedQuickExecuteResult> {
   void language;
   const strip = item.actionStrip;
@@ -1005,13 +1061,24 @@ export async function executeFeedQuickActionOnClient(
 
   if (strip.kind === 'bot-access-request') {
     const decision = option.id === 'grant' ? 'granted' : 'declined';
-    await decideBotAccessRequest(client, strip.accessRequestId, decision);
-    return { ok: true };
+    try {
+      await decideBotAccessRequest(client, strip.accessRequestId, decision);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof RpcRefusal) {
+        return {
+          ok: false,
+          staleItem: true,
+          errorMessage: error.message || t('application.feedAction.actionUnavailable')
+        };
+      }
+      throw error as Error;
+    }
   }
 
   if (strip.kind === 'agent-approval') {
     if (!strip.sessionId || strip.fence < 0 || !strip.itemId) {
-      return { ok: false, errorMessage: t('application.feedAction.approvalExpired') };
+      return { ok: false, staleItem: true, errorMessage: t('application.feedAction.approvalExpired') };
     }
     const req = approvalRequest(
       strip.sessionId,
@@ -1019,19 +1086,34 @@ export async function executeFeedQuickActionOnClient(
       strip.itemId,
       strip.revision,
       option.id,
-      util.generateRandomUUID(),
+      requestId || util.generateRandomUUID(),
       customText
     );
-    const resp = readResult(await client.request('agentSession.respondToApproval', req));
-    if (resp['ok'] !== true) {
-      throw new Error(t('application.feedAction.approvalNotConfirmed'));
+    try {
+      const resp = readResult(await client.request('agentSession.respondToApproval', req));
+      if (resp['ok'] !== true) {
+        return {
+          ok: false,
+          staleItem: true,
+          errorMessage: t('application.feedAction.approvalNotConfirmed')
+        };
+      }
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof RpcRefusal) {
+        return {
+          ok: false,
+          staleItem: true,
+          errorMessage: error.message || t('application.feedAction.approvalNotConfirmed')
+        };
+      }
+      throw error as Error;
     }
-    return { ok: true };
   }
 
   if (strip.kind === 'agent-question') {
     if (!strip.sessionId || strip.fence < 0 || !strip.itemId) {
-      return { ok: false, errorMessage: t('application.feedAction.questionExpired') };
+      return { ok: false, staleItem: true, errorMessage: t('application.feedAction.questionExpired') };
     }
     const trimmedCustom = (customText ?? '').trim();
     const selectedIds = strip.options
@@ -1053,13 +1135,28 @@ export async function executeFeedQuickActionOnClient(
       strip.itemId,
       strip.revision,
       [answer],
-      util.generateRandomUUID()
+      requestId || util.generateRandomUUID()
     );
-    const resp = readResult(await client.request('agentSession.respondToQuestion', req));
-    if (resp['ok'] !== true) {
-      throw new Error(t('application.feedAction.answerNotConfirmed'));
+    try {
+      const resp = readResult(await client.request('agentSession.respondToQuestion', req));
+      if (resp['ok'] !== true) {
+        return {
+          ok: false,
+          staleItem: true,
+          errorMessage: t('application.feedAction.answerNotConfirmed')
+        };
+      }
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof RpcRefusal) {
+        return {
+          ok: false,
+          staleItem: true,
+          errorMessage: error.message || t('application.feedAction.answerNotConfirmed')
+        };
+      }
+      throw error as Error;
     }
-    return { ok: true };
   }
 
   if (strip.kind === 'bot-item-options') {
@@ -1067,40 +1164,57 @@ export async function executeFeedQuickActionOnClient(
       return { ok: true, openSession: true };
     }
     if (option.id === FEED_BOT_DONE_OPTION_ID) {
-      await respondToBotItem(client, strip.botItemUid, 'done', customText);
-      return { ok: true };
+      try {
+        await respondToBotItem(client, strip.botItemUid, 'done', customText);
+        return { ok: true };
+      } catch (error) {
+        if (error instanceof RpcRefusal && (error.code === 'item_changed' || error.code === 'item_closed')) {
+          return { ok: false, staleItem: true, errorMessage: error.message };
+        }
+        throw error as Error;
+      }
     }
     if (option.id === FEED_BOT_SNOOZE_OPTION_ID) {
-      let othersLastEventId = '';
-      if (strip.botId) {
-        try {
-          const list = await loadBotItems(client, strip.botId);
-          const found = list.find((entry: BotItemEntry) => entry.uid === strip.botItemUid);
-          if (found) {
-            othersLastEventId = found.othersLastEventId;
-          }
-        } catch {
-          // Proceed without othersLastEventId if list fails
+      try {
+        await respondToBotItem(client, strip.botItemUid, 'snooze', undefined, {
+          othersLastEventId: strip.othersLastEventId || undefined
+        });
+        return { ok: true };
+      } catch (error) {
+        if (error instanceof RpcRefusal && (error.code === 'item_changed' || error.code === 'item_closed')) {
+          return { ok: false, staleItem: true, errorMessage: error.message };
         }
+        throw error as Error;
       }
-      await respondToBotItem(client, strip.botItemUid, 'snooze', undefined, {
-        othersLastEventId: othersLastEventId || undefined
-      });
-      return { ok: true };
     }
 
     // Freshness check via bots.items.owner.show before submitting reply comment
     let questionId = strip.askEventId;
     try {
-      const freshAsk = await readBotItemOpenAsk(client, strip.botItemUid, strip.botId || undefined);
-      if (freshAsk) {
-        if (strip.askEventId && freshAsk.askId && freshAsk.askId !== strip.askEventId) {
+      const detail = await readBotItemDetail(client, strip.botItemUid);
+      if (detail) {
+        if (isClosedBotItemStatus(detail.item.status)) {
           return {
             ok: false,
+            staleItem: true,
+            errorMessage: t('application.feedAction.itemClosed')
+          };
+        }
+        if (!detail.openAsk) {
+          return {
+            ok: false,
+            staleItem: true,
+            errorMessage: t('application.feedAction.noLongerWaiting')
+          };
+        }
+        if (strip.askEventId && detail.openAsk.askId && detail.openAsk.askId !== strip.askEventId) {
+          return {
+            ok: false,
+            staleItem: true,
             errorMessage: t('application.feedAction.questionUpdated')
           };
         }
-        questionId = freshAsk.askId || questionId;
+        questionId = detail.openAsk.askId || questionId;
       }
     } catch {
       // Allow comment attempt if show is unsupported
@@ -1109,11 +1223,18 @@ export async function executeFeedQuickActionOnClient(
     if (!replyText) {
       return { ok: false, errorMessage: t('application.feedAction.replyEmpty') };
     }
-    await respondToBotItem(client, strip.botItemUid, 'comment', replyText, {
-      questionId: questionId || undefined,
-      requestId: util.generateRandomUUID()
-    });
-    return { ok: true };
+    try {
+      await respondToBotItem(client, strip.botItemUid, 'comment', replyText, {
+        questionId: questionId || undefined,
+        requestId: requestId || util.generateRandomUUID()
+      });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof RpcRefusal && (error.code === 'item_changed' || error.code === 'item_closed')) {
+        return { ok: false, staleItem: true, errorMessage: error.message };
+      }
+      throw error as Error;
+    }
   }
 
   return { ok: false };

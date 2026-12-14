@@ -21,6 +21,7 @@ import {
 } from '../transport/transport-types';
 import { loadWorkspaces, Workspace } from './agent-catalog-service';
 import { AUTH_REJECTION_BUDGET, HostDialService, hostIdForPublicKey, numberField, stringArrayField } from './host-dial-service';
+import { BotChangeNotice, HostClientEventsSync } from './host-client-events-sync';
 import { HostDirectProbeService } from './host-direct-probe-service';
 import { HostNotificationSync } from './host-notification-sync';
 import {
@@ -53,6 +54,7 @@ export class HostConnectionService {
   private readonly relayLease: HostRelayLeaseService;
   private readonly dialService: HostDialService;
   private readonly notificationSync: HostNotificationSync;
+  private readonly clientEventsSync: HostClientEventsSync;
 
   readonly capabilities: Map<string, string[]> = new Map();
   readonly activePaths: Map<string, ConnectionPath> = new Map();
@@ -64,6 +66,12 @@ export class HostConnectionService {
   onRelayedServers: (hostId: string, workspaces: Workspace[], tooLarge: RelayedServerTooLargeEntry[]) => void = () => {};
   onAgentTaskCompleted: (hostId: string, workspace: string, pane: string) => void = () => {};
   onActivitySignal: (hostId: string) => void = () => {};
+  onClientEventsReplay: (hostId: string) => void = () => {};
+  onBotsChanged: (hostId: string, notice: BotChangeNotice) => void = () => {};
+  onAutomationsChanged: (hostId: string) => void = () => {};
+  onActivityMarksChanged: (hostId: string) => void = () => {};
+  onWorkspacesChanged: (hostId: string) => void = () => {};
+  onPeerMailReturned: (hostId: string) => void = () => {};
   onError: (hostId: string, message: string) => void = () => {};
   onReconnected: (hostId: string) => void = () => {};
 
@@ -123,6 +131,17 @@ export class HostConnectionService {
       onActivitySignal: (hostId: string): void => this.onActivitySignal(hostId)
     });
 
+    this.clientEventsSync = new HostClientEventsSync({
+      getClient: (hostId: string): LogicalRpcTransport | undefined => this.clients.get(hostId),
+      isAlive: (hostId: string): boolean => !this.shuttingDown && this.foreground && !this.removed.has(hostId),
+      onReplayReady: (hostId: string): void => this.onClientEventsReplay(hostId),
+      onBotsChanged: (hostId: string, notice: BotChangeNotice): void => this.onBotsChanged(hostId, notice),
+      onAutomationsChanged: (hostId: string): void => this.onAutomationsChanged(hostId),
+      onActivityMarksChanged: (hostId: string): void => this.onActivityMarksChanged(hostId),
+      onWorkspacesChanged: (hostId: string): void => this.onWorkspacesChanged(hostId),
+      onPeerMailReturned: (hostId: string): void => this.onPeerMailReturned(hostId)
+    });
+
     this.dialService = new HostDialService({
       hosts: this.hosts,
       pathHealth: this.pathHealth,
@@ -167,6 +186,10 @@ export class HostConnectionService {
     this.unsubTailscale = onTailscaleStatusChange((status: TailscaleStatus) => {
       this.onTailscaleStatusChanged(status);
     });
+  }
+
+  isClientEventsReady(hostId: string): boolean {
+    return this.clientEventsSync.isReady(hostId);
   }
 
   listHosts(): PairedHost[] {
@@ -302,6 +325,7 @@ export class HostConnectionService {
     this.relayServers.clearHost(host.id);
     this.pairedServerAsks.clearHost(host.id);
     this.notificationSync.clearHost(host.id);
+    this.clientEventsSync.clearHost(host.id);
     this.pathHealth.resetHost(host.id);
 
     const client = this.clients.get(host.id);
@@ -327,6 +351,7 @@ export class HostConnectionService {
     this.relayServers.clearAll();
     this.pairedServerAsks.clearAll();
     this.notificationSync.clearAll();
+    this.clientEventsSync.clearAll();
     this.clients.forEach((client: LogicalRpcTransport) => {
       client.onStateChange = () => {};
       client.close();
@@ -354,6 +379,7 @@ export class HostConnectionService {
       }
       const logical = this.clients.get(host.id);
       if (logical && logical.isAuthenticated()) {
+        this.clientEventsSync.ensureSubscribed(host.id);
         const activePath = this.activePaths.get(host.id);
         // Verify active socket on network change unless traffic just arrived within the last 3s.
         if (Date.now() - logical.lastInboundAt >= 3000) {
@@ -411,6 +437,7 @@ export class HostConnectionService {
     this.directProbe.stopAllProbes(false);
     this.dialService.clearBackgroundTimers();
     this.notificationSync.clearBackgroundTimers();
+    this.clientEventsSync.clearBackgroundTimers();
     this.relayLease.armBackgroundGraceTimers((): boolean => !this.foreground && !this.shuttingDown);
   }
 
@@ -431,6 +458,7 @@ export class HostConnectionService {
 
       const logical = this.clients.get(host.id);
       if (logical && logical.isAuthenticated()) {
+        this.clientEventsSync.ensureSubscribed(host.id);
         const activePath = this.activePaths.get(host.id);
         this.dialService.noteConnectedAppResume(host.id);
         // LAN replies in <50ms; bound half-open post-background LAN sockets well inside the 5s calm window.
@@ -529,6 +557,7 @@ export class HostConnectionService {
     const fromLiveDirect = wasAuthenticated && prevPath !== undefined && prevPath !== 'relay';
     const logical = this.getOrCreateLogical(hostId);
     logical.migrateTo(physical, path);
+    this.clientEventsSync.ensureSubscribed(hostId);
 
     this.activePaths.set(hostId, path);
     this.onPathChange(hostId, path);

@@ -157,6 +157,7 @@ export struct FeedTabView {
       botId: strip.botId,
       botItemUid: strip.botItemUid,
       askEventId: strip.askEventId,
+      othersLastEventId: strip.othersLastEventId,
       decisionIndex: strip.decisionIndex,
       accessRequestId: strip.accessRequestId,
       promptText: maskedPrompt,

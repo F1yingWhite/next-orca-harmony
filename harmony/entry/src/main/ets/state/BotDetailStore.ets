@@ -21,6 +21,7 @@ import { t } from '../i18n/harmony-i18n';
 import { BotChatEntry, BotItemEntry, HomeRow } from '../mobile/orca-mobile';
 import { PairedHost } from '../persistence/host-store';
 import { SystemKitsFacade } from '../platform/contracts';
+import { RpcRefusal } from '../protocol/reply-readers';
 import { CatalogStore } from './CatalogStore';
 import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
 import { getDemoShowcaseBotDetail } from './demo-showcase-data';
@@ -42,6 +43,7 @@ export class BotDetailStore {
   @Trace botDetailItemsSupported: boolean = true;
   @Trace botDetailChatsSupported: boolean = true;
   @Trace botActionBusy: boolean = false;
+  @Trace itemsRefreshSeq: number = 0;
 
   private botDetailRevision: number = 0;
   private botAutomationsRevision: number = 0;
@@ -91,7 +93,7 @@ export class BotDetailStore {
     await this.loadBotDetail(hostId, botId);
   }
 
-  async loadBotDetail(hostId: string, botId: string): Promise<void> {
+  async loadBotDetail(hostId: string, botId: string, silent: boolean = false): Promise<void> {
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const bundle = getDemoShowcaseBotDetail(hostId, botId, this.settingsState.language);
       this.activeBotHostId = hostId;
@@ -105,6 +107,7 @@ export class BotDetailStore {
       this.botDetailError = '';
       this.botDetailLoading = false;
       this.botDetailAutomationsLoading = false;
+      this.itemsRefreshSeq++;
       this.bridge.notify();
       return;
     }
@@ -114,39 +117,75 @@ export class BotDetailStore {
     const revision = ++this.botDetailRevision;
     this.activeBotHostId = hostId;
     this.activeBotId = botId;
-    this.botDetailLoading = true;
-    this.botDetailError = '';
-    this.bridge.notify();
+    if (!silent) {
+      this.botDetailLoading = true;
+      this.botDetailError = '';
+      this.bridge.notify();
+    }
     try {
       const host = this.catalogStore.hosts.find((item: PairedHost) => item.id === hostId);
       if (host && !this.catalogStore.connectedIds.includes(hostId)) {
+        if (silent) {
+          return;
+        }
         await this.service.openHost(host);
       }
+      const bots = this.catalogStore.hostBotsByHost.get(hostId) ?? this.feedStore.feedBots;
+      const latestBotRow = bots.find((row: HomeRow) => row.botId === botId && row.hostId === hostId)
+        ?? bots.find((row: HomeRow) => row.botId === botId)
+        ?? this.activeBotRow;
       const snapshot = await loadBotDetailSnapshot(
         this.service.client(hostId),
         hostId,
         botId,
-        this.activeBotRow
+        latestBotRow
       );
       if (revision !== this.botDetailRevision) {
         return;
+      }
+      if (latestBotRow) {
+        this.activeBotRow = latestBotRow;
       }
       this.botDetailItems = snapshot.items;
       this.botDetailChats = snapshot.chats;
       this.botDetailSettings = snapshot.settings;
       this.botDetailItemsSupported = snapshot.itemsSupported;
       this.botDetailChatsSupported = snapshot.chatsSupported;
-      void this.loadBotAutomations(hostId, botId);
+      this.botDetailError = '';
+      this.itemsRefreshSeq++;
+      void this.loadBotAutomations(hostId, botId, silent);
     } catch (error) {
-      if (revision === this.botDetailRevision) {
+      if (revision === this.botDetailRevision && (!silent || this.botDetailItems.length === 0)) {
         this.botDetailError = (error as Error).message;
       }
     } finally {
       if (revision === this.botDetailRevision) {
-        this.botDetailLoading = false;
+        if (!silent) {
+          this.botDetailLoading = false;
+        }
         this.bridge.notify();
       }
     }
+  }
+
+  refreshActiveBotDetailIfMatching(hostId: string, botIds?: string[]): void {
+    if (!hostId || this.activeBotHostId !== hostId || !this.activeBotId) {
+      return;
+    }
+    if (botIds && botIds.length > 0 && !botIds.includes(this.activeBotId)) {
+      return;
+    }
+    void this.loadBotDetail(this.activeBotHostId, this.activeBotId, true);
+  }
+
+  refreshActiveBotAutomationsIfMatching(hostId: string, botIds?: string[]): void {
+    if (!hostId || this.activeBotHostId !== hostId || !this.activeBotId) {
+      return;
+    }
+    if (botIds && botIds.length > 0 && !botIds.includes(this.activeBotId)) {
+      return;
+    }
+    void this.loadBotAutomations(this.activeBotHostId, this.activeBotId, true);
   }
 
   reprojectOnLocaleChange(): void {
@@ -181,7 +220,7 @@ export class BotDetailStore {
     return count;
   }
 
-  async loadBotAutomations(hostId: string, botId: string): Promise<BotAutomationEntry[]> {
+  async loadBotAutomations(hostId: string, botId: string, silent: boolean = false): Promise<BotAutomationEntry[]> {
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const bundle = getDemoShowcaseBotDetail(hostId, botId, this.settingsState.language);
       this.botDetailAutomations = bundle.automations;
@@ -192,8 +231,10 @@ export class BotDetailStore {
       return [];
     }
     const revision = ++this.botAutomationsRevision;
-    this.botDetailAutomationsLoading = true;
-    this.bridge.notify();
+    if (!silent) {
+      this.botDetailAutomationsLoading = true;
+      this.bridge.notify();
+    }
     try {
       const bots = this.catalogStore.hostBotsByHost.get(hostId) ?? this.feedStore.feedBots;
       const botRow = bots.find((b: HomeRow) => b.botId === botId && (b.hostId === hostId || !b.hostId))
@@ -322,12 +363,19 @@ export class BotDetailStore {
     try {
       await respondToBotItem(this.service.client(hostId), itemId, action, reply, extra);
       this.kits?.haptics.notify('success');
-      await this.loadBotDetail(hostId, botId);
+      this.feedStore.invalidateBotFeedStrips(hostId, botId ? [botId] : undefined);
+      await this.loadBotDetail(hostId, botId, true);
       await this.feedStore.loadFeedBots(hostId, true);
       this.feedStore.recomputeBadgeCounts();
+      void this.feedStore.refreshFeed(false, true);
       return true;
     } catch (error) {
       this.bridge.setBanner((error as Error).message, true);
+      if (error instanceof RpcRefusal && (error.code === 'item_changed' || error.code === 'item_closed')) {
+        this.feedStore.invalidateBotFeedStrips(hostId, botId ? [botId] : undefined);
+        void this.loadBotDetail(hostId, botId, true);
+        void this.feedStore.loadFeedBots(hostId, true).then(() => this.feedStore.refreshFeed(false, true));
+      }
       return false;
     } finally {
       this.botActionBusy = false;

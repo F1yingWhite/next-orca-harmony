@@ -1,6 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { loadSessions, SessionTab, Workspace } from '../application/agent-catalog-service';
+import { readSessionPromptSnapshot } from '../application/feed-action-service';
 import {
   cancelChatTurn,
   ChatRow,
@@ -2070,12 +2071,14 @@ export class SessionStore {
       return;
     }
     const revision = this.chatRevision;
+    let shouldReconcile = false;
     this.sending = true;
     this.bridge.notify();
     try {
       const request = approvalRequest(session.providerId, this.chatFence, card.itemId, card.revision, choice.send, util.generateRandomUUID());
       const response = readResult(await this.service.client(host.id).request('agentSession.respondToApproval', request));
       if (response['ok'] !== true) {
+        shouldReconcile = true;
         throw new Error(t('application.feedAction.approvalNotConfirmed'));
       }
       this.approvals = this.approvals.filter((item: ApprovalCard) => item.itemId !== card.itemId);
@@ -2083,6 +2086,7 @@ export class SessionStore {
       this.kits?.haptics.notify('success');
       void this.service.refresh(host.id).catch(() => {});
     } catch (error) {
+      shouldReconcile = true;
       if (revision === this.chatRevision) {
         this.bridge.setBanner((error as Error).message, true);
       }
@@ -2093,6 +2097,8 @@ export class SessionStore {
         this.approvals = [];
         this.questions = [];
         await this.refreshChat(++this.chatRevision);
+      } else if (revision === this.chatRevision && shouldReconcile) {
+        await this.reconcileOpenChatPrompts(revision);
       }
       this.sending = false;
       this.bridge.notify();
@@ -2112,12 +2118,14 @@ export class SessionStore {
       return;
     }
     const revision = this.chatRevision;
+    let shouldReconcile = false;
     this.sending = true;
     this.bridge.notify();
     try {
       const request = questionRequest(session.providerId, this.chatFence, card.itemId, card.revision, answers, util.generateRandomUUID());
       const response = readResult(await this.service.client(host.id).request('agentSession.respondToQuestion', request));
       if (response['ok'] !== true) {
+        shouldReconcile = true;
         throw new Error(t('application.feedAction.answerNotConfirmed'));
       }
       this.questions = this.questions.filter((item: QuestionCard) => item.itemId !== card.itemId);
@@ -2125,6 +2133,7 @@ export class SessionStore {
       this.kits?.haptics.notify('success');
       void this.service.refresh(host.id).catch(() => {});
     } catch (error) {
+      shouldReconcile = true;
       if (revision === this.chatRevision) {
         this.bridge.setBanner((error as Error).message, true);
       }
@@ -2135,9 +2144,42 @@ export class SessionStore {
         this.approvals = [];
         this.questions = [];
         await this.refreshChat(++this.chatRevision);
+      } else if (revision === this.chatRevision && shouldReconcile) {
+        await this.reconcileOpenChatPrompts(revision);
       }
       this.sending = false;
       this.bridge.notify();
+    }
+  }
+
+  private async reconcileOpenChatPrompts(revision: number): Promise<void> {
+    const host = this.catalogStore.currentHost;
+    const session = this.currentSession;
+    if (
+      revision !== this.chatRevision ||
+      !host ||
+      !session ||
+      !this.service ||
+      !this.chatMode ||
+      session.terminal ||
+      !session.providerId
+    ) {
+      return;
+    }
+    try {
+      const snap = await readSessionPromptSnapshot(this.service.client(host.id), session.providerId);
+      if (!snap || revision !== this.chatRevision) {
+        return;
+      }
+      this.approvals = snap.approvals;
+      this.questions = snap.questions;
+      if (snap.fence >= 0) {
+        this.chatFence = snap.fence;
+      }
+      this.syncOpenSessionLiveViewState();
+      this.bridge.notifyChatStream();
+    } catch {
+      // Best-effort prompt reconciliation on failure
     }
   }
 

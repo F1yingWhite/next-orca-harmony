@@ -18,6 +18,8 @@
       "questionExpired": "Question expired; please refresh",
       "answerNotConfirmed": "Answer not confirmed",
       "questionUpdated": "Question updated; review and reply again",
+      "itemClosed": "This item is already closed",
+      "noLongerWaiting": "This item is no longer waiting on that question",
       "replyEmpty": "Reply cannot be empty"
     },
     "workspaceCreate": {

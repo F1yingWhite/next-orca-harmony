@@ -45,7 +45,12 @@ const EXACT_IDEMPOTENT_METHODS: Set<string> = new Set([
   'agentSession.history',
   'agentSession.currentRequests',
   'agentSession.createSupport',
-  'runtime.clientCapabilities.update'
+  'runtime.clientCapabilities.update',
+  'bots.items.owner.show'
+]);
+
+const EXACT_NON_IDEMPOTENT_METHODS: Set<string> = new Set([
+  'bots.items.owner.status'
 ]);
 
 const MUTATION_KEYWORDS: string[] = [
@@ -86,6 +91,9 @@ const MUTATION_KEYWORDS: string[] = [
 ];
 
 export function isIdempotentReadMethod(method: string): boolean {
+  if (EXACT_NON_IDEMPOTENT_METHODS.has(method)) {
+    return false;
+  }
   if (EXACT_IDEMPOTENT_METHODS.has(method)) {
     return true;
   }

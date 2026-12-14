@@ -74,8 +74,10 @@ export type HarmonyI18nKey =
   | "application.feedAction.botAccessRequestState"
   | "application.feedAction.botAccessRequestTitle"
   | "application.feedAction.completedUnread"
+  | "application.feedAction.itemClosed"
   | "application.feedAction.markRead"
   | "application.feedAction.needsYou"
+  | "application.feedAction.noLongerWaiting"
   | "application.feedAction.openChat"
   | "application.feedAction.pause"
   | "application.feedAction.questionExpired"
@@ -467,7 +469,9 @@ export type HarmonyI18nKey =
   | "bots.harmony.itemDetail.voiceInput"
   | "bots.harmony.itemDetail.waitingOn"
   | "bots.harmony.itemsSheet.defaultItemTitle"
+  | "bots.harmony.itemsSheet.itemClosed"
   | "bots.harmony.itemsSheet.noClosed"
+  | "bots.harmony.itemsSheet.noLongerWaiting"
   | "bots.harmony.itemsSheet.nothingNeedsYou"
   | "bots.harmony.itemsSheet.openCount"
   | "bots.harmony.itemsSheet.questionUpdated"
@@ -482,6 +486,7 @@ export type HarmonyI18nKey =
   | "bots.harmony.itemsSheet.title"
   | "bots.harmony.itemsSheet.unsupportedSubtitle"
   | "bots.harmony.itemsSheet.unsupportedTitle"
+  | "bots.harmony.itemsSheet.waitingNoteRequired"
   | "bots.harmony.newSheet.agent"
   | "bots.harmony.newSheet.avatarSubtitle"
   | "bots.harmony.newSheet.avatarTitle"
@@ -2255,8 +2260,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "application.feedAction.botAccessRequestState": "Access request",
   "application.feedAction.botAccessRequestTitle": "Bot access request",
   "application.feedAction.completedUnread": "Completed · Unread",
+  "application.feedAction.itemClosed": "This item is already closed",
   "application.feedAction.markRead": "Mark as read",
   "application.feedAction.needsYou": "Needs you",
+  "application.feedAction.noLongerWaiting": "This item is no longer waiting on that question",
   "application.feedAction.openChat": "Open Chat",
   "application.feedAction.pause": "Pause",
   "application.feedAction.questionExpired": "Question expired; please refresh",
@@ -2648,7 +2655,9 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.itemDetail.voiceInput": "Voice input",
   "bots.harmony.itemDetail.waitingOn": "Waiting on",
   "bots.harmony.itemsSheet.defaultItemTitle": "Bot item",
+  "bots.harmony.itemsSheet.itemClosed": "This item is already closed.",
   "bots.harmony.itemsSheet.noClosed": "No closed items",
+  "bots.harmony.itemsSheet.noLongerWaiting": "This item is no longer waiting on that question.",
   "bots.harmony.itemsSheet.nothingNeedsYou": "Nothing needs you",
   "bots.harmony.itemsSheet.openCount": "{{count}} open",
   "bots.harmony.itemsSheet.questionUpdated": "The agent asked a new question. Read it, then reply.",
@@ -2663,6 +2672,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.itemsSheet.title": "Items",
   "bots.harmony.itemsSheet.unsupportedSubtitle": "Update Orca Desktop to manage bot items here.",
   "bots.harmony.itemsSheet.unsupportedTitle": "Items not supported on this device",
+  "bots.harmony.itemsSheet.waitingNoteRequired": "Enter what this item is waiting on in the reply box first.",
   "bots.harmony.newSheet.agent": "Agent",
   "bots.harmony.newSheet.avatarSubtitle": "Pick a mascot and accent color",
   "bots.harmony.newSheet.avatarTitle": "Mascot Avatar",

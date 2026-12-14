@@ -108,8 +108,10 @@
       "botAccessRequestState": "请求访问",
       "botAccessRequestTitle": "Bot 访问请求",
       "completedUnread": "已完成 · 未读",
+      "itemClosed": "该事项已关闭",
       "markRead": "标为已读",
       "needsYou": "待你处理",
+      "noLongerWaiting": "该事项已不再等待此问题的回复",
       "openChat": "打开对话",
       "pause": "暂停",
       "questionExpired": "问题上下文已过期，请刷新",
@@ -577,7 +579,9 @@
       },
       "itemsSheet": {
         "defaultItemTitle": "待处理事项",
+        "itemClosed": "该事项已关闭",
         "noClosed": "暂无已关闭事项",
+        "noLongerWaiting": "该事项已不再等待此问题的回复",
         "nothingNeedsYou": "暂无待处理项",
         "openCount": "{{count}} 项未关闭",
         "questionUpdated": "问题已更新，请重新查看后再回复",
@@ -591,7 +595,8 @@
         "sectionWaiting": "等待中",
         "title": "待处理事项",
         "unsupportedSubtitle": "升级 Orca 桌面端后即可在此处理 Bot 待办事项。",
-        "unsupportedTitle": "Orca 桌面端暂不支持待处理事项"
+        "unsupportedTitle": "Orca 桌面端暂不支持待处理事项",
+        "waitingNoteRequired": "请先在回复框中输入等待说明"
       },
       "newSheet": {
         "agent": "底层智能体",

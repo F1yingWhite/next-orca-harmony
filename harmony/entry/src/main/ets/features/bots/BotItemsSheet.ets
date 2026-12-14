@@ -20,6 +20,7 @@ import {
   HomeRow
 } from '../../mobile/orca-mobile';
 import { systemKits } from '../../platform/system-kits-facade';
+import { RpcRefusal } from '../../protocol/reply-readers';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
@@ -64,25 +65,112 @@ export struct BotItemsSheet {
   @Local private hydratedAsks: Record<string, BotItemOpenAsk> = {};
   @Local private hydratingUids: string[] = [];
   @Local private busyItemUid: string = '';
+  private lastSelectedUpdatedAt: number = 0;
+  private lastSelectedStatus: string = '';
+  private lastSelectedEventId: string = '';
+  private lastItemsRefreshSeq: number = 0;
+  private pendingRequestKey: string = '';
+  private pendingRequestId: string = '';
 
   @Computed
   private get trackedBotItems(): BotItemEntry[] {
     return this.store.botDetailItems;
   }
 
+  @Computed
+  private get trackedItemsRefreshSeq(): number {
+    return this.store.botDetailStore.itemsRefreshSeq;
+  }
+
   aboutToAppear(): void {
+    this.lastItemsRefreshSeq = this.trackedItemsRefreshSeq;
     this.hydrateOpenNeedsYouAsks();
   }
 
-  @Monitor('trackedBotItems', 'rev')
+  private setHydratedAsk(uid: string, ask: BotItemOpenAsk | null): void {
+    const hadExisting = this.hydratedAsks[uid] !== undefined;
+    if (!ask && !hadExisting) {
+      return;
+    }
+    const nextMap: Record<string, BotItemOpenAsk> = {};
+    for (const key of Object.keys(this.hydratedAsks)) {
+      if (key !== uid) {
+        nextMap[key] = this.hydratedAsks[key];
+      }
+    }
+    if (ask) {
+      nextMap[uid] = ask;
+    }
+    this.hydratedAsks = nextMap;
+  }
+
+  private pruneStaleHydratedAsks(): void {
+    const keys = Object.keys(this.hydratedAsks);
+    if (keys.length === 0) {
+      return;
+    }
+    const byUid: Map<string, BotItemEntry> = new Map();
+    for (const item of this.store.botDetailItems) {
+      byUid.set(item.uid, item);
+    }
+    let changed = false;
+    const nextMap: Record<string, BotItemOpenAsk> = {};
+    for (const uid of keys) {
+      const item = byUid.get(uid);
+      const cached = this.hydratedAsks[uid];
+      const stillNeedsYou = item !== undefined && botItemGroupOf(item) === 'needs_you';
+      const askStillMatches = !item?.question?.eventId || item.question.eventId === cached.askId;
+      if (stillNeedsYou && askStillMatches) {
+        nextMap[uid] = cached;
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.hydratedAsks = nextMap;
+    }
+  }
+
+  private stableRequestIdFor(itemUid: string, questionId: string, replyText: string): string {
+    const key = `${itemUid}|${questionId}|${replyText}`;
+    if (this.pendingRequestKey !== key || !this.pendingRequestId) {
+      this.pendingRequestKey = key;
+      this.pendingRequestId = util.generateRandomUUID();
+    }
+    return this.pendingRequestId;
+  }
+
+  private clearPendingRequestId(): void {
+    this.pendingRequestKey = '';
+    this.pendingRequestId = '';
+  }
+
+  @Monitor('trackedBotItems', 'trackedItemsRefreshSeq', 'rev')
   private onItemsChanged(): void {
+    this.pruneStaleHydratedAsks();
+    const seqChanged = this.trackedItemsRefreshSeq !== this.lastItemsRefreshSeq;
+    this.lastItemsRefreshSeq = this.trackedItemsRefreshSeq;
     if (this.selectedItemUid) {
       const refreshed = this.allOrderedItems.find((it: BotItemEntry) => it.uid === this.selectedItemUid) ?? null;
       this.selectedItemDetail = refreshed;
       if (!refreshed) {
         this.selectedItemUid = '';
+        this.lastSelectedUpdatedAt = 0;
+        this.lastSelectedStatus = '';
+        this.lastSelectedEventId = '';
+      } else {
+        const itemChanged = refreshed.updatedAt !== this.lastSelectedUpdatedAt ||
+          refreshed.status !== this.lastSelectedStatus ||
+          refreshed.othersLastEventId !== this.lastSelectedEventId;
+        if (itemChanged || seqChanged) {
+          this.lastSelectedUpdatedAt = refreshed.updatedAt;
+          this.lastSelectedStatus = refreshed.status;
+          this.lastSelectedEventId = refreshed.othersLastEventId;
+          void this.loadSelectedItemDetail(this.selectedItemUid);
+        }
       }
     }
+    this.hydrateOpenNeedsYouAsks();
   }
 
   @Computed
@@ -168,14 +256,10 @@ export struct BotItemsSheet {
       if (detail) {
         this.selectedItemDetail = detail.item;
         this.detailEvents = detail.events;
-        if (detail.openAsk) {
-          const nextMap: Record<string, BotItemOpenAsk> = {};
-          for (const key of Object.keys(this.hydratedAsks)) {
-            nextMap[key] = this.hydratedAsks[key];
-          }
-          nextMap[uid] = detail.openAsk;
-          this.hydratedAsks = nextMap;
-        }
+        this.lastSelectedUpdatedAt = detail.item.updatedAt;
+        this.lastSelectedStatus = detail.item.status;
+        this.lastSelectedEventId = detail.item.othersLastEventId;
+        this.setHydratedAsk(uid, detail.openAsk);
       }
     } finally {
       if (seq === this.detailLoadSeq) {
@@ -189,8 +273,12 @@ export struct BotItemsSheet {
     this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SMOOTH }, () => {
       this.selectedItemUid = item.uid;
       this.selectedItemDetail = item;
+      this.lastSelectedUpdatedAt = item.updatedAt;
+      this.lastSelectedStatus = item.status;
+      this.lastSelectedEventId = item.othersLastEventId;
       this.detailEvents = [];
       this.replyDraft = '';
+      this.clearPendingRequestId();
     });
     void this.loadSelectedItemDetail(item.uid);
     if (item.needsYou || item.status === 'needs_you') {
@@ -212,40 +300,41 @@ export struct BotItemsSheet {
     systemKits.haptics.impact('selection');
     this.selectedItemUid = nextItem.uid;
     this.selectedItemDetail = nextItem;
+    this.lastSelectedUpdatedAt = nextItem.updatedAt;
+    this.lastSelectedStatus = nextItem.status;
+    this.lastSelectedEventId = nextItem.othersLastEventId;
     this.detailEvents = [];
     this.replyDraft = '';
+    this.clearPendingRequestId();
     void this.loadSelectedItemDetail(nextItem.uid);
     if (nextItem.needsYou || nextItem.status === 'needs_you') {
       this.hydrateOpenNeedsYouAsks();
     }
   }
 
-  private hydrateOpenNeedsYouAsks(): void {
+  private hydrateOpenNeedsYouAsks(force: boolean = false): void {
+    this.pruneStaleHydratedAsks();
     if (!this.store.service || !this.hostId) {
       return;
     }
     const client = this.store.service.client(this.hostId);
     for (const item of this.needsYouItems) {
-      if (item.question && item.question.decisions.length > 0) {
+      if (item.question && item.question.decisions.length > 0 && !force) {
         continue;
       }
-      if (this.hydratedAsks[item.uid] || this.hydratingUids.includes(item.uid)) {
+      if ((!force && this.hydratedAsks[item.uid]) || this.hydratingUids.includes(item.uid)) {
         continue;
       }
       this.hydratingUids = this.hydratingUids.concat(item.uid);
       void readBotItemOpenAsk(client, item.uid, this.botId || undefined)
         .then((ask: BotItemOpenAsk | null) => {
-          if (ask) {
-            const nextMap: Record<string, BotItemOpenAsk> = {};
-            for (const key of Object.keys(this.hydratedAsks)) {
-              nextMap[key] = this.hydratedAsks[key];
-            }
-            nextMap[item.uid] = ask;
-            this.hydratedAsks = nextMap;
-          }
+          this.setHydratedAsk(item.uid, ask);
         })
         .catch(() => {
           // Non-fatal ask hydration failure
+        })
+        .finally(() => {
+          this.hydratingUids = this.hydratingUids.filter((u: string) => u !== item.uid);
         });
     }
   }
@@ -288,6 +377,41 @@ export struct BotItemsSheet {
     return caps.includes(BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY);
   }
 
+  private async reconcileStaleItem(
+    item: BotItemEntry,
+    message: string,
+    preserveText?: string,
+    prefetchedDetail?: BotItemDetailResult | null
+  ): Promise<void> {
+    this.clearPendingRequestId();
+    if (preserveText && preserveText.trim().length > 0 && this.replyDraft.trim().length === 0) {
+      this.replyDraft = preserveText;
+    }
+    this.store.setBanner(message, true);
+    let detail: BotItemDetailResult | null = prefetchedDetail ?? null;
+    if (!detail && this.store.service && this.hostId) {
+      try {
+        detail = await readBotItemDetail(this.store.service.client(this.hostId), item.uid);
+      } catch {
+        detail = null;
+      }
+    }
+    if (detail) {
+      if (this.selectedItemUid === item.uid) {
+        this.selectedItemDetail = detail.item;
+        this.detailEvents = detail.events;
+        this.lastSelectedUpdatedAt = detail.item.updatedAt;
+        this.lastSelectedStatus = detail.item.status;
+        this.lastSelectedEventId = detail.item.othersLastEventId;
+      }
+      this.setHydratedAsk(item.uid, detail.openAsk);
+    }
+    this.store.feedStore.invalidateBotFeedStrips(this.hostId, this.botId ? [this.botId] : undefined);
+    await this.store.loadBotDetail(this.hostId, this.botId, true);
+    void this.store.loadFeedBots(this.hostId, true).then(() => this.store.refreshFeed(false, true));
+    this.hydrateOpenNeedsYouAsks(true);
+  }
+
   private async runItemAction(
     item: BotItemEntry,
     action: string,
@@ -298,28 +422,51 @@ export struct BotItemsSheet {
     if (this.busyItemUid || this.store.botActionBusy || !this.hostId) {
       return;
     }
+    if (action === 'waiting' && !(replyText ?? '').trim()) {
+      this.store.setBanner(t('bots.harmony.itemsSheet.waitingNoteRequired'), true);
+      return;
+    }
     systemKits.haptics.impact('medium');
     this.busyItemUid = item.uid;
     try {
-      if (action === 'reply' && questionId && this.store.service) {
+      if (action === 'reply' && this.store.service) {
         const client = this.store.service.client(this.hostId);
-        const freshAsk = await readBotItemOpenAsk(client, item.uid, this.botId || undefined).catch(() => null);
-        if (freshAsk && freshAsk.askId && freshAsk.askId !== questionId) {
-          this.store.setBanner(t('bots.harmony.itemsSheet.questionUpdated'), true);
-          await this.store.loadBotDetail(this.hostId, this.botId);
-          return;
+        if (questionId) {
+          const detail = await readBotItemDetail(client, item.uid).catch(() => null);
+          if (detail) {
+            if (isClosedBotItemStatus(detail.item.status)) {
+              await this.reconcileStaleItem(item, t('bots.harmony.itemsSheet.itemClosed'), replyText, detail);
+              return;
+            }
+            if (!detail.openAsk) {
+              await this.reconcileStaleItem(item, t('bots.harmony.itemsSheet.noLongerWaiting'), replyText, detail);
+              return;
+            }
+            if (detail.openAsk.askId && detail.openAsk.askId !== questionId) {
+              await this.reconcileStaleItem(item, t('bots.harmony.itemsSheet.questionUpdated'), replyText, detail);
+              return;
+            }
+          }
         }
+        const requestId = this.stableRequestIdFor(item.uid, questionId ?? '', (replyText ?? '').trim());
         await respondToBotItem(client, item.uid, 'reply', replyText, {
-          questionId: questionId,
-          requestId: util.generateRandomUUID(),
+          questionId: questionId || undefined,
+          requestId: requestId,
           othersLastEventId: item.othersLastEventId || undefined,
           skipped: skipped && skipped.length > 0 && this.hostCanSkipAsk() ? skipped : undefined
         });
+        this.clearPendingRequestId();
+        this.replyDraft = '';
         systemKits.haptics.notify('success');
-        await this.store.loadBotDetail(this.hostId, this.botId);
-        void this.store.loadFeedBots(this.hostId);
+        this.store.feedStore.invalidateBotFeedStrips(this.hostId, this.botId ? [this.botId] : undefined);
+        await this.store.loadBotDetail(this.hostId, this.botId, true);
+        void this.store.loadFeedBots(this.hostId, true).then(() => this.store.refreshFeed(false, true));
+        this.hydrateOpenNeedsYouAsks(true);
+        if (this.selectedItemUid === item.uid) {
+          void this.loadSelectedItemDetail(item.uid);
+        }
       } else {
-        await this.store.respondBotItem(
+        const ok = await this.store.respondBotItem(
           this.hostId,
           this.botId,
           item.uid,
@@ -327,14 +474,23 @@ export struct BotItemsSheet {
           replyText,
           action === 'snooze' ? { othersLastEventId: item.othersLastEventId || undefined } : undefined
         );
-      }
-      this.replyDraft = '';
-      this.hydrateOpenNeedsYouAsks();
-      if (this.selectedItemUid === item.uid) {
-        void this.loadSelectedItemDetail(item.uid);
+        if (ok) {
+          this.clearPendingRequestId();
+          if (action === 'waiting' && (replyText ?? '').trim().length > 0) {
+            this.replyDraft = '';
+          }
+          this.hydrateOpenNeedsYouAsks(true);
+        }
+        if (this.selectedItemUid === item.uid) {
+          void this.loadSelectedItemDetail(item.uid);
+        }
       }
     } catch (error) {
-      this.store.setBanner((error as Error).message, true);
+      if (error instanceof RpcRefusal && (error.code === 'item_changed' || error.code === 'item_closed')) {
+        await this.reconcileStaleItem(item, error.message, replyText);
+      } else {
+        this.store.setBanner((error as Error).message, true);
+      }
     } finally {
       this.busyItemUid = '';
     }
@@ -620,7 +776,7 @@ export struct BotItemsSheet {
             onTap: () => {
               if (this.hostId && this.botId) {
                 void this.store.loadBotDetail(this.hostId, this.botId).then(() => {
-                  this.hydrateOpenNeedsYouAsks();
+                  this.hydrateOpenNeedsYouAsks(true);
                 });
               }
             }

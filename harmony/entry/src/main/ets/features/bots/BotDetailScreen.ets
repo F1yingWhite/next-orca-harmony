@@ -1,5 +1,6 @@
 import { SessionTab } from '../../application/agent-catalog-service';
 import {
+  BotItemRespondExtra,
   BotNotificationsPatchBase,
   BotSettingsData,
   BotSettingsPatch,
@@ -379,21 +380,36 @@ export struct BotDetailScreen {
     });
   }
 
-  private async handleItemAction(item: BotItemEntry, action: string, reply?: string): Promise<void> {
+  private async handleItemAction(
+    item: BotItemEntry,
+    action: string,
+    reply?: string,
+    requestId?: string
+  ): Promise<boolean> {
     const hId = this.effectiveHostId();
     const bId = this.effectiveBotId();
     systemKits.haptics.impact('medium');
+    let extra: BotItemRespondExtra | undefined = undefined;
+    if (action === 'snooze') {
+      extra = { othersLastEventId: item.othersLastEventId || undefined };
+    } else if (action === 'reply') {
+      extra = {
+        questionId: item.question?.eventId || undefined,
+        requestId: requestId || undefined
+      };
+    }
     const ok = await this.store.respondBotItem(
       hId,
       bId,
       item.uid,
       action,
       reply,
-      action === 'snooze' ? { othersLastEventId: item.othersLastEventId || undefined } : undefined
+      extra
     );
     if (ok) {
       systemKits.haptics.notify('success');
     }
+    return ok;
   }
 
   private async saveProfileSettings(): Promise<void> {
@@ -755,8 +771,13 @@ export struct BotDetailScreen {
           onOpenLinkedChat: (chatId: string) => {
             void this.openItemChat(chatId);
           },
-          onItemAction: async (item: BotItemEntry, action: string, reply?: string): Promise<void> => {
-            await this.handleItemAction(item, action, reply);
+          onItemAction: async (
+            item: BotItemEntry,
+            action: string,
+            reply?: string,
+            requestId?: string
+          ): Promise<boolean> => {
+            return await this.handleItemAction(item, action, reply, requestId);
           },
           onDictationError: (message: string) => {
             this.store.setBanner(message, true);
