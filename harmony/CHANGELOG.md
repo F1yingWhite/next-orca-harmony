@@ -3,6 +3,20 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+## [0.1.18] - 2026-12-15
+
+### 中文更新说明
+
+- 新增引用回复（Quote-reply，#15）：支持在任意消息正文（含 Bot/用户/定时任务/计划）及展开的工具调用 Input/Output 中长按划词「引用回复」，也支持整条消息长按或回复底部快捷按钮一键引用。
+- 输入框新增引用预览条：展示引用来源与 2 行内容摘要，自动聚焦输入框，支持随时取消；发送时以标准 Markdown 引用块随追问一并送往宿主/智能体，发出的用户消息气泡顶部显示「引用回复」标识。
+- 优化华为应用市场与 AppTest 邀请测试应用简介，补充「Orca 桌面端配套客户端」关键词以提升搜索可见度。
+
+### English Release Notes
+
+- Added Quote-reply (#15): long-press and select text in any message (assistant/user/automation/plan) or expanded tool-call input/output to quote into the composer, plus whole-message context menu and quick reply-bar actions.
+- Added a composer quote preview strip with source label, 2-line excerpt, auto-focus, and clear button; outgoing messages send standard Markdown blockquotes to the host/agent and display a "Replying to" header on the user bubble.
+- Updated AppGallery / AppTest store metadata with Orca Desktop companion keywords for better search discoverability.
+
 ## [0.1.17] - 2026-12-14
 
 ### 中文更新说明
