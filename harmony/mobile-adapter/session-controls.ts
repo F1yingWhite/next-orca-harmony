@@ -31,7 +31,6 @@ import type {
   AgentJournalRenderItem
 } from '../../src/shared/agent-session/journal/agent-session-journal-types'
 import type { AgentSessionHistoryPage } from '../../src/shared/agent-session/agent-session-wire'
-import { resolveMobileTerminalTabSmartKeys } from '../../mobile/src/session/tabs/mobile-terminal-tab-agent'
 import { WorkerApprovalsFrame } from '../../src/shared/orchestration/orchestration-crew'
 import {
   AGENT_SESSION_TURN_ITEM_CAPABILITY,
@@ -241,16 +240,7 @@ export const approvalRequest = (
     uuid
   )
 
-export { AGENT_SMART_KEY_STEP_MS as smartKeyDelay } from '../../src/shared/terminal/input/agent-smart-keys'
-export const smartKeys = (
-  tab: Parameters<typeof resolveMobileTerminalTabSmartKeys>[0],
-  terminals: Parameters<typeof resolveMobileTerminalTabSmartKeys>[1] = []
-) =>
-  resolveMobileTerminalTabSmartKeys(tab, terminals)?.keys.map((k) => ({
-    id: k.id,
-    label: k.name ? `${translate(`session.smartKeys.${k.name}`, k.name)} ${k.combo}` : k.combo,
-    writes: k.writes
-  })) ?? []
+export { smartKeyDelay, smartKeys, terminalKeyProfile } from './terminal-smart-keys'
 export {
   ORCHESTRATION_CONTRACT_VERSION as workerContract,
   ORCHESTRATION_PAIRED_WORKER_APPROVALS_RUNTIME_CAPABILITY as workerCapability

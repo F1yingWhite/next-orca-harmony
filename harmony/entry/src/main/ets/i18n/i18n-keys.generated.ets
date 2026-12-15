@@ -679,7 +679,10 @@ export type HarmonyI18nKey =
   | "home.botsFilter.needsYou"
   | "home.botsFilter.pausedOnly"
   | "home.computers.pairComputer"
+  | "home.createSession.chatUnavailable"
   | "home.createSession.connected"
+  | "home.createSession.emptyPrompt"
+  | "home.createSession.emptyTitle"
   | "home.createSession.initialPrompt"
   | "home.createSession.initialPromptPlaceholder"
   | "home.createSession.newWorkspaceEllipsis"
@@ -2021,18 +2024,26 @@ export type HarmonyI18nKey =
   | "terminal.keyDock.clearInput"
   | "terminal.keyDock.clipboardDeniedManual"
   | "terminal.keyDock.commandPlaceholder"
+  | "terminal.keyDock.confirmInterrupt"
   | "terminal.keyDock.customLabelPlaceholder"
   | "terminal.keyDock.customSequencePlaceholder"
   | "terminal.keyDock.customShortcuts"
+  | "terminal.keyDock.customTab"
   | "terminal.keyDock.deleteShortcut"
   | "terminal.keyDock.desktopDisconnected"
   | "terminal.keyDock.done"
   | "terminal.keyDock.dpadController"
+  | "terminal.keyDock.draftLabel"
   | "terminal.keyDock.enter"
+  | "terminal.keyDock.expandSide"
   | "terminal.keyDock.functionKeys"
   | "terminal.keyDock.hideKeyboard"
+  | "terminal.keyDock.keyTab"
   | "terminal.keyDock.keys"
   | "terminal.keyDock.moreKeys"
+  | "terminal.keyDock.nextSide"
+  | "terminal.keyDock.prevSide"
+  | "terminal.keyDock.recommended"
   | "terminal.keyDock.scrollBottom"
   | "terminal.keyDock.selectAll"
   | "terminal.keyDock.selectAllText"
@@ -2040,7 +2051,10 @@ export type HarmonyI18nKey =
   | "terminal.keyDock.sendEnter"
   | "terminal.keyDock.sendToTerminal"
   | "terminal.keyDock.shortcuts"
+  | "terminal.keyDock.sideReturn"
+  | "terminal.keyDock.singleLetter"
   | "terminal.keyDock.smartActions"
+  | "terminal.keyDock.snippet"
   | "terminal.keyDock.toggleKeyboard"
   | "terminal.pane.closeSplit"
   | "terminal.pane.connecting"
@@ -2871,7 +2885,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.botsFilter.needsYou": "Needs you",
   "home.botsFilter.pausedOnly": "Paused only",
   "home.computers.pairComputer": "Pair a device",
+  "home.createSession.chatUnavailable": "No Chat agents are available on this device. Use TUI instead.",
   "home.createSession.connected": "Connected",
+  "home.createSession.emptyPrompt": "There are no open sessions in this workspace. Start one?",
+  "home.createSession.emptyTitle": "New session",
   "home.createSession.initialPrompt": "Initial Prompt (optional)",
   "home.createSession.initialPromptPlaceholder": "Optional opening prompt; leave blank to open an empty session…",
   "home.createSession.newWorkspaceEllipsis": "New Workspace...",
@@ -4213,18 +4230,26 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "terminal.keyDock.clearInput": "Clear terminal input",
   "terminal.keyDock.clipboardDeniedManual": "Clipboard authorization failed; tap Paste again or long-press the terminal to paste",
   "terminal.keyDock.commandPlaceholder": "Type command, Enter to send…",
+  "terminal.keyDock.confirmInterrupt": "Send Ctrl+C (may interrupt a task)",
   "terminal.keyDock.customLabelPlaceholder": "Label (e.g. gs, Clear)",
   "terminal.keyDock.customSequencePlaceholder": "Key or command sequence",
   "terminal.keyDock.customShortcuts": "Custom shortcuts",
+  "terminal.keyDock.customTab": "Custom",
   "terminal.keyDock.deleteShortcut": "Delete {{label}}",
   "terminal.keyDock.desktopDisconnected": "Desktop disconnected; draft kept",
   "terminal.keyDock.done": "Done",
   "terminal.keyDock.dpadController": "D-Pad controller",
+  "terminal.keyDock.draftLabel": "Label (optional)",
   "terminal.keyDock.enter": "Enter",
+  "terminal.keyDock.expandSide": "Expand Tab",
   "terminal.keyDock.functionKeys": "Function keys",
   "terminal.keyDock.hideKeyboard": "Hide keyboard",
+  "terminal.keyDock.keyTab": "Keys",
   "terminal.keyDock.keys": "Keys",
   "terminal.keyDock.moreKeys": "More terminal keys",
+  "terminal.keyDock.nextSide": "Next",
+  "terminal.keyDock.prevSide": "Prev",
+  "terminal.keyDock.recommended": "Top",
   "terminal.keyDock.scrollBottom": "Bottom",
   "terminal.keyDock.selectAll": "Select all",
   "terminal.keyDock.selectAllText": "Select all",
@@ -4232,7 +4257,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "terminal.keyDock.sendEnter": "Send Enter",
   "terminal.keyDock.sendToTerminal": "Send to terminal",
   "terminal.keyDock.shortcuts": "Shortcuts",
+  "terminal.keyDock.sideReturn": "Side chat Ctrl+C",
+  "terminal.keyDock.singleLetter": "Enter a single letter",
   "terminal.keyDock.smartActions": "Smart actions",
+  "terminal.keyDock.snippet": "Text",
   "terminal.keyDock.toggleKeyboard": "Toggle keyboard",
   "terminal.pane.closeSplit": "Close split",
   "terminal.pane.connecting": "Connecting…",

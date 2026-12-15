@@ -5,6 +5,24 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.21] - 2026-12-15
+
+### 中文更新说明
+
+- 新增空工作区会话入口。点击项目后可选择 TUI 或 Chat，无需重新选择设备和项目。
+- 智能按键栏默认开启，新增 agy 旁问和 Swarm 看板快捷键。终端按键分组显示，支持自定义文本、Ctrl 和 Alt 组合键。
+- 调整手机和平板小窗的筛选卡片和按键尺寸，修复「我的」和设备页下拉刷新后无法自动收起的问题。
+- 修复长引用超出消息气泡边界，以及引用回复发送成功后输入框仍保留原文的问题。
+- 如需关闭智能按键栏，请前往「我的 → 终端」。
+
+### English Release Notes
+
+- Start a TUI or Chat session directly in an empty workspace without selecting the device or project again.
+- Smart keys are on by default. Added agy shortcuts for side questions and the Swarm board, grouped terminal keys, and custom text, Ctrl and Alt shortcuts.
+- Adjusted filters and touch targets on phones and in narrow tablet windows. Fixed pull-to-refresh getting stuck on Me and device screens.
+- Fixed long quotes overflowing message bubbles and reply text remaining in the composer after a successful send.
+- To turn off smart keys, open Me → Terminal.
+
 ## [0.1.20] - 2026-12-15
 
 ### 中文更新说明

@@ -6,6 +6,7 @@ import {
   sessionTabPaneKey,
   SmartKey,
   smartKeys,
+  terminalKeyProfile,
   WorktreeCatalogSnapshotClient
 } from '../mobile/orca-mobile';
 import { DirectTransport } from '../transport/direct-transport';
@@ -52,6 +53,7 @@ export class SessionTab {
   readonly status: string;
 
   readonly keys: SmartKey[];
+  readonly keyProfile: string;
   readonly isActive: boolean;
   readonly raw: Record<string,Object>;
   readonly isPinned:boolean;
@@ -62,7 +64,8 @@ export class SessionTab {
   readonly providerId: string;
   readonly transcriptPath: string;
 
-  constructor(id: string, title: string, terminal: string, status: string, agent: string, providerId: string, transcriptPath: string, paneKey: string, keys: SmartKey[] = [], isActive: boolean = false, terminalTheme?: Record<string,Object>,raw:Record<string,Object>={}) {
+  constructor(id: string, title: string, terminal: string, status: string, agent: string, providerId: string, transcriptPath: string, paneKey: string, keys: SmartKey[] = [], isActive: boolean = false, terminalTheme?: Record<string,Object>,raw:Record<string,Object>={}, keyProfile: string = '') {
+    this.keyProfile = keyProfile;
     this.raw=raw;this.isPinned=raw['isPinned']===true;this.isDirty=raw['isDirty']===true;
     this.terminalTheme = terminalTheme;
     this.isActive = isActive;
@@ -169,7 +172,7 @@ export async function loadSessions(client: DirectTransport, worktreeId: string):
       structured ? id : provider ? stringField(provider, 'id') : '',
       provider ? stringField(provider, 'transcriptPath') : '',
       agentStatus ? stringField(agentStatus, 'paneKey', paneKey) : paneKey, smartKeys(row, terminals), row['isActive'] === true,
-      row['terminalTheme'] as Record<string,Object>,row
+      row['terminalTheme'] as Record<string,Object>,row, terminalKeyProfile(row, terminals)
     );
   });
 }

@@ -163,7 +163,7 @@ export type KeyEntry = { id: string; label: string; bytes: string }
 
 export type ChatAgent = { id: string; label: string }
 
-export type SmartKey = { id: string; label: string; writes: string[] }
+export type SmartKey = { id: string; label: string; writes: string[]; primary?: boolean }
 
 export type CardAgent = {
   pane: string

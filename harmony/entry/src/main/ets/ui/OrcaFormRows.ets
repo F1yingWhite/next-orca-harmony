@@ -1,3 +1,4 @@
+import { getWindowMetrics, WindowMetricsState } from '../state/WindowMetricsState';
 import { systemKits } from '../platform/system-kits-facade';
 import { OrcaPillTone, OrcaToneColors, resolveOrcaPillColors } from './OrcaPrimitives';
 import { OrcaFeedback, OrcaIconSize, OrcaRadius, OrcaSpacing, OrcaTouch, OrcaTypography } from './OrcaTheme';
@@ -69,6 +70,13 @@ export struct OrcaToggleRow {
   @Param a11yLabel: string = '';
   @Event onChange: (value: boolean) => void = () => {};
 
+  private readonly metrics: WindowMetricsState = getWindowMetrics();
+
+  @Computed
+  private get compact(): boolean {
+    return this.grouped && this.metrics.windowBreakpoint === 'sm';
+  }
+
   build() {
     Column() {
       Row({ space: OrcaSpacing.MD }) {
@@ -99,8 +107,11 @@ export struct OrcaToggleRow {
           })
       }
       .width('100%')
-      .constraintSize({ minHeight: 56 })
-      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+      .constraintSize({ minHeight: this.compact ? OrcaTouch.MIN_TARGET : 56 })
+      .padding({
+        left: OrcaSpacing.LG, right: OrcaSpacing.LG,
+        top: this.compact ? OrcaSpacing.XSM : 10, bottom: this.compact ? OrcaSpacing.XSM : 10
+      })
       .backgroundColor(this.grouped ? Color.Transparent : $r('app.color.orca_card'))
       .borderRadius(this.grouped ? 0 : OrcaRadius.SURFACE)
       .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
@@ -132,6 +143,13 @@ export struct OrcaSelectRow {
   @Param a11yLabel: string = '';
   @Event onTap: () => void = () => {};
 
+  private readonly metrics: WindowMetricsState = getWindowMetrics();
+
+  @Computed
+  private get compact(): boolean {
+    return this.grouped && this.metrics.windowBreakpoint === 'sm';
+  }
+
   build() {
     Column() {
       Row({ space: OrcaSpacing.MD }) {
@@ -156,8 +174,11 @@ export struct OrcaSelectRow {
         }
       }
       .width('100%')
-      .constraintSize({ minHeight: 52 })
-      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+      .constraintSize({ minHeight: this.compact ? OrcaTouch.MIN_TARGET : 52 })
+      .padding({
+        left: OrcaSpacing.LG, right: OrcaSpacing.LG,
+        top: this.compact ? OrcaSpacing.XSM : 10, bottom: this.compact ? OrcaSpacing.XSM : 10
+      })
       .backgroundColor(this.grouped ? Color.Transparent : $r('app.color.orca_card'))
       .borderRadius(this.grouped ? 0 : OrcaRadius.SURFACE)
       .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)

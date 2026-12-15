@@ -340,15 +340,18 @@ export struct TasksScreen {
 
   private async handleRefresh(): Promise<void> {
     this.refreshing = true;
-    const hostId = this.store.taskHost || this.connectedHostsList[0]?.id || '';
-    if (hostId) {
-      if (!this.store.taskHydration || this.store.taskHost !== hostId) {
-        await this.store.hydrateTasksForHost(hostId);
-      } else {
-        await this.store.loadTasksForCurrentFilter(true);
+    try {
+      const hostId = this.store.taskHost || this.connectedHostsList[0]?.id || '';
+      if (hostId) {
+        if (!this.store.taskHydration || this.store.taskHost !== hostId) {
+          await this.store.hydrateTasksForHost(hostId);
+        } else {
+          await this.store.loadTasksForCurrentFilter(true);
+        }
       }
+    } finally {
+      this.refreshing = false;
     }
-    this.refreshing = false;
   }
 
   private openTaskDetail(item: TaskItemEntry): void {

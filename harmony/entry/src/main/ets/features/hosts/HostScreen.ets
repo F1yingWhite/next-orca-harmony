@@ -10,7 +10,8 @@ import { AppStore } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { connectionPathLabel } from '../../transport/transport-types';
-import { showConfirmDialog } from '../../ui/Feedback';
+import { NewAgentSessionSheet } from '../home/NewAgentSessionSheet';
+import { showConfirmDialog, showHarmonySnackBar } from '../../ui/Feedback';
 import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
 import { OrcaFilterChip, OrcaIconButton, OrcaPrimaryButton } from '../../ui/OrcaPrimitives';
 import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
@@ -48,6 +49,10 @@ export struct HostScreen {
   private readonly listScroller: Scroller = new Scroller();
 
   @Local private refreshing: boolean = false;
+  private openingWorkspace: boolean = false;
+  @Local private emptySheetOpen: boolean = false;
+  @Local private emptyWorkspace: Workspace | null = null;
+  @Local private emptyHostId: string = '';
   @Local private createSheet: boolean = false;
   @Local private createWorkspaceId: string = '';
   @Local private createAgentId: string = '';
@@ -78,8 +83,11 @@ export struct HostScreen {
 
   private async handleRefresh(): Promise<void> {
     this.refreshing = true;
-    await this.store.refreshCurrentHost();
-    this.refreshing = false;
+    try {
+      await this.store.refreshCurrentHost();
+    } finally {
+      this.refreshing = false;
+    }
   }
 
   private async refreshVisibleComputer(): Promise<void> {
@@ -512,13 +520,37 @@ export struct HostScreen {
     .hoverEffect(HoverEffect.Highlight)
     .accessibilityGroup(true)
     .onClick(() => {
-      void this.store.openCardPane(card.id, '').then((opened: boolean) => {
+      if (this.openingWorkspace || this.emptySheetOpen) {
+        return;
+      }
+      this.openingWorkspace = true;
+      const hostId = this.store.currentHost?.id ?? '';
+      void this.store.openCardPane(card.id, '', (workspace: Workspace) => {
+        this.emptyHostId = hostId;
+        this.emptyWorkspace = workspace;
+        this.emptySheetOpen = true;
+      }).then((opened: boolean) => {
         if (opened) {
           this.onOpenSession();
+        } else if (!this.emptySheetOpen && this.store.bannerMessage) {
+          showHarmonySnackBar(this.getUIContext(), this.store.bannerMessage, true);
         }
+      }).finally(() => {
+        this.openingWorkspace = false;
       });
     })
     .bindContextMenu(this.workspaceContextMenu(card), ResponseType.LongPress, orcaContextMenuOptions())
+  }
+
+  @Builder
+  private emptySessionSheet() {
+    NewAgentSessionSheet({
+      store: this.store,
+      rev: this.store.rev,
+      initialHostId: this.emptyHostId,
+      targetWorkspace: this.emptyWorkspace,
+      onClose: () => { this.emptySheetOpen = false; }
+    })
   }
 
   @Builder
@@ -887,6 +919,7 @@ export struct HostScreen {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_grouped'))
+    .bindSheet(this.emptySheetOpen!!, this.emptySessionSheet(), orcaSheetOptions(getWindowMetrics().windowBreakpoint))
     .bindSheet(this.qrSheetOpen!!, this.shareQrSheet(), orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT))
     .bindSheet(this.networkSheetOpen!!, this.networkSheet(), orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE))
   }

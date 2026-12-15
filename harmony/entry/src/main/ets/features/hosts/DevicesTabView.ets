@@ -57,6 +57,7 @@ export struct DevicesTabView {
   private readonly listScroller: Scroller = new Scroller();
 
   @Local private refreshing: boolean = false;
+  private refreshInFlight: boolean = false;
   @Local private reconnectingIds: string[] = [];
   @Local private networkSheetOpen: boolean = false;
   @Local private networkSheetHostId: string = '';
@@ -85,9 +86,10 @@ export struct DevicesTabView {
   }
 
   private async handleRefreshAll(): Promise<void> {
-    if (this.refreshing) {
+    if (this.refreshInFlight) {
       return;
     }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
@@ -99,6 +101,7 @@ export struct DevicesTabView {
         );
       }
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
     }
   }

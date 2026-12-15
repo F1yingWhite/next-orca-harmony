@@ -1,7 +1,18 @@
 import { BreakpointType } from '../navigation/Routes';
 import { systemKits } from '../platform/system-kits-facade';
-import { getWindowMetrics } from '../state/WindowMetricsState';
-import { OrcaFeedback, OrcaSpacing, OrcaTouch, OrcaTypography } from './OrcaTheme';
+import { getWindowMetrics, WindowMetricsState } from '../state/WindowMetricsState';
+import { OrcaFeedback, OrcaSpacing, OrcaTouch, OrcaTypography, safeBottomInset } from './OrcaTheme';
+
+export function filterSheetPadding(metrics: WindowMetricsState): Padding {
+  const compact = metrics.windowBreakpoint === 'sm';
+  const inset = compact ? OrcaSpacing.LG : OrcaSpacing.LGX;
+  return {
+    left: inset,
+    right: inset,
+    top: compact ? OrcaSpacing.SM : OrcaSpacing.LG,
+    bottom: safeBottomInset(metrics.navIndicatorHeightVp, compact ? OrcaSpacing.MD : OrcaSpacing.LGX)
+  };
+}
 
 export function orcaSheetOptions(
   breakpoint: BreakpointType,

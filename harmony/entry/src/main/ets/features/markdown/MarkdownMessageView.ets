@@ -490,7 +490,8 @@ export struct MarkdownMessageView {
     customSize?: number,
     customWeight?: FontWeight,
     customColor?: Resource,
-    fillWidth: boolean = false
+    fillWidth: boolean = false,
+    breakLongRuns: boolean = false
   ) {
     Text() {
       ForEach(parseInlineMarkdown(raw), (span: MdInlineSpan) => {
@@ -524,7 +525,7 @@ export struct MarkdownMessageView {
     }
     .width(fillWidth ? '100%' : undefined)
     .constraintSize({ maxWidth: '100%' })
-    .wordBreak(WordBreak.BREAK_WORD)
+    .wordBreak(breakLongRuns ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
     .fontSize(customSize ?? this.fontSize)
     .lineHeight(Math.round((customSize ?? this.fontSize) * 1.48))
     .fontWeight(customWeight ?? FontWeight.Normal)
@@ -720,22 +721,27 @@ export struct MarkdownMessageView {
                     .fontColor([$r('app.color.orca_blue')])
                   Text(t('session.markdown.replyingTo'))
                     .fontSize($r('app.float.orca_badge_size'))
+                    .layoutWeight(1)
+                    .constraintSize({ minWidth: 0 })
+                    .wordBreak(WordBreak.BREAK_WORD)
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.orca_blue'))
                 }
+                .width('100%')
                 .alignItems(VerticalAlign.Center)
               }
               ForEach(block.items, (qLine: string) => {
-                this.inlineTextView(qLine, Math.max(13, this.fontSize - 1), FontWeight.Normal, $r('app.color.orca_muted'), true)
+                this.inlineTextView(qLine, Math.max(13, this.fontSize - 1), FontWeight.Normal, $r('app.color.orca_muted'), true, true)
               }, (qLine: string, qIdx: number) => `q:${qIdx}:${qLine.length}`)
             }
             .layoutWeight(1)
-            .constraintSize({ minWidth: 0 })
+            .constraintSize({ minWidth: 0, maxWidth: '100%' })
             .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
           .constraintSize({ maxWidth: '100%' })
           .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+          .clip(true)
           .borderRadius(OrcaRadius.SURFACE)
           .backgroundColor($r('app.color.orca_chat_panel'))
           .border({ width: 0.5, color: $r('app.color.orca_border') })
@@ -755,7 +761,7 @@ export struct MarkdownMessageView {
         }
       }, (block: MdBlock, idx: number) => `${idx}:${block.kind}:${block.text.length}:${block.items.length}`)
     }
-    .width(this.role === 'user' ? undefined : '100%')
+    .width(this.role === 'user' && !this.content.trimStart().startsWith('>') ? undefined : '100%')
     .constraintSize({ maxWidth: '100%' })
     .alignItems(HorizontalAlign.Start)
     .padding(this.bubblePadding())
