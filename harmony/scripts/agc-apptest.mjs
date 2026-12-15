@@ -79,7 +79,7 @@ function finalizeInviteSummary({ resolvedTask, syncReadme, code, expireDate, ext
   return summary
 }
 
-async function handleUpload(cfg, flags, dryRun) {
+export async function handleUpload(cfg, flags, dryRun) {
   const filePath = typeof flags.file === 'string' ? resolve(flags.file) : ''
   if (!filePath || (!dryRun && !existsSync(filePath))) {
     throw new Error(`Missing --file <.app path>: ${filePath || '(empty)'}`)
@@ -261,7 +261,7 @@ async function agcWriteWithRetry(stepLabel, fn, maxAttempts = 24) {
   }
 }
 
-async function handleInviteTestSubmit(cfg, flags, dryRun) {
+export async function handleInviteTestSubmit(cfg, flags, dryRun) {
   const pkgId = typeof flags['pkg-id'] === 'string' ? flags['pkg-id'] : ''
   if (!pkgId && !dryRun) {
     throw new Error('Missing --pkg-id <pkgVersion> from upload result.')
@@ -356,7 +356,7 @@ async function handleInviteTestSubmit(cfg, flags, dryRun) {
     if (!versionId) {
       throw new Error(`Create test version did not return versionId: ${JSON.stringify(created)}`)
     }
-    console.log(`[agc:submit] Created test versionId: ${versionId}`)
+    console.log('[agc:submit] Created AppTest version')
   }
 
   const updateBody = {

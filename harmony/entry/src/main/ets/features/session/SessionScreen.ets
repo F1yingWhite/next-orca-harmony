@@ -81,7 +81,7 @@ import {
 import { hostOfflineDiagnosticText } from '../hosts/host-device-actions';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 import { LeaveDraftSheet } from '../composer/LeaveDraftSheet';
-import { ComposerQuote, formatQuotedPrompt, normalizeQuotedText } from '../composer/quote-reply';
+import { ComposerQuote, composerReceipt, formatQuotedPrompt, normalizeQuotedText } from '../composer/quote-state';
 import { QuickSlashCommand, RichComposer } from '../composer/RichComposer';
 import { TerminalPane } from '../terminal/TerminalPane';
 import {
@@ -1835,13 +1835,15 @@ export struct SessionScreen {
 
     const finalText = quote ? formatQuotedPrompt(quote, prompt) : prompt;
     const outcome = await this.store.sendText(finalText, enter, picked);
-    if (outcome !== 'accepted' || sessionKey !== this.trackedSessionKey) {
+    const receipt = composerReceipt(outcome === 'accepted', sessionKey === this.trackedSessionKey,
+      this.pendingQuote === quote, finalText !== text, this.store.draft === text);
+    if (!receipt.accepted) {
       return;
     }
-    if (this.pendingQuote === quote) {
+    if (receipt.clearQuote) {
       this.pendingQuote = null;
     }
-    if (finalText !== text && this.store.draft === text) {
+    if (receipt.clearDraft) {
       this.store.updateDraft('');
     }
     if (this.attachments === picked) {

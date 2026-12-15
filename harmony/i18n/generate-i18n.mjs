@@ -137,7 +137,7 @@ function walkSourceFiles(baseDir, skipRelSet) {
   return files
 }
 
-async function collectAdapterBundledDeps(root) {
+export async function collectAdapterBundledDeps(root) {
   const adapterDir = path.join(root, 'harmony', 'mobile-adapter')
   const entryPoint = path.join(adapterDir, 'mobile.ts')
   if (!existsSync(entryPoint)) {
@@ -229,10 +229,11 @@ export async function generateHarmonyI18n({
 
   const etsDir = path.join(root, 'harmony', 'entry', 'src', 'main', 'ets')
   const adapterDir = path.join(root, 'harmony', 'mobile-adapter')
+  const dependencies = await collectAdapterBundledDeps(root)
   const sourceFiles = [
     ...walkSourceFiles(etsDir, SKIP_ETS_FILES),
     ...walkSourceFiles(adapterDir, SKIP_ADAPTER_FILES),
-    ...(await collectAdapterBundledDeps(root))
+    ...dependencies
   ]
   const { literals, dynamicPrefixes } = collectReferencedKeyCandidates(sourceFiles)
 
@@ -371,7 +372,8 @@ export async function generateHarmonyI18n({
     issues: [],
     locales,
     keyCount: prunedEnEntries.size,
-    updated
+    updated,
+    dependencies
   }
 }
 

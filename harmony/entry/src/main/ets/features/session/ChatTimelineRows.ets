@@ -33,7 +33,8 @@ import {
   OrcaTypography
 } from '../../ui/OrcaTheme';
 import { BotAvatarView } from '../../ui/StatusViews';
-import { ComposerQuote, createQuoteEditMenuOptions } from '../composer/quote-reply';
+import { ComposerQuote } from '../composer/quote-state';
+import { createQuoteEditMenuOptions } from '../composer/quote-reply';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 
 const TRANSCRIPT_CHEVRON_SIZE: number = 14;
