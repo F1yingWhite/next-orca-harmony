@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,8 +20,8 @@ import {
 } from './deveco-toolchain.mjs'
 import { formatGitHubReleaseNotes, resolveReleaseNotes } from './release-notes.mjs'
 
-const GITHUB_REPO = 'warecast/next-orca-harmony'
-const UNSIGNED_HAP = resolve(
+export const GITHUB_REPO = 'warecast/next-orca-harmony'
+export const UNSIGNED_HAP = resolve(
   HARMONY_DIR,
   'entry/build/default/outputs/default/entry-default-unsigned.hap'
 )
@@ -75,7 +76,7 @@ function signArtifact(tc, env, storePwd, opts) {
   execFileSync(tc.javaBin, args, { env, stdio: 'inherit' })
 }
 
-export function publishGitHubRelease({
+export async function publishGitHubRelease({
   manifest,
   hapPath,
   hapDigest,
@@ -122,7 +123,7 @@ export function publishGitHubRelease({
   try {
     const tmpNotes = join(tmpDir, 'notes.md')
     writeFileSync(tmpNotes, notes)
-    execFileSync(
+    await promisify(execFile)(
       'gh',
       [
         'release',
@@ -136,7 +137,7 @@ export function publishGitHubRelease({
         '--notes-file',
         tmpNotes
       ],
-      { cwd: ROOT_DIR, env: buildWarecastGhEnv(), stdio: 'inherit' }
+      { cwd: ROOT_DIR, env: buildWarecastGhEnv(), timeout: 900000 }
     )
   } finally {
     rmSync(tmpDir, { recursive: true, force: true })
@@ -155,7 +156,7 @@ export async function runHarmonyRelease(argv = process.argv.slice(2)) {
   const inlineNotes = typeof flags.notes === 'string' ? flags.notes : undefined
 
   const tc = resolveToolchain()
-  const env = buildToolchainEnv(tc)
+  const env = { ...buildToolchainEnv(tc), ORCA_DEBUG_ADAPTER: '0' }
   const manifest = bump && !dryRun ? bumpAppVersion(bump) : readAppManifest()
   const targetVer = bump ?? manifest.versionName
   if (withGithub) {
@@ -278,7 +279,7 @@ export async function runHarmonyRelease(argv = process.argv.slice(2)) {
   )
 
   if (withGithub) {
-    publishGitHubRelease({
+    await publishGitHubRelease({
       manifest,
       hapPath: UNSIGNED_HAP,
       hapDigest,

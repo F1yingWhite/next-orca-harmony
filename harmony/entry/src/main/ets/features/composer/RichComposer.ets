@@ -31,7 +31,7 @@ import {
   ModelEffortSheet,
   PermissionModeSheet
 } from './ComposerOptionSheets';
-import { ComposerQuote } from './quote-reply';
+import { ComposerQuote } from './quote-state';
 
 export interface QuickSlashCommand {
   id: string;

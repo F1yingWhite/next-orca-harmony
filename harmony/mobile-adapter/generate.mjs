@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { terminalDocument } from './terminal-document.mjs'
-import { execFileSync } from 'node:child_process'
-import { dirname, resolve } from 'node:path'
+import { generateHarmonyI18n } from '../i18n/generate-i18n.mjs'
+import { dirname, resolve, relative } from 'node:path'
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import {
   CHANGELOG_PATH,
@@ -109,6 +109,7 @@ const adapter = {
   }
 }
 const runtime = await build({
+  metafile: true,
   entryPoints: [resolve(here, 'mobile.ts')],
   bundle: true,
   format: 'esm',
@@ -124,6 +125,7 @@ write(resolve(main, 'ets/mobile/orca-mobile.js'), runtime.outputFiles[0].text)
 
 // Evaluate the shipped icon components and theme at build time. Only their static resources enter the HAP.
 const assets = await build({
+  metafile: true,
   stdin: {
     contents:
       "export {ClaudeIcon, MiniMaxIcon, OpenAIIcon} from './mobile/src/components/icons/AgentIcons'; export {HOME_TAB_ICONS} from './mobile/src/home/tabs/home-tab-icons'; export {HOME_TABS} from './mobile/src/home/tabs/home-tabs'; export {paletteForScheme,type as typography,layout} from './mobile/src/theme/mobile-theme';",
@@ -177,6 +179,7 @@ const {
   layout
 } = await import(`data:text/javascript;base64,${moduleUrl}`)
 const agentAssets = await build({
+  metafile: true,
   entryPoints: [resolve(root, 'mobile/src/components/icons/mobile-agent-icon-assets.ts')],
   bundle: true,
   format: 'esm',
@@ -426,7 +429,11 @@ for (const [dir, scheme] of [
   )
 }
 
-write(resolve(main, 'resources/rawfile/terminal.html'), await terminalDocument(root))
+const terminalInputs = []
+write(
+  resolve(main, 'resources/rawfile/terminal.html'),
+  await terminalDocument(root, terminalInputs)
+)
 
 const appJson5Path = resolve(here, '../AppScope/app.json5')
 const appJson5Raw = readFileSync(appJson5Path, 'utf8')
@@ -464,7 +471,16 @@ write(
     `export const RELEASE_NOTES_EN = ${JSON.stringify(releaseNotesEn)};\n`
 )
 
-const i18nGenerator = resolve(here, '../i18n/generate-i18n.mjs')
-if (existsSync(i18nGenerator)) {
-  execFileSync(process.execPath, [i18nGenerator], { stdio: 'inherit' })
-}
+const catalog = await generateHarmonyI18n({ root })
+console.log(
+  `Generated Harmony i18n artifacts (${catalog.keyCount} keys, ${catalog.locales.length} locales, ${catalog.updated} file(s) updated).`
+)
+export const adapterInputs = [
+  ...[runtime, assets, agentAssets].flatMap((result) =>
+    Object.keys(result.metafile.inputs).map((file) => resolve(file))
+  ),
+  ...catalog.dependencies,
+  ...terminalInputs
+]
+  .map((file) => relative(root, file).replaceAll('\\', '/'))
+  .filter((file) => file.startsWith('mobile/src/') || file.startsWith('src/shared/'))

@@ -68,14 +68,17 @@ export function sortActiveTestVersions(versionList) {
     })
 }
 
-export async function listTestVersions(cfg, headers, pageSize = 50) {
+export async function listTestVersions(cfg, headers, pageSize = 50, pageNum = 1) {
   const listUrl = `${AGC_BASE}/api/publish/v3/version/brief-info/list`
   const listRes = await agcRequest(listUrl, {
     method: 'POST',
     headers: { ...headers, appId: cfg.appId },
-    body: JSON.stringify({ releaseType: 6, pageNum: 1, pageSize })
+    body: JSON.stringify({ releaseType: 6, pageNum, pageSize })
   })
-  return listRes?.versionList ?? []
+  if (!Array.isArray(listRes?.versionList)) {
+    throw new Error('Missing AppTest version list')
+  }
+  return listRes.versionList
 }
 
 export async function resolveActiveTaskId(cfg, headers, flags = {}) {
