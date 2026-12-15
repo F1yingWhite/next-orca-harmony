@@ -2,20 +2,10 @@ import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
-import {
-  OrcaBadgeIconButton,
-  OrcaIconButton,
-  OrcaTextField
-} from '../../ui/OrcaPrimitives';
+import { OrcaIconButton } from '../../ui/OrcaPrimitives';
 import { orcaSheetOptions } from '../../ui/OrcaSheet';
-import {
-  OrcaIconSize,
-  OrcaSpacing,
-  OrcaTouch,
-  contentMaxWidth,
-  horizontalInset
-} from '../../ui/OrcaTheme';
-import { PageHeaderBar } from '../../ui/StatusViews';
+import { OrcaIconSize, OrcaTouch } from '../../ui/OrcaTheme';
+import { OrcaSearchHeader } from '../../ui/StatusViews';
 import { NewWorkspaceSheet } from './NewWorkspaceSheet';
 import { WorkspacesFilterSheet } from './WorkspacesFilterSheet';
 import { WorkspacesTabView } from './WorkspacesTabView';
@@ -28,7 +18,6 @@ export struct WorkspacesScreen {
   @Event onBack: () => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
-  @Local private searchOpen: boolean = false;
   @Local private showFilterSheet: boolean = false;
   @Local private showNewWorkspaceSheet: boolean = false;
   @Local private createTargetHostId: string = '';
@@ -40,7 +29,6 @@ export struct WorkspacesScreen {
         void this.store.loadHostMetadata(hostId);
       }
     }
-    this.searchOpen = this.store.workspacesFilterState.searchQuery.trim().length > 0;
   }
 
   private resolveCreateTargetHostId(): string {
@@ -61,54 +49,6 @@ export struct WorkspacesScreen {
     }
     this.createTargetHostId = this.resolveCreateTargetHostId();
     this.showNewWorkspaceSheet = true;
-  }
-
-  @Builder
-  private headerTrailing() {
-    Row({ space: OrcaSpacing.XS }) {
-      if (this.store.hosts.length > 0) {
-        OrcaIconButton({
-          symbol: $r('sys.symbol.magnifyingglass'),
-          iconSize: OrcaIconSize.LG,
-          buttonSize: OrcaTouch.ICON_BUTTON,
-          glass: true,
-          active: this.searchOpen || this.store.workspacesFilterState.searchQuery.trim().length > 0,
-          iconColor: $r('app.color.orca_button_secondary_fg'),
-          a11yLabel: t('home.harmony.search'),
-          onTap: () => {
-            this.searchOpen = !this.searchOpen;
-            if (!this.searchOpen && this.store.workspacesFilterState.searchQuery) {
-              this.store.setWorkspacesSearchQuery('');
-            }
-          }
-        })
-
-        OrcaBadgeIconButton({
-          symbol: $r('sys.symbol.slider_horizontal_2'),
-          iconSize: OrcaIconSize.LG,
-          buttonSize: OrcaTouch.ICON_BUTTON,
-          glass: true,
-          badgeCount: this.store.activeWorkspacesFilterCount(),
-          a11yLabel: t('agents.filterSheet.title'),
-          onTap: () => {
-            this.showFilterSheet = true;
-          }
-        })
-      }
-
-      if (this.store.connectedIds.length > 0) {
-        OrcaIconButton({
-          symbol: $r('sys.symbol.plus'),
-          iconSize: OrcaIconSize.LG,
-          buttonSize: OrcaTouch.ICON_BUTTON,
-          glass: true,
-          iconColor: $r('app.color.orca_blue'),
-          a11yLabel: t('home.harmony.newWorkspace'),
-          onTap: () => this.openNewWorkspace()
-        })
-      }
-    }
-    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -134,37 +74,60 @@ export struct WorkspacesScreen {
     })
   }
 
+  @Builder
+  private backButton() {
+    OrcaIconButton({
+      symbol: $r('sys.symbol.chevron_backward'),
+      iconSize: OrcaIconSize.XL,
+      buttonSize: OrcaTouch.ICON_BUTTON,
+      glass: true,
+      iconColor: $r('app.color.orca_button_secondary_fg'),
+      a11yLabel: t('common.back'),
+      onTap: () => this.onBack()
+    })
+  }
+
+  @Builder
+  private newWorkspaceButton() {
+    if (this.store.connectedIds.length > 0) {
+      OrcaIconButton({
+        symbol: $r('sys.symbol.plus'),
+        iconSize: OrcaIconSize.LG,
+        buttonSize: OrcaTouch.ICON_BUTTON,
+        glass: true,
+        iconColor: $r('app.color.orca_blue'),
+        a11yLabel: t('home.harmony.newWorkspace'),
+        onTap: () => this.openNewWorkspace()
+      })
+    }
+  }
+
   build() {
     Column() {
-      PageHeaderBar({
+      OrcaSearchHeader({
         title: t('home.tabs.workspaces'),
-        showBack: true,
-        trailing: () => {
-          this.headerTrailing();
+        breakpoint: this.metrics.windowBreakpoint,
+        includeStatusBarInset: true,
+        glassButtons: true,
+        showSearch: this.store.hosts.length > 0,
+        showFilter: this.store.hosts.length > 0,
+        searchQuery: this.store.workspacesFilterState.searchQuery,
+        searchPlaceholder: t('home.harmony.searchWorkspaces'),
+        searchInputIdPrefix: 'orca_workspace_search',
+        searchA11yLabel: t('home.harmony.search'),
+        filterA11yLabel: t('agents.filterSheet.title'),
+        filterCount: this.store.activeWorkspacesFilterCount(),
+        onSearchChange: (q: string) => this.store.setWorkspacesSearchQuery(q),
+        onOpenFilter: () => {
+          this.showFilterSheet = true;
         },
-        onBack: () => this.onBack()
-      })
-
-      if (this.searchOpen) {
-        Column() {
-          OrcaTextField({
-            value: this.store.workspacesFilterState.searchQuery,
-            placeholder: t('home.harmony.searchWorkspaces'),
-            showClearButton: true,
-            fieldHeight: 40,
-            onChange: (q: string) => {
-              this.store.setWorkspacesSearchQuery(q);
-            }
-          })
+        leadingSlot: () => {
+          this.backButton();
+        },
+        trailingSlot: () => {
+          this.newWorkspaceButton();
         }
-        .width('100%')
-        .constraintSize({ maxWidth: contentMaxWidth(this.metrics.windowBreakpoint) })
-        .padding({
-          left: horizontalInset(this.metrics.windowBreakpoint),
-          right: horizontalInset(this.metrics.windowBreakpoint),
-          bottom: OrcaSpacing.SM
-        })
-      }
+      })
 
       WorkspacesTabView({
         store: this.store,

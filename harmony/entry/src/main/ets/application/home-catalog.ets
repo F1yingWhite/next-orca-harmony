@@ -1,3 +1,4 @@
+import { fetchBotsListDeduped } from './bot-list-reader';
 import {
   BotHostMeta,
   botRows,
@@ -25,7 +26,6 @@ import {
   createHostBot,
   decideBotAccessRequest,
   deleteHostBot,
-  fetchBotsListDeduped,
   filterOpenBotChats,
   filterOpenBotItems,
   isClosedBotItemStatus,

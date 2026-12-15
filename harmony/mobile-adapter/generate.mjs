@@ -129,6 +129,7 @@ const assets = await build({
       "export {ClaudeIcon, MiniMaxIcon, OpenAIIcon} from './mobile/src/components/icons/AgentIcons'; export {HOME_TAB_ICONS} from './mobile/src/home/tabs/home-tab-icons'; export {HOME_TABS} from './mobile/src/home/tabs/home-tabs'; export {paletteForScheme,type as typography,layout} from './mobile/src/theme/mobile-theme';",
     resolveDir: root
   },
+  tsconfigRaw: { compilerOptions: { jsx: 'react' } },
   jsx: 'transform',
   jsxFactory: 'createElement',
   bundle: true,

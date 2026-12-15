@@ -323,6 +323,8 @@ export struct TerminalPane {
 
       if (this.showKeyDock) {
         TerminalKeyDock({
+          hostId: this.hostId,
+          terminalHandle: this.handle,
           smartKeys: this.smartKeys,
           showSmartRail: this.showSmartRail,
           hiddenKeys: this.hiddenKeys,

@@ -36,11 +36,11 @@ const NO_SHADOW: ShadowOptions = { radius: 0, color: Color.Transparent };
 
 const PERSISTENT_SHORTCUT_KEYS: string[] = [
   'ctrl',
-  'shift',
-  'alt',
-  'dpad',
   'escape',
-  'tab'
+  'tab',
+  'dpad',
+  'shift',
+  'alt'
 ];
 
 const CSI_FINAL_KEYS: Record<string, string> = {
@@ -97,6 +97,8 @@ const SHIFTED_PRINTABLE: Record<string, string> = {
 
 @ComponentV2
 export struct TerminalKeyDock {
+  @Param hostId: string = '';
+  @Param terminalHandle: string = '';
   @Param smartKeys: SmartKey[] = [];
   @Param showSmartRail: boolean = true;
   @Param hiddenKeys: string[] = [];
@@ -138,6 +140,8 @@ export struct TerminalKeyDock {
   @Local private keyboardHeightVp: number = 0;
   @Local private dockWidthVp: number = 0;
 
+  private readonly inputController: TextAreaController = new TextAreaController();
+  private focusRequestTimer: number = -1;
   private focusGuardTimer: number = -1;
   private focusingKeyboard: boolean = false;
   private dpadClosedByAutoCancelAt: number = 0;
@@ -167,6 +171,7 @@ export struct TerminalKeyDock {
   }
 
   aboutToDisappear(): void {
+    clearTimeout(this.focusRequestTimer);
     clearTimeout(this.focusGuardTimer);
     if (this.trackedWindow) {
       try {
@@ -183,7 +188,7 @@ export struct TerminalKeyDock {
     if (available <= 0) {
       return 240;
     }
-    return Math.max(120, Math.floor(available) - 144);
+    return Math.max(120, Math.floor(available) - 140);
   }
 
   private shownKeys(ids: string[]): string[] {
@@ -233,6 +238,16 @@ export struct TerminalKeyDock {
     return rows;
   }
 
+  @Monitor('hostId', 'terminalHandle')
+  private resetTerminalInput(): void {
+    this.ephemeralInput = '';
+    this.clearModifiers();
+    this.dpadOpen = false;
+    if (this.keyboardOpen) {
+      this.closeKeyboard();
+    }
+  }
+
   @Monitor('keyboardTrigger')
   private onKeyboardTriggerChanged(): void {
     if (this.keyboardTrigger > 0) {
@@ -251,7 +266,11 @@ export struct TerminalKeyDock {
     this.keyboardOpen = true;
     this.onKeyboardVisibleChange(true);
     clearTimeout(this.focusGuardTimer);
-    setTimeout(() => {
+    clearTimeout(this.focusRequestTimer);
+    this.focusRequestTimer = setTimeout(() => {
+      if (!this.keyboardOpen) {
+        return;
+      }
       try {
         this.getUIContext().getFocusController().requestFocus(this.composerId);
       } catch {
@@ -266,10 +285,11 @@ export struct TerminalKeyDock {
   private closeKeyboard(): void {
     clearTimeout(this.focusGuardTimer);
     this.focusingKeyboard = false;
+    clearTimeout(this.focusRequestTimer);
     this.keyboardOpen = false;
     this.onKeyboardVisibleChange(this.moreOpen);
-    this.ephemeralInput = '';
     try {
+      this.inputController.stopEditing();
       this.getUIContext().getFocusController().clearFocus();
     } catch {
       // Ignore if focus controller is temporarily unavailable
@@ -362,8 +382,8 @@ export struct TerminalKeyDock {
   }
 
   private resolveDockKeyBytes(id: string): string {
-    if (!this.shiftActive) {
-      return phoneKey(id, this.ctrlActive, this.altActive).bytes;
+    if (!this.shiftActive || id === 'enter') {
+      return phoneKey(id, this.ctrlActive, this.altActive, this.shiftActive).bytes;
     }
     if (id === 'tab') {
       if (!this.ctrlActive && !this.altActive) {
@@ -442,14 +462,12 @@ export struct TerminalKeyDock {
           this.clearModifiers();
           this.onHapticTap();
           this.onSendSequence(combo.bytes);
-          this.ephemeralInput = '';
           return;
         }
       } else if (this.shiftActive) {
         this.clearModifiers();
         this.onHapticTap();
         this.onSendSequence(effectiveChar);
-        this.ephemeralInput = '';
         return;
       }
     }
@@ -626,6 +644,7 @@ export struct TerminalKeyDock {
       if (this.keyboardOpen) {
         Row({ space: OrcaSpacing.XSM }) {
           TextArea({
+            controller: this.inputController,
             text: this.ephemeralInput,
             placeholder: this.ephemeralPlaceholder()
           })
@@ -990,8 +1009,8 @@ export struct TerminalKeyDock {
                   })
                 }
                 .height(OrcaTouch.ICON_BUTTON)
-                .constraintSize({ minWidth: 48 })
-                .padding({ left: 10, right: 10 })
+                .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
+                .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM })
                 .backgroundColor(
                   this.dpadOpen
                     ? $r('app.color.orca_button_primary_bg')
@@ -1027,7 +1046,7 @@ export struct TerminalKeyDock {
                 Button(this.shortKeyLabel(id), { type: ButtonType.Capsule })
                   .height(OrcaTouch.ICON_BUTTON)
                   .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
-                  .padding({ left: 10, right: 10 })
+                  .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM })
                   .fontFamily(OrcaTypography.MONO_FAMILY)
                   .fontSize($r('app.float.orca_rowsubtitle_size'))
                   .fontWeight(this.isModifierActive(id) ? FontWeight.Bold : FontWeight.Medium)

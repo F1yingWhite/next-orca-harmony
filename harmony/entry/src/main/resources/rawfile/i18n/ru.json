@@ -686,6 +686,10 @@
       "waitForStart": "Дождитесь запуска агента.",
       "writeFailed": "Orca не смогла передать сообщение агенту, поэтому оно не отправлено."
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "Быстрая команда",
+      "inserted": "Вставлено: {{label}}"
+    },
     "smartKeys": {
       "always": "Всегда",
       "answer": "Ответ",

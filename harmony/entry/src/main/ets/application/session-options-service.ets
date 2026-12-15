@@ -885,7 +885,9 @@ export async function createTerminalTabOnClient(
     const sourceChatFork: Record<string, Object> = { 'sessionId': sourceChatSessionId };
     params['sourceChatFork'] = sourceChatFork;
   }
-  const reply = readResult(await client.request('session.tabs.createTerminal', params));
+  const reply = readResult(await client.request(
+    'session.tabs.createTerminal', params, undefined, sourceChatSessionId ? 120000 : undefined
+  ));
   const created = reply['tab'] as Record<string, Object> | undefined;
   return {
     tabId: created && typeof created['id'] === 'string' ? (created['id'] as string) : '',

@@ -519,8 +519,10 @@ export struct OrcaSearchHeader {
   }
 
   private useInlineSearch(): boolean {
-    return (this.breakpoint === 'lg' || this.breakpoint === 'xl') &&
-      (this.barWidthVp === 0 || this.barWidthVp >= this.inlineWidthThreshold);
+    if (this.barWidthVp === 0) {
+      return this.breakpoint === 'lg' || this.breakpoint === 'xl';
+    }
+    return this.barWidthVp - this.cutoutLeftVp() - this.cutoutRightVp() >= this.inlineWidthThreshold;
   }
 
   private isCompactExpanded(): boolean {
@@ -638,6 +640,7 @@ export struct OrcaSearchHeader {
           }
         }
 
+        this.leadingSlot()
         if (this.title) {
           Text(this.title)
             .fontSize(responsivePageTitleSize(this.breakpoint))
@@ -649,7 +652,6 @@ export struct OrcaSearchHeader {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
         } else {
-          this.leadingSlot()
           if (!this.useInlineSearch() || !this.showSearch || this.inlineSearchWidth > 0) {
             Blank()
           }

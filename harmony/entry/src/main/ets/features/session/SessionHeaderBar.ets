@@ -31,6 +31,8 @@ export struct SessionHeaderBar {
   @Param chatAction: string = '';
   @Param terminalMode: string = 'auto';
   @Param workerKept: boolean = false;
+  @Param hasPairedTab: boolean = false;
+  @Event onSwitchSurface: () => void = () => {};
   @Param canContinueInTerminal: boolean = false;
   @Param canRenameChatSession: boolean = false;
   @Param workspaceMenuAllowed: boolean = false;
@@ -253,6 +255,13 @@ export struct SessionHeaderBar {
         }
       }
       MenuItemGroup() {
+        if (this.canRenameChatSession) {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')),
+            content: t('session.screen.rename')
+          })
+            .onClick(() => this.onRename())
+        }
         if (this.isCompactPane() && this.botPendingCount === 0) {
           MenuItem({
             symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.ITEMS),
@@ -290,6 +299,17 @@ export struct SessionHeaderBar {
         }
       }
     }
+  }
+
+  private surfaceTargetsTerminal(): boolean {
+    return this.hasPairedTab ? !this.isTerminalSession : this.canContinueInTerminal || this.chatMode;
+  }
+
+  private surfaceLabel(): string {
+    if (!this.hasPairedTab && this.canContinueInTerminal) {
+      return t('session.screen.continueInTui');
+    }
+    return this.surfaceTargetsTerminal() ? t('session.screen.switchToTui') : t('session.screen.switchToChat');
   }
 
   private isCompactPane(): boolean {
@@ -494,14 +514,15 @@ export struct SessionHeaderBar {
           .bindMenu(this.botSecondaryMenu())
         }
       } else {
-        if (this.isTerminalSession && this.chatAction === 'toggle' && this.hasProviderId) {
+        if (this.hasPairedTab || this.canContinueInTerminal ||
+          (this.isTerminalSession && this.chatAction === 'toggle' && this.hasProviderId)) {
           if (!this.isCompactPane()) {
             Button({ type: ButtonType.Capsule }) {
               Row({ space: 5 }) {
-                SymbolGlyph(this.chatMode ? OrcaIcons.TUI : OrcaIcons.CHAT)
+                SymbolGlyph(this.surfaceTargetsTerminal() ? OrcaIcons.TUI : OrcaIcons.CHAT)
                   .fontSize(OrcaIconSize.MD)
                   .fontColor([$r('app.color.orca_button_secondary_fg')])
-                Text(this.chatMode ? 'TUI' : t('terminal.hub.chat'))
+                Text(this.surfaceTargetsTerminal() ? 'TUI' : t('terminal.hub.chat'))
                   .fontSize($r('app.float.orca_buttoncompact_size'))
                   .fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.orca_button_secondary_fg'))
@@ -525,22 +546,22 @@ export struct SessionHeaderBar {
             })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
             .hoverEffect(HoverEffect.Scale)
-            .accessibilityText(this.chatMode ? t('session.screen.switchToTui') : t('session.screen.switchToChat'))
+            .accessibilityText(this.surfaceLabel())
             .onClick(() => {
               this.onCloseHub();
-              this.onToggleChatMode();
+              this.onSwitchSurface();
             })
           } else {
             OrcaIconButton({
-              symbol: this.chatMode ? OrcaIcons.TUI : OrcaIcons.CHAT,
+              symbol: this.surfaceTargetsTerminal() ? OrcaIcons.TUI : OrcaIcons.CHAT,
               iconSize: OrcaIconSize.LG,
               buttonSize: 36,
               glass: true,
               isEnabled: this.menuEnabled,
-              a11yLabel: this.chatMode ? t('session.screen.switchToTui') : t('session.screen.switchToChat'),
+              a11yLabel: this.surfaceLabel(),
               onTap: () => {
                 this.onCloseHub();
-                this.onToggleChatMode();
+                this.onSwitchSurface();
               }
             })
           }

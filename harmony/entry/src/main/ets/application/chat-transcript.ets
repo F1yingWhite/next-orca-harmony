@@ -1,3 +1,4 @@
+import { ChatTurnIndex } from './chat-turn-index';
 import { util } from '@kit.ArkTS';
 import {
   AGENT_SESSION_ATTACHMENT_MAX_BYTES,
@@ -23,8 +24,8 @@ import {
   stripQuietBotMarker,
   truncateToolDetail
 } from '../mobile/orca-mobile';
-import { formatClock } from '../i18n/harmony-date-format';
-import { I18nParams, t } from '../i18n/harmony-i18n';
+import { createClockFormatter, formatClock } from '../i18n/harmony-date-format';
+import { getHarmonyLocale, I18nParams, t } from '../i18n/harmony-i18n';
 import { readResult } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 import { SessionTab } from './agent-catalog-service';
@@ -443,11 +444,6 @@ interface OrderedChatRow {
   row: ChatRow;
 }
 
-interface TurnRecordMeta {
-  isRunning: boolean;
-  durationMs: number;
-}
-
 function extractAgentSender(
   message: Record<string, Object>,
   rawBody: Record<string, Object> | undefined
@@ -787,13 +783,13 @@ function parseTimestampMs(raw: Object | undefined): number | undefined {
   return undefined;
 }
 
-function formatTimestampLabel(raw: Object | undefined): string {
+function formatTimestampLabel(raw: Object | undefined, clock?: Intl.DateTimeFormat): string {
   if (raw === undefined || raw === null) {
     return '';
   }
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
     const ms = raw > 1e12 ? raw : raw * 1000;
-    return formatClock(ms);
+    return formatClock(ms, clock);
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -805,7 +801,7 @@ function formatTimestampLabel(raw: Object | undefined): string {
     }
     const parsed = Date.parse(trimmed);
     if (!Number.isNaN(parsed)) {
-      return formatClock(parsed);
+      return formatClock(parsed, clock);
     }
     return trimmed;
   }
@@ -946,7 +942,31 @@ function readRawTimestampField(
   return undefined;
 }
 
+interface CachedChatRow {
+  entry?: Record<string, Object>;
+  turnKey: string;
+  running?: boolean;
+  duration?: number;
+  row: ChatRow;
+}
+
+// Each subscription replaces changed message objects, including same-id revisions.
+export class ChatProjectionCache {
+  rows: WeakMap<Object, CachedChatRow> = new WeakMap();
+  private locale: string = '';
+  private classifier?: RichMarkdownPredicate;
+
+  prepare(locale: string, classifier: RichMarkdownPredicate): void {
+    if (locale !== this.locale || classifier !== this.classifier) {
+      this.rows = new WeakMap<Object, CachedChatRow>();
+      this.locale = locale;
+      this.classifier = classifier;
+    }
+  }
+}
+
 export interface ChatProjectionOptions {
+  projectionCache?: ChatProjectionCache;
   needsRichMarkdown?: RichMarkdownPredicate;
   questionsCache?: SessionQuestionsCache;
 }
@@ -954,7 +974,8 @@ export interface ChatProjectionOptions {
 function projectUncoveredJournalEntry(
   rawEntry: Record<string, Object>,
   order: number,
-  richMarkdownCheck: RichMarkdownPredicate
+  richMarkdownCheck: RichMarkdownPredicate,
+  clock?: Intl.DateTimeFormat
 ): OrderedChatRow | null {
   const itemId = typeof rawEntry['itemId'] === 'string' ? (rawEntry['itemId'] as string) : '';
   const body = rawEntry['body'] as Record<string, Object> | undefined;
@@ -991,7 +1012,7 @@ function projectUncoveredJournalEntry(
     const dispatchId = typeof body['dispatchId'] === 'string' ? (body['dispatchId'] as string) : '';
     const task = typeof body['task'] === 'string' ? (body['task'] as string) : '';
     const rawTs = readRawTimestampField(rawEntry, undefined);
-    const tsLabel = formatTimestampLabel(rawTs);
+    const tsLabel = formatTimestampLabel(rawTs, clock);
     const senderInfo: ChatAgentSenderInfo = {
       name: workerName || workerAgent || t('application.chatTranscript.worker'),
       agent: workerAgent,
@@ -1029,7 +1050,7 @@ function projectUncoveredJournalEntry(
     const host = typeof agentObj?.['host'] === 'string' ? (agentObj['host'] as string) : '';
     const task = typeof body['task'] === 'string' ? (body['task'] as string) : '';
     const rawTs = readRawTimestampField(rawEntry, undefined);
-    const tsLabel = formatTimestampLabel(rawTs);
+    const tsLabel = formatTimestampLabel(rawTs, clock);
     const senderInfo: ChatAgentSenderInfo = {
       name: targetName || targetAgent || t('application.chatTranscript.agent'),
       agent: targetAgent,
@@ -1067,7 +1088,7 @@ function projectUncoveredJournalEntry(
       : t('application.chatTranscript.updatedAutomation');
     const text = `${prefix}: ${name}`;
     const rawTs = readRawTimestampField(rawEntry, undefined);
-    const tsLabel = formatTimestampLabel(rawTs);
+    const tsLabel = formatTimestampLabel(rawTs, clock);
     return {
       order: order,
       row: {
@@ -1102,7 +1123,7 @@ function projectUncoveredJournalEntry(
     const auto = body['automation'] as Record<string, Object> | undefined;
     const name = typeof auto?.['name'] === 'string' ? (auto['name'] as string) : 'Wait';
     const rawTs = readRawTimestampField(rawEntry, undefined);
-    const tsLabel = formatTimestampLabel(rawTs);
+    const tsLabel = formatTimestampLabel(rawTs, clock);
     const waitParams: I18nParams = { 'name': name };
     return {
       order: order,
@@ -1188,76 +1209,38 @@ export function projectChatPageFromEntries(
   const richMarkdownCheck: RichMarkdownPredicate = options?.needsRichMarkdown ?? activeRichMarkdownClassifier;
   const questionsCache: SessionQuestionsCache = options?.questionsCache ?? defaultSessionQuestionsCache;
   const rows: ChatRow[] = [];
-  const rawBodyById: Map<string, Record<string, Object>> = new Map();
-  const rawEntryById: Map<string, Record<string, Object>> = new Map();
-  const turnMetaByItemId: Map<string, TurnRecordMeta> = new Map();
-  const turnIdByUserItemId: Map<string, string> = new Map();
-  const turnItemIdByRowId: Map<string, string> = new Map();
+  const turns = new ChatTurnIndex();
   const orderedRows: OrderedChatRow[] = [];
-  let runningTurnId: string = '';
+  const clock = createClockFormatter();
+  const cache = clock ? options?.projectionCache : undefined;
+  cache?.prepare(getHarmonyLocale() + '/' + clock?.resolvedOptions().timeZone, richMarkdownCheck);
   if (structured) {
     for (let idx = 0; idx < (entries as Object[]).length; idx++) {
       const rawEntry = (entries as Record<string, Object>[])[idx];
       const itemId = rawEntry['itemId'];
       const body = rawEntry['body'] as Record<string, Object> | undefined;
       if (typeof itemId === 'string' && body) {
-        rawBodyById.set(itemId, body);
-        rawEntryById.set(itemId, rawEntry);
-        if (body['kind'] === 'context-clear') {
-          runningTurnId = '';
-        }
-        const turnScope = rawEntry['turnScope'] as Record<string, Object> | undefined;
-        if (turnScope && typeof turnScope === 'object' && turnScope['kind'] === 'turn') {
-          const scopedId = turnScope['turnItemId'];
-          if (typeof scopedId === 'string' && scopedId.length > 0) {
-            turnItemIdByRowId.set(itemId, scopedId);
-          }
-        }
-        const turnBody = body['kind'] === 'turn'
-          ? body
-          : (body['kind'] === 'status' ? (body['turnLifecycle'] as Record<string, Object> | undefined) : undefined);
-        if (turnBody && typeof turnBody === 'object') {
-          const turnState = typeof turnBody['state'] === 'string' ? (turnBody['state'] as string) : '';
-          const turnId = typeof turnBody['turnId'] === 'string' ? (turnBody['turnId'] as string) : '';
-          runningTurnId = turnState === 'running' ? turnId : '';
-          let turnDuration = 0;
-          if (
-            typeof turnBody['durationMs'] === 'number' &&
-            Number.isFinite(turnBody['durationMs']) &&
-            (turnBody['durationMs'] as number) > 0
-          ) {
-            turnDuration = turnBody['durationMs'] as number;
-          } else if (
-            typeof turnBody['completedAt'] === 'number' &&
-            typeof turnBody['startedAt'] === 'number' &&
-            (turnBody['completedAt'] as number) > (turnBody['startedAt'] as number)
-          ) {
-            turnDuration = (turnBody['completedAt'] as number) - (turnBody['startedAt'] as number);
-          }
-          turnMetaByItemId.set(itemId, {
-            isRunning: turnState === 'running',
-            durationMs: turnDuration
-          });
-          const userItemId = turnBody['userItemId'];
-          if (typeof userItemId === 'string' && userItemId.length > 0) {
-            turnIdByUserItemId.set(userItemId, itemId);
-          }
-        }
+        turns.record(itemId, rawEntry, body);
         const seq = typeof rawEntry['sequence'] === 'number' ? (rawEntry['sequence'] as number) : idx;
         const seqIdx = typeof rawEntry['sequenceIndex'] === 'number' ? (rawEntry['sequenceIndex'] as number) : 0;
-        const extra = projectUncoveredJournalEntry(rawEntry, seq * 1000 + seqIdx, richMarkdownCheck);
+        const extra = projectUncoveredJournalEntry(rawEntry, seq * 1000 + seqIdx, richMarkdownCheck, clock);
         if (extra) {
           orderedRows.push(extra);
         }
       }
     }
   }
+  for (const extra of orderedRows) {
+    const id = extra.row.id;
+    const baseId = id.endsWith(':reasoning') ? id.slice(0, -':reasoning'.length) : id;
+    applyTurn(extra.row, turns, turns.keyFor(id, baseId));
+  }
   const messages = structured
     ? projectStructuredItemsToNativeChat(entries)
     : (entries as Record<string, Object>[]);
   for (let mIdx = 0; mIdx < messages.length; mIdx++) {
     const message = messages[mIdx];
-    const rawId = message['id'];
+    const rawId = message?.['id'];
     if (!message || typeof rawId !== 'string') {
       continue;
     }
@@ -1266,8 +1249,8 @@ export function projectChatPageFromEntries(
       continue;
     }
     const baseId = id.endsWith(':reasoning') ? id.slice(0, -':reasoning'.length) : id;
-    const rawEntry = rawEntryById.get(id) ?? rawEntryById.get(baseId);
-    const rawBody = rawBodyById.get(id) ?? rawBodyById.get(baseId);
+    const rawEntry = turns.entries.get(id) ?? turns.entries.get(baseId);
+    const rawBody = rawEntry?.['body'] as Record<string, Object> | undefined;
     const pos = message['journalPosition'] as Record<string, Object> | undefined;
     const seqNum = typeof pos?.['sequence'] === 'number'
       ? (pos['sequence'] as number)
@@ -1276,287 +1259,311 @@ export function projectChatPageFromEntries(
       ? (pos['index'] as number)
       : (typeof rawEntry?.['sequenceIndex'] === 'number' ? (rawEntry['sequenceIndex'] as number) : 0);
     const order = seqNum * 1000 + seqIdx + (id.endsWith(':reasoning') ? 0 : 1);
-    const role = typeof message['role'] === 'string' ? (message['role'] as string) : 'assistant';
-    const agentSender = extractAgentSender(message, rawBody);
-    const agentFromName = extractSenderName(message, agentSender);
-    const askerLabel = extractAskerLabel(message, rawBody);
-    const subagentOwner = typeof message['agentId'] === 'string'
-      ? (message['agentId'] as string)
-      : (typeof rawEntry?.['agentId'] === 'string' ? (rawEntry['agentId'] as string) : '');
-    const rawTimestamp = readRawTimestampField(rawEntry, message) ?? readRawTimestampField(rawBody, undefined);
-    const timestamp =
-      typeof message['timestamp'] === 'string'
-        ? (message['timestamp'] as string)
-        : typeof message['createdAt'] === 'string'
-          ? (message['createdAt'] as string)
-          : undefined;
-    const timestampMs = parseTimestampMs(rawTimestamp);
-    if (!Array.isArray(message['blocks'])) {
-      const caption =
-        message['title'] || message['name'] || message['path'] || message['description'];
-      if (typeof caption === 'string') {
-        const fallbackCategory = classifyMessageCategory(
-          'system',
-          rawBody,
-          message,
-          [],
-          false,
-          caption,
-          agentSender,
-          0
-        );
-        orderedRows.push({
-          order: order,
-          row: {
-            id,
-            role: 'system',
-            text: caption,
-            timestamp,
-            timestampMs,
-            hasRichContent: richMarkdownCheck(caption),
-            messageCategory: fallbackCategory,
-            categoryDetail: readRawCategoryDetail(fallbackCategory, rawBody) || undefined
-          }
-        });
-      }
+    const turnKey = turns.keyFor(id, baseId);
+    const meta = turns.metadata.get(turnKey);
+    const hit = cache?.rows.get(message);
+    if (hit && hit.entry === rawEntry && hit.turnKey === turnKey &&
+      hit.running === meta?.isRunning && hit.duration === meta?.durationMs) {
+      orderedRows.push({ order, row: hit.row });
       continue;
     }
-    const blocks = message['blocks'] as Record<string, Object>[];
-    const pairing = pairNativeChatToolResults(blocks as Record<string, object>[]);
-    const parts: string[] = [];
-    const tools: ChatToolItem[] = [];
-    const subagents: ChatSubagentEntry[] = [];
-    const backgroundTasks: ChatBackgroundTaskItem[] = [];
-    let botItemNote: ChatBotItemNoteInfo | undefined = undefined;
-    for (const block of blocks) {
-      const blockType = typeof block['type'] === 'string' ? (block['type'] as string) : '';
-      if (blockType === 'tool-call') {
-        const toolName = typeof block['name'] === 'string' ? (block['name'] as string) : 'Tool';
-        const callId = typeof block['callId'] === 'string' ? (block['callId'] as string) : '';
-        const state = typeof block['state'] === 'string' ? (block['state'] as string) : 'completed';
-        const endedAs = typeof block['endedAs'] === 'string' ? (block['endedAs'] as string) : '';
-        const durationMs = typeof block['durationMs'] === 'number' ? (block['durationMs'] as number) : 0;
-        const parsedInput = summarizeToolInput(block['input']);
-        const summaryFallback = typeof block['summary'] === 'string' ? (block['summary'] as string) : '';
-        const taskList = normalizeChatTaskList(toolName, block['input'] as object | string | undefined);
-        const category: ChatToolCategory = taskList
-          ? 'todoList'
-          : classifyToolCategory(toolName, block['input'], block['mcpIdentity']);
-        const pairedResult = pairing.resultByCall.get(block as Record<string, object>);
-        const rawPairedOutput = pairedResult && typeof pairedResult['output'] === 'string'
-          ? (pairedResult['output'] as string)
-          : '';
-        const output = rawPairedOutput ? truncateToolDetail(rawPairedOutput) : '';
-        const pairedError = pairedResult ? (pairedResult['isError'] as Object | undefined) : undefined;
-        const resultIsError = pairedError === true;
-        const taskSummary = taskList ? `${taskList.completedCount}/${taskList.tasks.length}` : '';
-        tools.push({
-          callId: callId,
-          name: toolName,
-          category: category,
-          summary: parsedInput.summary || summaryFallback || taskSummary,
-          inputDetail: parsedInput.detail,
-          output: output,
-          state: state,
-          endedAs: endedAs,
-          isError: state === 'failed' || resultIsError,
-          durationMs: durationMs,
-          taskList: taskList ?? undefined
-        });
-        continue;
-      }
-      if (blockType === 'tool-result') {
-        if (pairing.pairedResults.has(block as Record<string, object>)) {
-          continue;
-        }
-        const rawOutput = typeof block['output'] === 'string' ? (block['output'] as string) : '';
-        const output = rawOutput ? truncateToolDetail(rawOutput) : '';
-        if (output) {
-          parts.push('```\n' + output + '\n```');
-        }
-        continue;
-      }
-      if (blockType === 'subagent-group') {
-        const groupAgents = block['agents'];
-        if (Array.isArray(groupAgents)) {
-          for (const agentEntry of groupAgents as Record<string, Object>[]) {
-            if (agentEntry && typeof agentEntry === 'object') {
-              subagents.push(parseSubagentEntry(agentEntry));
-            }
-          }
-        }
-        continue;
-      }
-      if (blockType === 'subagent') {
-        subagents.push(parseSubagentEntry(block));
-        continue;
-      }
-      if (blockType === 'background-task') {
-        backgroundTasks.push(parseBackgroundTaskBlock(block));
-        continue;
-      }
-      if (block['botItemNote'] && typeof block['botItemNote'] === 'object') {
-        botItemNote = parseBotItemNoteBody(block['botItemNote'] as Record<string, Object>);
-      }
-      const formatted = formatProseBlock(block);
-      if (formatted) {
-        parts.push(formatted);
-      }
-    }
-    const rawText = parts.join('\n\n');
-    const preliminaryCategory = classifyMessageCategory(
-      role,
-      rawBody,
-      message,
-      blocks,
-      false,
-      rawText,
-      agentSender,
-      subagents.length
-    );
-    const cleaned: CleanedBotText = cleanBotText(
-      rawText,
-      role,
-      preliminaryCategory === 'automation',
-      tools.length > 0 || botItemNote !== undefined || subagents.length > 0 || backgroundTasks.length > 0
-    );
-    const messageCategory = classifyMessageCategory(
-      role,
-      rawBody,
-      message,
-      blocks,
-      cleaned.quietOnly,
-      cleaned.text,
-      agentSender,
-      subagents.length
-    );
-    const categoryDetail = readRawCategoryDetail(messageCategory, rawBody);
-    const autoDetails: AutomationRunDetails = messageCategory === 'automation'
-      ? readAutomationDetails(message, rawBody, cleaned.text)
-      : { name: readAutomationName(message, rawBody), instructions: '', eventText: '', error: '' };
-    const timestampLabel = formatTimestampLabel(timestamp ?? readRawTimestampField(rawBody, message));
-    const rawFrom = (message['from'] ?? rawBody?.['from'] ?? rawBody?.['sender']) as Record<string, Object> | undefined;
-    const peerBotId = rawFrom && typeof rawFrom['botId'] === 'string' ? (rawFrom['botId'] as string) : '';
-    const peerBotAvatar = rawFrom && typeof rawFrom['avatar'] === 'string' ? (rawFrom['avatar'] as string) : '';
-    const peerBotName = agentSender?.isBot ? agentSender.name : (peerBotId ? (agentFromName || '') : '');
-    const peerHostLabel = agentSender?.host ||
-      (rawFrom && typeof rawFrom['host'] === 'string' ? (rawFrom['host'] as string) : '') ||
-      (rawFrom && typeof rawFrom['hostName'] === 'string' ? (rawFrom['hostName'] as string) : '') ||
-      (rawFrom && typeof rawFrom['desktopName'] === 'string' ? (rawFrom['desktopName'] as string) : '');
-
-    let turnDurationMs = 0;
-    if (typeof message['durationMs'] === 'number' && (message['durationMs'] as number) > 0) {
-      turnDurationMs = message['durationMs'] as number;
-    } else if (typeof rawBody?.['durationMs'] === 'number' && (rawBody['durationMs'] as number) > 0) {
-      turnDurationMs = rawBody['durationMs'] as number;
-    } else if (tools.length > 0) {
-      for (let t = 0; t < tools.length; t++) {
-        if (tools[t].durationMs > 0) {
-          turnDurationMs += tools[t].durationMs;
-        }
-      }
-    }
-
-    const rawDelivery = (message['delivery'] ?? rawBody?.['delivery']) as Record<string, Object> | undefined;
-    const deliveryFailed =
-      rawBody?.['deliveryFailed'] === true ||
-      rawBody?.['delivered'] === false ||
-      rawDelivery?.['failed'] === true ||
-      rawDelivery?.['status'] === 'failed' ||
-      (rawBody?.['kind'] === 'client-ask' && !rawBody?.['messageId']);
-    const deliveryFailureReason = deliveryFailed
-      ? (
-        (typeof rawBody?.['deliveryFailureReason'] === 'string' ? (rawBody['deliveryFailureReason'] as string) : '') ||
-        (typeof rawDelivery?.['reason'] === 'string' ? (rawDelivery['reason'] as string) : '') ||
-        (typeof rawBody?.['error'] === 'string' ? (rawBody['error'] as string) : '') ||
-        t('application.chatTranscript.notConnected')
-      )
-      : '';
-
-    const rawMerged = (message['mergedEvents'] ?? rawBody?.['mergedEvents']) as Object[] | undefined;
-    const mergedUpdateCount = Array.isArray(rawMerged) && rawMerged.length > 1 ? rawMerged.length : 0;
-    const taskHeading =
-      (typeof rawBody?.['taskHeading'] === 'string' ? (rawBody['taskHeading'] as string) : '') ||
-      (rawBody?.['kind'] === 'agent-start'
-        ? t('application.chatTranscript.startedTask')
-        : (typeof message['taskTitle'] === 'string' ? t('application.chatTranscript.task') : ''));
-
-    const effectiveRole = agentSender && role === 'user' ? 'assistant' : role;
-    if (
-      cleaned.text.length > 0 ||
-      tools.length > 0 ||
-      subagents.length > 0 ||
-      backgroundTasks.length > 0 ||
-      botItemNote !== undefined ||
-      cleaned.quietOnly ||
-      deliveryFailed ||
-      (messageCategory === 'automation' && (autoDetails.name.length > 0 || autoDetails.instructions.length > 0 || autoDetails.eventText.length > 0 || autoDetails.error.length > 0))
-    ) {
-      orderedRows.push({
-        order: order,
-        row: {
-          id,
-          role: effectiveRole,
-          text: cleaned.text,
-          timestamp,
-          timestampMs,
-          timestampLabel: timestampLabel || undefined,
-          hasRichContent: richMarkdownCheck(cleaned.text),
-          tools: tools.length > 0 ? tools : undefined,
-          agentFromName: agentFromName || undefined,
-          agentSender: agentSender,
-          askerLabel: askerLabel || undefined,
-          subagentOwner: subagentOwner || undefined,
-          subagents: subagents.length > 0 ? subagents : undefined,
-          backgroundTasks: backgroundTasks.length > 0 ? backgroundTasks : undefined,
-          botItemNote: botItemNote,
-          isQuietNothingToReport: cleaned.nothingToReport && tools.length === 0 ? true : undefined,
-          messageCategory: messageCategory,
-          categoryDetail: categoryDetail || undefined,
-          automationName: autoDetails.name || undefined,
-          automationInstructions: autoDetails.instructions || undefined,
-          automationEventText: autoDetails.eventText || undefined,
-          automationError: autoDetails.error || undefined,
-          peerBotId: peerBotId || undefined,
-          peerBotName: peerBotName || undefined,
-          peerBotAvatar: peerBotAvatar || undefined,
-          peerHostLabel: peerHostLabel || undefined,
-          turnDurationMs: turnDurationMs > 0 ? turnDurationMs : undefined,
-          deliveryFailed: deliveryFailed ? true : undefined,
-          deliveryFailureReason: deliveryFailureReason || undefined,
-          mergedUpdateCount: mergedUpdateCount > 0 ? mergedUpdateCount : undefined,
-          taskHeading: taskHeading || undefined,
-          turnIsRunning: role === 'reasoning' && rawBody?.['state'] === 'running' ? true : undefined
-        }
+    const projected = projectMessage(message, id, rawEntry, rawBody, order, richMarkdownCheck, clock);
+    if (projected) {
+      applyTurn(projected.row, turns, turnKey);
+      orderedRows.push(projected);
+      cache?.rows.set(message, {
+        entry: rawEntry, turnKey, running: meta?.isRunning, duration: meta?.durationMs, row: projected.row
       });
     }
   }
   orderedRows.sort((a: OrderedChatRow, b: OrderedChatRow) => a.order - b.order);
   for (const item of orderedRows) {
-    const row = item.row;
-    const baseId = row.id.endsWith(':reasoning') ? row.id.slice(0, -':reasoning'.length) : row.id;
-    const scopedTurnId =
-      turnItemIdByRowId.get(row.id) ??
-      turnItemIdByRowId.get(baseId) ??
-      turnIdByUserItemId.get(row.id);
-    if (scopedTurnId) {
-      row.turnKey = scopedTurnId;
-      const meta = turnMetaByItemId.get(scopedTurnId);
-      if (meta) {
-        if (meta.isRunning) {
-          row.turnIsRunning = true;
-        }
-        if (meta.durationMs > 0) {
-          row.turnRecordDurationMs = meta.durationMs;
-        }
-      }
-    }
-    rows.push(row);
+    rows.push(item.row);
   }
   if (session.providerId) {
     questionsCache.set(session.providerId, questions);
   }
-  return { rows, fence, approvals, questions, runningTurnId: runningTurnId || undefined };
+  return { rows, fence, approvals, questions, runningTurnId: turns.runningTurnId || undefined };
+}
+
+function applyTurn(row: ChatRow, turns: ChatTurnIndex, key: string): void {
+  if (!key) {
+    return;
+  }
+  row.turnKey = key;
+  const meta = turns.metadata.get(key);
+  if (meta?.isRunning) {
+    row.turnIsRunning = true;
+  }
+  if (meta && meta.durationMs > 0) {
+    row.turnRecordDurationMs = meta.durationMs;
+  }
+}
+
+function projectMessage(
+  message: Record<string, Object>,
+  id: string,
+  rawEntry: Record<string, Object> | undefined,
+  rawBody: Record<string, Object> | undefined,
+  order: number,
+  richMarkdownCheck: RichMarkdownPredicate,
+  clock?: Intl.DateTimeFormat
+): OrderedChatRow | null {
+  const role = typeof message['role'] === 'string' ? (message['role'] as string) : 'assistant';
+  const agentSender = extractAgentSender(message, rawBody);
+  const agentFromName = extractSenderName(message, agentSender);
+  const askerLabel = extractAskerLabel(message, rawBody);
+  const subagentOwner = typeof message['agentId'] === 'string'
+    ? (message['agentId'] as string)
+    : (typeof rawEntry?.['agentId'] === 'string' ? (rawEntry['agentId'] as string) : '');
+  const rawTimestamp = readRawTimestampField(rawEntry, message) ?? readRawTimestampField(rawBody, undefined);
+  const timestamp =
+    typeof message['timestamp'] === 'string'
+      ? (message['timestamp'] as string)
+      : typeof message['createdAt'] === 'string'
+        ? (message['createdAt'] as string)
+        : undefined;
+  const timestampMs = parseTimestampMs(rawTimestamp);
+  if (!Array.isArray(message['blocks'])) {
+    const caption =
+      message['title'] || message['name'] || message['path'] || message['description'];
+    if (typeof caption === 'string') {
+      const fallbackCategory = classifyMessageCategory(
+        'system',
+        rawBody,
+        message,
+        [],
+        false,
+        caption,
+        agentSender,
+        0
+      );
+      return {
+        order: order,
+        row: {
+          id,
+          role: 'system',
+          text: caption,
+          timestamp,
+          timestampMs,
+          hasRichContent: richMarkdownCheck(caption),
+          messageCategory: fallbackCategory,
+          categoryDetail: readRawCategoryDetail(fallbackCategory, rawBody) || undefined
+        }
+      };
+    }
+    return null;
+  }
+  const blocks = message['blocks'] as Record<string, Object>[];
+  const pairing = pairNativeChatToolResults(blocks as Record<string, object>[]);
+  const parts: string[] = [];
+  const tools: ChatToolItem[] = [];
+  const subagents: ChatSubagentEntry[] = [];
+  const backgroundTasks: ChatBackgroundTaskItem[] = [];
+  let botItemNote: ChatBotItemNoteInfo | undefined = undefined;
+  for (const block of blocks) {
+    const blockType = typeof block['type'] === 'string' ? (block['type'] as string) : '';
+    if (blockType === 'tool-call') {
+      const toolName = typeof block['name'] === 'string' ? (block['name'] as string) : 'Tool';
+      const callId = typeof block['callId'] === 'string' ? (block['callId'] as string) : '';
+      const state = typeof block['state'] === 'string' ? (block['state'] as string) : 'completed';
+      const endedAs = typeof block['endedAs'] === 'string' ? (block['endedAs'] as string) : '';
+      const durationMs = typeof block['durationMs'] === 'number' ? (block['durationMs'] as number) : 0;
+      const parsedInput = summarizeToolInput(block['input']);
+      const summaryFallback = typeof block['summary'] === 'string' ? (block['summary'] as string) : '';
+      const taskList = normalizeChatTaskList(toolName, block['input'] as object | string | undefined);
+      const category: ChatToolCategory = taskList
+        ? 'todoList'
+        : classifyToolCategory(toolName, block['input'], block['mcpIdentity']);
+      const pairedResult = pairing.resultByCall.get(block as Record<string, object>);
+      const rawPairedOutput = pairedResult && typeof pairedResult['output'] === 'string'
+        ? (pairedResult['output'] as string)
+        : '';
+      const output = rawPairedOutput ? truncateToolDetail(rawPairedOutput) : '';
+      const pairedError = pairedResult ? (pairedResult['isError'] as Object | undefined) : undefined;
+      const resultIsError = pairedError === true;
+      const taskSummary = taskList ? `${taskList.completedCount}/${taskList.tasks.length}` : '';
+      tools.push({
+        callId: callId,
+        name: toolName,
+        category: category,
+        summary: parsedInput.summary || summaryFallback || taskSummary,
+        inputDetail: parsedInput.detail,
+        output: output,
+        state: state,
+        endedAs: endedAs,
+        isError: state === 'failed' || resultIsError,
+        durationMs: durationMs,
+        taskList: taskList ?? undefined
+      });
+      continue;
+    }
+    if (blockType === 'tool-result') {
+      if (pairing.pairedResults.has(block as Record<string, object>)) {
+        continue;
+      }
+      const rawOutput = typeof block['output'] === 'string' ? (block['output'] as string) : '';
+      const output = rawOutput ? truncateToolDetail(rawOutput) : '';
+      if (output) {
+        parts.push('```\n' + output + '\n```');
+      }
+      continue;
+    }
+    if (blockType === 'subagent-group') {
+      const groupAgents = block['agents'];
+      if (Array.isArray(groupAgents)) {
+        for (const agentEntry of groupAgents as Record<string, Object>[]) {
+          if (agentEntry && typeof agentEntry === 'object') {
+            subagents.push(parseSubagentEntry(agentEntry));
+          }
+        }
+      }
+      continue;
+    }
+    if (blockType === 'subagent') {
+      subagents.push(parseSubagentEntry(block));
+      continue;
+    }
+    if (blockType === 'background-task') {
+      backgroundTasks.push(parseBackgroundTaskBlock(block));
+      continue;
+    }
+    if (block['botItemNote'] && typeof block['botItemNote'] === 'object') {
+      botItemNote = parseBotItemNoteBody(block['botItemNote'] as Record<string, Object>);
+    }
+    const formatted = formatProseBlock(block);
+    if (formatted) {
+      parts.push(formatted);
+    }
+  }
+  const rawText = parts.join('\n\n');
+  const preliminaryCategory = classifyMessageCategory(
+    role,
+    rawBody,
+    message,
+    blocks,
+    false,
+    rawText,
+    agentSender,
+    subagents.length
+  );
+  const cleaned: CleanedBotText = cleanBotText(
+    rawText,
+    role,
+    preliminaryCategory === 'automation',
+    tools.length > 0 || botItemNote !== undefined || subagents.length > 0 || backgroundTasks.length > 0
+  );
+  const messageCategory = classifyMessageCategory(
+    role,
+    rawBody,
+    message,
+    blocks,
+    cleaned.quietOnly,
+    cleaned.text,
+    agentSender,
+    subagents.length
+  );
+  const categoryDetail = readRawCategoryDetail(messageCategory, rawBody);
+  const autoDetails: AutomationRunDetails = messageCategory === 'automation'
+    ? readAutomationDetails(message, rawBody, cleaned.text)
+    : { name: readAutomationName(message, rawBody), instructions: '', eventText: '', error: '' };
+  const timestampLabel = formatTimestampLabel(timestamp ?? readRawTimestampField(rawBody, message), clock);
+  const rawFrom = (message['from'] ?? rawBody?.['from'] ?? rawBody?.['sender']) as Record<string, Object> | undefined;
+  const peerBotId = rawFrom && typeof rawFrom['botId'] === 'string' ? (rawFrom['botId'] as string) : '';
+  const peerBotAvatar = rawFrom && typeof rawFrom['avatar'] === 'string' ? (rawFrom['avatar'] as string) : '';
+  const peerBotName = agentSender?.isBot ? agentSender.name : (peerBotId ? (agentFromName || '') : '');
+  const peerHostLabel = agentSender?.host ||
+    (rawFrom && typeof rawFrom['host'] === 'string' ? (rawFrom['host'] as string) : '') ||
+    (rawFrom && typeof rawFrom['hostName'] === 'string' ? (rawFrom['hostName'] as string) : '') ||
+    (rawFrom && typeof rawFrom['desktopName'] === 'string' ? (rawFrom['desktopName'] as string) : '');
+
+  let turnDurationMs = 0;
+  if (typeof message['durationMs'] === 'number' && (message['durationMs'] as number) > 0) {
+    turnDurationMs = message['durationMs'] as number;
+  } else if (typeof rawBody?.['durationMs'] === 'number' && (rawBody['durationMs'] as number) > 0) {
+    turnDurationMs = rawBody['durationMs'] as number;
+  } else if (tools.length > 0) {
+    for (let t = 0; t < tools.length; t++) {
+      if (tools[t].durationMs > 0) {
+        turnDurationMs += tools[t].durationMs;
+      }
+    }
+  }
+
+  const rawDelivery = (message['delivery'] ?? rawBody?.['delivery']) as Record<string, Object> | undefined;
+  const deliveryFailed =
+    rawBody?.['deliveryFailed'] === true ||
+    rawBody?.['delivered'] === false ||
+    rawDelivery?.['failed'] === true ||
+    rawDelivery?.['status'] === 'failed' ||
+    (rawBody?.['kind'] === 'client-ask' && !rawBody?.['messageId']);
+  const deliveryFailureReason = deliveryFailed
+    ? (
+      (typeof rawBody?.['deliveryFailureReason'] === 'string' ? (rawBody['deliveryFailureReason'] as string) : '') ||
+      (typeof rawDelivery?.['reason'] === 'string' ? (rawDelivery['reason'] as string) : '') ||
+      (typeof rawBody?.['error'] === 'string' ? (rawBody['error'] as string) : '') ||
+      t('application.chatTranscript.notConnected')
+    )
+    : '';
+
+  const rawMerged = (message['mergedEvents'] ?? rawBody?.['mergedEvents']) as Object[] | undefined;
+  const mergedUpdateCount = Array.isArray(rawMerged) && rawMerged.length > 1 ? rawMerged.length : 0;
+  const taskHeading =
+    (typeof rawBody?.['taskHeading'] === 'string' ? (rawBody['taskHeading'] as string) : '') ||
+    (rawBody?.['kind'] === 'agent-start'
+      ? t('application.chatTranscript.startedTask')
+      : (typeof message['taskTitle'] === 'string' ? t('application.chatTranscript.task') : ''));
+
+  const effectiveRole = agentSender && role === 'user' ? 'assistant' : role;
+  if (
+    cleaned.text.length > 0 ||
+    tools.length > 0 ||
+    subagents.length > 0 ||
+    backgroundTasks.length > 0 ||
+    botItemNote !== undefined ||
+    cleaned.quietOnly ||
+    deliveryFailed ||
+    (messageCategory === 'automation' && (autoDetails.name.length > 0 || autoDetails.instructions.length > 0 || autoDetails.eventText.length > 0 || autoDetails.error.length > 0))
+  ) {
+    return {
+      order: order,
+      row: {
+        id,
+        role: effectiveRole,
+        text: cleaned.text,
+        timestamp,
+        timestampMs,
+        timestampLabel: timestampLabel || undefined,
+        hasRichContent: richMarkdownCheck(cleaned.text),
+        tools: tools.length > 0 ? tools : undefined,
+        agentFromName: agentFromName || undefined,
+        agentSender: agentSender,
+        askerLabel: askerLabel || undefined,
+        subagentOwner: subagentOwner || undefined,
+        subagents: subagents.length > 0 ? subagents : undefined,
+        backgroundTasks: backgroundTasks.length > 0 ? backgroundTasks : undefined,
+        botItemNote: botItemNote,
+        isQuietNothingToReport: cleaned.nothingToReport && tools.length === 0 ? true : undefined,
+        messageCategory: messageCategory,
+        categoryDetail: categoryDetail || undefined,
+        automationName: autoDetails.name || undefined,
+        automationInstructions: autoDetails.instructions || undefined,
+        automationEventText: autoDetails.eventText || undefined,
+        automationError: autoDetails.error || undefined,
+        peerBotId: peerBotId || undefined,
+        peerBotName: peerBotName || undefined,
+        peerBotAvatar: peerBotAvatar || undefined,
+        peerHostLabel: peerHostLabel || undefined,
+        turnDurationMs: turnDurationMs > 0 ? turnDurationMs : undefined,
+        deliveryFailed: deliveryFailed ? true : undefined,
+        deliveryFailureReason: deliveryFailureReason || undefined,
+        mergedUpdateCount: mergedUpdateCount > 0 ? mergedUpdateCount : undefined,
+        taskHeading: taskHeading || undefined,
+        turnIsRunning: role === 'reasoning' && rawBody?.['state'] === 'running' ? true : undefined
+      }
+    };
+  }
+  return null;
 }
 
 export interface UploadedSessionAttachment {

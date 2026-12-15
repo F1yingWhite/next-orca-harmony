@@ -3,7 +3,7 @@ import { KeyCode } from '@kit.InputKit';
 import {
   WorkspaceCardItem,
   WorkspaceHostGroup
-} from '../../application/workspace-create-service';
+} from '../../application/workspace-projection';
 import { t } from '../../i18n/harmony-i18n';
 import { resolveAgentIcon } from '../../mobile/agent-icons';
 import { CardAgent, ComputerCard } from '../../mobile/orca-mobile';
@@ -15,7 +15,7 @@ import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { showConfirmDialog, showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
-import { OrcaGroupedCard, OrcaIconButton, OrcaStatusPill } from '../../ui/OrcaPrimitives';
+import { OrcaGroupedCard, OrcaStatusPill } from '../../ui/OrcaPrimitives';
 import { normalizeOrcaLiveState, OrcaActivityPill } from '../../ui/OrcaStatusIndicator';
 import {
   OrcaIconSize,
@@ -289,7 +289,7 @@ struct WorkspaceCardItemView {
               .fontWeight(this.card.unread ? FontWeight.Bold : FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
               .constraintSize({ minWidth: 0 })
-              .maxLines(1)
+              .maxLines(getWindowMetrics().windowBreakpoint === 'sm' ? 2 : 1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
@@ -490,14 +490,20 @@ struct WorkspaceCardItemView {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        OrcaIconButton({
-          symbol: $r('sys.symbol.dot_grid_1x2'),
-          iconSize: OrcaIconSize.LG,
-          buttonSize: OrcaTouch.ICON_BUTTON,
-          glass: true,
-          iconColor: $r('app.color.orca_button_secondary_fg'),
-          a11yLabel: t('home.workspaces.workspaceActions')
-        })
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
+            .fontSize(OrcaIconSize.LG)
+            .fontWeight(FontWeight.Medium)
+            .fontColor([$r('app.color.orca_button_secondary_fg')])
+        }
+          .width(OrcaTouch.ICON_BUTTON)
+          .height(OrcaTouch.ICON_BUTTON)
+          .padding(0)
+          .backgroundColor($r('app.color.orca_button_secondary_bg'))
+          .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+          .border({ width: 0.5, color: $r('app.color.orca_border') })
+          .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
+          .accessibilityText(t('home.workspaces.workspaceActions'))
           .bindMenu(this.workspaceMenu())
       }
       .width('100%')
@@ -584,7 +590,7 @@ export struct WorkspacesTabView {
   @Computed
   get useFlatRecentList(): boolean {
     const filterState = this.store.catalogStore.workspacesFilterState;
-    return filterState.groupBy === 'recent' || filterState.searchQuery.trim().length > 0;
+    return filterState.groupBy === 'recent' || this.hasSearchQuery;
   }
 
   @Computed
@@ -611,11 +617,16 @@ export struct WorkspacesTabView {
   }
 
   @Computed
+  get hasSearchQuery(): boolean {
+    return this.store.catalogStore.workspacesFilterState.searchQuery.trim().length > 0;
+  }
+
+  @Computed
   get hasActiveFilters(): boolean {
     const filterState = this.store.catalogStore.workspacesFilterState;
     return filterState.onlyActive ||
       filterState.hideFolders ||
-      filterState.searchQuery.trim().length > 0;
+      this.hasSearchQuery;
   }
 
   @Computed
@@ -792,19 +803,20 @@ export struct WorkspacesTabView {
               : (this.store.catalogStore.hosts.length === 0
                 ? t('home.workspaces.pairFirstSubtitle')
                 : t('home.workspaces.createFirstSubtitle')),
-            actionLabel: this.store.catalogStore.hosts.length > 0
-              ? t('home.workspaces.newWorkspace')
-              : '',
-            secondaryLabel: this.hasActiveFilters
-              ? t('home.feed.resetFilters')
-              : '',
-            actionSymbol: $r('sys.symbol.plus'),
+            actionLabel: this.hasSearchQuery
+              ? t('hosts.tab.clearSearch')
+              : this.hasActiveFilters
+                ? t('home.feed.resetFilters')
+                : this.store.catalogStore.hosts.length > 0 ? t('home.workspaces.newWorkspace') : '',
+            actionSymbol: this.hasActiveFilters ? null : $r('sys.symbol.plus'),
             onAction: () => {
-              this.onOpenNewWorkspace();
-            },
-            onSecondary: () => {
-              this.store.setWorkspacesSearchQuery('');
-              this.store.resetWorkspacesFilters();
+              if (this.hasSearchQuery) {
+                this.store.setWorkspacesSearchQuery('');
+              } else if (this.hasActiveFilters) {
+                this.store.resetWorkspacesFilters();
+              } else {
+                this.onOpenNewWorkspace();
+              }
             }
           })
         }

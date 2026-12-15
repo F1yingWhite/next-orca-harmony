@@ -927,6 +927,16 @@ export struct ChatTimelineRowView {
       .constraintSize({ minHeight: 36 })
       .alignItems(VerticalAlign.Center)
 
+      if (tool.summary && this.compactWidth) {
+        Text(this.masked(tool.summary))
+          .width('100%')
+          .fontFamily(OrcaTypography.MONO_FAMILY)
+          .fontSize($r('app.float.orca_meta_size'))
+          .fontColor($r('app.color.orca_muted'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+
       if (this.isToolExpanded(this.toolKey(rowId, tool, idx)) && (tool.inputDetail || tool.output)) {
         Column({ space: OrcaSpacing.SM }) {
           if (tool.inputDetail) {
@@ -1994,7 +2004,7 @@ export struct ChatTimelineRowView {
             }
           }
           .opacity(this.row.pending ? 0.78 : 1)
-          .constraintSize({ maxWidth: '88%' })
+          .constraintSize({ maxWidth: this.compactWidth ? '94%' : '88%' })
           .alignItems(HorizontalAlign.End)
         } else if (this.row.role === 'reasoning') {
           if (!this.activeBot) {
@@ -2009,8 +2019,8 @@ export struct ChatTimelineRowView {
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.breakpoint) })
       .padding({
-        left: OrcaSpacing.LG,
-        right: OrcaSpacing.LG,
+        left: this.compactWidth ? OrcaSpacing.MD : OrcaSpacing.LG,
+        right: this.compactWidth ? OrcaSpacing.MD : OrcaSpacing.LG,
         top: this.row.role === 'user' ? OrcaSpacing.SM : (this.isContinuation ? 0 : OrcaSpacing.SM),
         bottom: this.row.role === 'user' ? OrcaSpacing.SM : 0
       })

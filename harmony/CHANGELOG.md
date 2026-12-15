@@ -3,6 +3,24 @@
 每次发布测试版或正式版前，请在对应版本号标题（如 `## [0.1.4] - YYYY-MM-DD`）下填写中英文更新说明。
 发版脚本（`harmony:release` / `harmony:ship` / `agc:submit`）与应用内“关于”页会自动读取本文件。
 
+后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
+
+## [0.1.19] - 2026-12-15
+
+### 中文更新说明
+
+- 新增 Chat 与 TUI 快速切换。首次切换会创建终端分支，之后可在当前页面往返，两个会话的后续消息各自保留。
+- 改进长聊天记录加载、工作区搜索和终端输出显示，调整平板小窗下的输入区与快捷键布局。
+- 修复工作区卡片右侧菜单点击无响应的问题。
+- 修复聊天重命名入口缺失的问题。连接支持重命名的桌面端后，可从普通聊天和 Bot 主页的更多菜单修改会话名称。
+
+### English Release Notes
+
+- Switch between Chat and TUI. The first switch forks a terminal session. You can return to either session on the same page. Subsequent messages stay separate.
+- Improved long chat loading, workspace search and terminal output. Adjusted the input and shortcut layout for narrow tablet windows.
+- Fixed the unresponsive menu button on workspace cards.
+- Restored chat renaming in the More menu for regular chats and Bot Home when connected to a compatible desktop.
+
 ## [0.1.18] - 2026-12-15
 
 ### 中文更新说明

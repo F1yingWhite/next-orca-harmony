@@ -26,7 +26,8 @@ import {
   resetTerminalDataReplyAuthority
 } from './query-reply'
 import { cancelSelect } from '../selection/selection-mode'
-import { resetEvictionCounter } from '../selection/selection-state-and-eviction'
+import { resizeTerminal } from '../viewport/resize-terminal'
+import { isTerminalOscLinkRanges } from '../../../../../src/shared/terminal/links/terminal-osc-link-ranges'
 import { beginTerminalSurfaceSwap, commitTerminalSurfaceSwap } from './surface-swap'
 import { attachTermObservers } from './term-observers'
 import { applyTerminalTheme } from './terminal-theme'
@@ -153,7 +154,9 @@ export function init(
   updateMouseModeFromData(scope, replayData)
   scope.activeAltScreenSnapshot = isAltScreenActive(replayData)
   scope.pendingReplayScrollAnchorRows = scope.activeAltScreenSnapshot ? null : scrollAnchorRows
-  scope.initialOscLinks = Array.isArray(nextOscLinks) ? nextOscLinks : []
+  scope.initialOscLinks = isTerminalOscLinkRanges(nextOscLinks)
+    ? [...nextOscLinks].sort((a, b) => a.row - b.row)
+    : []
   scope.initialOscLinkRowOffset = 0
   scope.initialOscLinkEvictionReady = false
   // Pre-ready engines already occupy the committed surface; only replacements need hidden replay.
@@ -181,7 +184,6 @@ export function init(
     enqueueWrite(scope, ESC + '[0m' + replayData)
   }
 
-  resetEvictionCounter(scope)
   cancelSelect(scope)
   attachTermObservers(scope)
   attachTerminalQueryReplyBridge(scope, nextTerm, gen)
@@ -242,7 +244,7 @@ export function resize(scope: TerminalDocumentScope, cols: number, rows: number)
     return
   }
   scope.initRows = rows || scope.initRows
-  scope.term.resize(cols || scope.term.cols, rows || scope.term.rows)
+  resizeTerminal(scope, cols || scope.term.cols, rows || scope.term.rows)
   emitKeyboardAvoidanceMetrics(scope)
   applyFitScale(scope, 'resize-msg')
   notify(scope, { type: 'ready', cols: cols, rows: rows })

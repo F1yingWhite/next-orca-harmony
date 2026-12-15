@@ -87,6 +87,8 @@ interface TerminalIdentityRecord {
   agentIdentity?: string;
 }
 
+// Unchanged and delta replies preserve the original row objects, even across reorders.
+const projectedWorkspaces: WeakMap<Object, Workspace> = new WeakMap();
 const snapshotClients: WeakMap<DirectTransport, WorktreeCatalogSnapshotClient> = new WeakMap();
 
 function stringField(row: Record<string, Object>, key: string, fallback: string = ''): string {
@@ -106,7 +108,11 @@ export async function loadWorkspaces(client: DirectTransport, hostId: string = '
   }
   return rows.map((rawRow: Record<string, object>): Workspace => {
     const row = rawRow as Record<string, Object>;
-    return new Workspace(
+    const cached = projectedWorkspaces.get(row);
+    if (cached) {
+      return cached;
+    }
+    const workspace = new Workspace(
       stringField(row, 'worktreeId'),
       stringField(row, 'displayName', stringField(row, 'worktreeId')),
       stringField(row, 'repo'),
@@ -115,6 +121,8 @@ export async function loadWorkspaces(client: DirectTransport, hostId: string = '
       row['isArchived'] ? [] : agentRows([row]),
       row
     );
+    projectedWorkspaces.set(row, workspace);
+    return workspace;
   });
 }
 

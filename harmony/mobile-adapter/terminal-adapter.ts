@@ -111,18 +111,18 @@ export function terminalGrid(cellWidth: number, cellHeight: number, width: numbe
 export const phoneKeyRows = {
   main: 'arrowUp arrowDown backspace enter'.split(' '),
   shortcuts: 'ctrlC ctrlD ctrlZ ctrlR ctrlA ctrlE ctrlW ctrlU ctrlL'.split(' '),
-  keys: 'escape tab ctrl alt arrowLeft arrowRight shiftTab space delete home end pageUp pageDown insert'.split(
+  keys: 'escape tab enter backspace ctrl alt arrowUp arrowDown arrowLeft arrowRight shiftTab space delete home end pageUp pageDown insert'.split(
     ' '
   ),
   functionKeys: Array.from({ length: 12 }, (_, i) => `f${i + 1}`)
 }
 
-export function phoneKey(id: string, ctrl = false, alt = false) {
+export function phoneKey(id: string, ctrl = false, alt = false, shift = false) {
   if (id === 'ctrl' || id === 'alt') {
     return { id, label: id === 'ctrl' ? 'Ctrl' : 'Alt', bytes: '' }
   }
   const b = TERMINAL_ACCESSORY_KEY_DEFINITIONS.find((k) => k.id === id)
-  if (b && !ctrl && !alt) {
+  if (b && !ctrl && !alt && !shift) {
     return b
   }
   const cc = /^ctrl([A-Z])$/.exec(id)
@@ -131,7 +131,7 @@ export function phoneKey(id: string, ctrl = false, alt = false) {
     modifiers: [
       ...(ctrl || cc ? (['ctrl'] as const) : []),
       ...(alt ? (['alt'] as const) : []),
-      ...(id === 'shiftTab' ? (['shift'] as const) : [])
+      ...(shift || id === 'shiftTab' ? (['shift'] as const) : [])
     ]
   })
   return { id, label: b?.label ?? SPECIAL_KEY_LABELS[id] ?? id, bytes: chord?.bytes ?? '' }

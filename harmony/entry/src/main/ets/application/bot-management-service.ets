@@ -1,3 +1,4 @@
+import { fetchBotsListDeduped } from './bot-list-reader';
 import { formatShortDateTime } from '../i18n/harmony-date-format';
 import { I18nParams, t } from '../i18n/harmony-i18n';
 import {
@@ -108,42 +109,7 @@ export interface BotWorkspaceTarget {
 
 export type BotItemGroup = 'closed' | 'snoozed' | 'needs_you' | 'working' | 'waiting' | 'planned';
 
-interface CachedBotsListReply {
-  fetchedAt: number;
-  result: Record<string, Object>;
-}
-
-const inFlightBotsList: WeakMap<DirectTransport, Promise<Record<string, Object>>> = new WeakMap();
-const cachedBotsList: WeakMap<DirectTransport, CachedBotsListReply> = new WeakMap();
-const BOTS_LIST_DEDUP_MS = 2000;
 const EVENT_ONLY_DTSTART_MS = Date.UTC(9999, 0, 1);
-
-export async function fetchBotsListDeduped(
-  client: DirectTransport,
-  force: boolean = false
-): Promise<Record<string, Object>> {
-  if (!force) {
-    const existing = inFlightBotsList.get(client);
-    if (existing) {
-      return existing;
-    }
-    const cached = cachedBotsList.get(client);
-    if (cached && Date.now() - cached.fetchedAt < BOTS_LIST_DEDUP_MS) {
-      return cached.result;
-    }
-  }
-  const req = (async (): Promise<Record<string, Object>> => {
-    try {
-      const result = readResult(await client.request('bots.list'));
-      cachedBotsList.set(client, { fetchedAt: Date.now(), result });
-      return result;
-    } finally {
-      inFlightBotsList.delete(client);
-    }
-  })();
-  inFlightBotsList.set(client, req);
-  return req;
-}
 
 export function isClosedBotItemStatus(status: string): boolean {
   const normalized = (status || '').toLowerCase();

@@ -2964,6 +2964,7 @@
       "stoppedAfterSilenceSeconds": "Stopped after {{seconds}} seconds of silence"
     },
     "quickCommandLaunch": {
+      "inserted": "{{label}} inserted",
       "editBeforeRunning": "Edit this quick command before running it",
       "defaultLabel": "Quick command",
       "runFailed": "Couldn't run {{label}}"

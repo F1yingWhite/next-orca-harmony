@@ -878,9 +878,9 @@ export class TerminalSurfaceOrchestrator {
       command['frame'] = frame;
     }
     const data = JSON.stringify(command);
-    this.enqueueJs(
-      'window.dispatchEvent(new MessageEvent("message",{data:' + JSON.stringify(data) + '}));void 0'
-    );
+    // Both terminal listeners accept object frames. Only writes have a fixed flat payload.
+    const payload = command['type'] === 'write' ? data : JSON.stringify(data);
+    this.enqueueJs('window.dispatchEvent(new MessageEvent("message",{data:' + payload + '}));void 0');
   }
 
   private sendFrame(command: Record<string, Object>): void {

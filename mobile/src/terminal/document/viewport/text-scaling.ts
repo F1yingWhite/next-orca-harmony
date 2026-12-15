@@ -1,3 +1,4 @@
+import { resizeTerminal } from './resize-terminal'
 import { getCellHeight, getCellWidth } from './cell-metrics'
 import { elementInRoot } from '../document-host-seams'
 import { terminalFontPxForScale } from '../../preferences/terminal-text-scales'
@@ -62,7 +63,7 @@ export function applyTextScale(scope: TerminalDocumentScope, scale: number) {
         applyFitScale(scope, 'text-scale')
         return
       }
-      scope.term.resize(fit.cols, fit.rows)
+      resizeTerminal(scope, fit.cols, fit.rows)
     }
     applyFitScale(scope, 'text-scale')
   })

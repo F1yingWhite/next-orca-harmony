@@ -4,6 +4,7 @@ import { loadSessions, SessionTab, Workspace } from '../application/agent-catalo
 import { readSessionPromptSnapshot } from '../application/feed-action-service';
 import {
   cancelChatTurn,
+  ChatProjectionCache,
   ChatRow,
   projectChatPageFromEntries,
   readChat,
@@ -535,6 +536,10 @@ export class SessionStore {
       this.prepareSession(created);
       return true;
     } catch (error) {
+      if (!submitted && error instanceof RpcRefusal && error.code === 'structured_agent_session_unsupported') {
+        this.bridge.setBanner(t('platform.state.tuiModeOnly'), true);
+        return false;
+      }
       const suffix = submitted ? t('platform.state.refreshBeforeRetry') : '';
       this.bridge.setBanner((error as Error).message + suffix, true);
       return false;
@@ -1414,6 +1419,7 @@ export class SessionStore {
     const revision = this.chatRevision;
     const transport = service.client(host.id);
     const rpcClient = toRpcClientPort(transport);
+    const projectionCache = new ChatProjectionCache();
     if (!session.terminal) {
       this.chatController = createMobileStructuredChatController({
         client: rpcClient,
@@ -1461,7 +1467,8 @@ export class SessionStore {
             snap.fence,
             session,
             snap.approvals,
-            snap.questions
+            snap.questions,
+            { projectionCache }
           );
           this.workerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > Date.now());
           this.chat = this.mergePendingUserRows(session.providerId, page.rows);
@@ -1523,7 +1530,7 @@ export class SessionStore {
             return;
           }
           this.lastChatError = '';
-          const page = projectChatPageFromEntries(false, snap.messages as Object[], -1, session, [], []);
+          const page = projectChatPageFromEntries(false, snap.messages as Object[], -1, session, [], [], { projectionCache });
           this.chat = this.mergePendingUserRows(session.providerId, page.rows);
           this.chatFence = -1;
           this.runningTurnId = '';

@@ -3692,6 +3692,7 @@
       "longerPromptsNeedNewerOrca": "Bu bilgisayar için çok uzun. Daha uzun istemler daha yeni bir sürüm gerektirir."
     },
     "quickCommandLaunch": {
+      "inserted": "{{label}} eklendi",
       "defaultLabel": "Hızlı komut",
       "editBeforeRunning": "Bu hızlı komutu çalıştırmadan önce düzenleyin",
       "runFailed": "{{label}} çalıştırılamadı"

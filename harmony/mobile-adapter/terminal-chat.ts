@@ -1,3 +1,4 @@
+import { canOfferMobileNativeChatCliFork } from '../../mobile/src/session/native-chat/history/mobile-chat-fork-eligibility'
 import {
   resolveMobileNativeChat,
   isMobileFolderNativeChatReadable
@@ -12,6 +13,10 @@ import type { MobileSessionTab } from '../../mobile/src/session/tabs/mobile-sess
 import type { PendingSessionSelection } from '../../mobile/src/session/tabs/pending-session-selection'
 import type { RpcClient } from '../../mobile/src/transport/rpc/rpc-client-contract'
 import type { UnvalidatedRpcRequestPort } from '../../mobile/src/transport/rpc/unvalidated-rpc-request-port'
+
+export function canForkChatToTerminal(agent: string, hostCapabilities: string[]) {
+  return canOfferMobileNativeChatCliFork({ agent, hostCapabilities, workspaceOnPairedHost: true })
+}
 
 export function terminalChatAction(
   tab: MobileSessionTab,

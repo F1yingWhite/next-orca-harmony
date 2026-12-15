@@ -665,6 +665,10 @@
       "waitForStart": "Agent の起動が終わるまでお待ちください。",
       "writeFailed": "Orca はこのメッセージを Agent に渡せなかったため、送信されませんでした。"
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "クイックコマンド",
+      "inserted": "{{label}} を挿入しました"
+    },
     "smartKeys": {
       "always": "常に",
       "answer": "回答",

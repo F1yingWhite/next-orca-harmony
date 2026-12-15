@@ -1,3 +1,5 @@
+import { AgentHostCounts } from '../application/feed-activity';
+import { WorkspaceCardItem, WorkspaceHostGroup } from '../application/workspace-projection';
 import { common } from '@kit.AbilityKit';
 import { SessionTab, Workspace } from '../application/agent-catalog-service';
 import { FeedItemModel } from '../application/feed-action-service';
@@ -16,9 +18,7 @@ import { SendOutcome, SessionCommandService } from '../application/session-comma
 import {
   AgentSessionCreateOutcome,
   RepoHooksSummary,
-  WorkspaceCardItem,
-  WorkspaceCreateOutcome,
-  WorkspaceHostGroup
+  WorkspaceCreateOutcome
 } from '../application/workspace-create-service';
 import { t } from '../i18n/harmony-i18n';
 import {
@@ -153,8 +153,8 @@ class AppCatalogHooks implements CatalogProjectionHooks {
     this.owner = owner;
   }
 
-  getFeedAgents(): HomeRow[] {
-    return this.owner.feedStore.feedAgents;
+  getAgentCounts(hostId: string): AgentHostCounts | undefined {
+    return this.owner.feedStore.agentSnapshot.byHost.get(hostId);
   }
 
   getFeedBots(): HomeRow[] {
@@ -863,15 +863,9 @@ export class AppStore {
   get workspaceGroups(): WorkspaceHostGroup[] {
     return this.catalogStore.workspaceGroups;
   }
-  set workspaceGroups(value: WorkspaceHostGroup[]) {
-    this.catalogStore.workspaceGroups = value;
-  }
 
   get recentWorkspaces(): WorkspaceCardItem[] {
     return this.catalogStore.recentWorkspaces;
-  }
-  set recentWorkspaces(value: WorkspaceCardItem[]) {
-    this.catalogStore.recentWorkspaces = value;
   }
 
   get creatingWorkspace(): boolean {
@@ -1575,7 +1569,6 @@ export class AppStore {
       this.refreshActiveFeed();
       this.refreshAgentCatalog();
       this.refreshWorkspacesTab();
-      this.recomputeBadgeCounts();
       this.catalogStore.scheduleCatalogCacheSave(this.feedAgents);
       this.scheduleLiveSync();
       if (this.currentHost?.id === hostId) {
@@ -1868,7 +1861,6 @@ export class AppStore {
     if (this.activeTab === 1) {
       this.catalog = this.botsCatalog();
     }
-    this.recomputeBadgeCounts();
     if (this.currentHost?.id === hostId) {
       this.catalogStore.setCurrentHostConnectionState(state);
       if (state === 'connected') {

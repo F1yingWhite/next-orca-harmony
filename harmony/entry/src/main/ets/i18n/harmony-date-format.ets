@@ -83,7 +83,22 @@ export function formatShortDateTime(timestampMs: number, nowMs: number = Date.no
   }
 }
 
-export function formatClock(timestampMs: number = Date.now()): string {
+export function createClockFormatter(): Intl.DateTimeFormat | undefined {
+  try {
+    return new Intl.DateTimeFormat(getHarmonyIntlLocale(), {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+export function formatClock(
+  timestampMs: number = Date.now(),
+  formatter?: Intl.DateTimeFormat
+): string {
   if (!Number.isFinite(timestampMs)) {
     return '';
   }
@@ -92,12 +107,12 @@ export function formatClock(timestampMs: number = Date.now()): string {
     return '';
   }
   try {
-    return new Intl.DateTimeFormat(getHarmonyIntlLocale(), {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    }).format(date);
+    const clock = formatter ?? createClockFormatter();
+    if (clock) {
+      return clock.format(date);
+    }
   } catch {
-    return `${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
+    // Use the local clock when Intl cannot format the date.
   }
+  return `${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
 }

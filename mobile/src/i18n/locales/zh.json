@@ -3670,6 +3670,7 @@
       "longerPromptsNeedNewerOrca": "对这台电脑来说太长。更长的提示词需要更新的版本。"
     },
     "quickCommandLaunch": {
+      "inserted": "已插入 {{label}}",
       "defaultLabel": "快捷命令",
       "editBeforeRunning": "请先编辑此快捷命令再运行",
       "runFailed": "无法运行 {{label}}"

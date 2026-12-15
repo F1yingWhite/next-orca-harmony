@@ -659,6 +659,10 @@
       "waitForStart": "請等待代理程式完成啟動。",
       "writeFailed": "Orca 無法將此訊息交給代理程式，因此訊息未傳送。"
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "快速命令",
+      "inserted": "已插入「{{label}}」"
+    },
     "smartKeys": {
       "always": "一律",
       "answer": "回答",
