@@ -1,4 +1,5 @@
 import { translate } from '../i18n/mobile-i18n'
+import { triggerError } from '../platform/haptics/haptics'
 import { TUI_AGENT_DISPLAY_NAMES } from '../../../src/shared/agent-launch/catalog/tui-agent-display-names'
 import { CLI_CONVERSATION_ADOPTING_AGENTS } from '../../../src/shared/agent-session/view/structured-agent-cli-conversation-adoption'
 import { cliChatResumeCloseFromProbe } from '../../../src/shared/agent-session/view/cli-chat-resume-close-verdict'
@@ -51,12 +52,11 @@ export async function continueMobileTerminalInChat(
   scope: ContinuationScope,
   source: MobileTerminalChatContinuation,
   /** The computer's shared update line, so a refusal only an update fixes names it. */
-  hostUpdate?: string,
-  onErrorFeedback?: () => void
+  hostUpdate?: string
 ): Promise<void> {
   const agentName = TUI_AGENT_DISPLAY_NAMES[source.agent]
   const report = (message: string): void => {
-    onErrorFeedback?.()
+    triggerError()
     scope.showToast(message, 4000)
   }
   const { client } = scope

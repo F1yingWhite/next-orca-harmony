@@ -2,9 +2,20 @@ import { SquareTerminal } from 'lucide-react-native'
 import type { ActionSheetAction } from '../../../components/sheets/ActionSheetModal'
 import type { Translate } from '../../../i18n/mobile-i18n'
 import type { MobileSessionController } from '../../use-mobile-session-controller'
-import { canOfferMobileNativeChatCliFork } from './mobile-chat-fork-eligibility'
+import { agentForksConversations } from '../../../../../src/shared/agent-launch/startup/agent-resume-argv'
+import { SESSION_TABS_CHAT_FORK_CLI_RUNTIME_CAPABILITY } from '../../../../../src/shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
 
-export { canOfferMobileNativeChatCliFork } from './mobile-chat-fork-eligibility'
+export function canOfferMobileNativeChatCliFork(args: {
+  agent: string
+  hostCapabilities: readonly string[] | undefined
+  workspaceOnPairedHost: boolean
+}): boolean {
+  return (
+    args.workspaceOnPairedHost &&
+    agentForksConversations(args.agent) &&
+    args.hostCapabilities?.includes(SESSION_TABS_CHAT_FORK_CLI_RUNTIME_CAPABILITY) === true
+  )
+}
 
 export function getMobileNativeChatCliForkActions(args: {
   controller: Pick<MobileSessionController, 'client' | 'hostCapabilities' | 'handleCreateTerminal'>

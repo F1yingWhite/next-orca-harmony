@@ -13,6 +13,9 @@ import type { TerminalDocumentScope } from '../document-scope'
 import type { TerminalDocumentTerminal } from '../document-terminal-shape'
 import { scheduleDocumentFrame } from '../document-frame-registry'
 import { applyFitScale } from '../viewport/fit-scale'
+import { resizeTerminal } from '../viewport/resize-terminal'
+import { isTerminalOscLinkRanges } from '../../../../../src/shared/terminal/links/terminal-osc-link-ranges'
+import { setDocumentPredictiveInitReplaying } from './predictive-echo'
 import {
   isAltScreenActive,
   normalizeInitialData,
@@ -26,8 +29,6 @@ import {
   resetTerminalDataReplyAuthority
 } from './query-reply'
 import { cancelSelect } from '../selection/selection-mode'
-import { resizeTerminal } from '../viewport/resize-terminal'
-import { isTerminalOscLinkRanges } from '../../../../../src/shared/terminal/links/terminal-osc-link-ranges'
 import { beginTerminalSurfaceSwap, commitTerminalSurfaceSwap } from './surface-swap'
 import { attachTermObservers } from './term-observers'
 import { applyTerminalTheme } from './terminal-theme'
@@ -154,11 +155,13 @@ export function init(
   updateMouseModeFromData(scope, replayData)
   scope.activeAltScreenSnapshot = isAltScreenActive(replayData)
   scope.pendingReplayScrollAnchorRows = scope.activeAltScreenSnapshot ? null : scrollAnchorRows
+  // Row moves walk the links from the bottom up, so they are kept sorted by row.
   scope.initialOscLinks = isTerminalOscLinkRanges(nextOscLinks)
     ? [...nextOscLinks].sort((a, b) => a.row - b.row)
     : []
   scope.initialOscLinkRowOffset = 0
   scope.initialOscLinkEvictionReady = false
+  setDocumentPredictiveInitReplaying(scope, true)
   // Pre-ready engines already occupy the committed surface; only replacements need hidden replay.
   const surfaceSwap = reused ? null : beginTerminalSurfaceSwap(scope)
 
@@ -213,6 +216,7 @@ export function init(
       captureInitialOscLinkTexts(scope)
       scope.initialOscLinkRowOffset = 0
       scope.initialOscLinkEvictionReady = true
+      setDocumentPredictiveInitReplaying(scope, false)
       applyFitScale(scope, 'init-replay')
       // Hidden renderers may not paint yet; report the available box at ready too.
       reportLaidOutCellBox(scope)
@@ -253,6 +257,7 @@ export function resize(scope: TerminalDocumentScope, cols: number, rows: number)
 // Invalidate queued init frames by generation and dispose both committed and pending-swap engines, deduping identical instances.
 export function stopTerminalInit(scope: TerminalDocumentScope) {
   scope.terminalGeneration++
+  resetWriteQueue(scope)
   for (const terminal of new Set([scope.term, scope.committedTerm])) {
     try {
       terminal?.dispose()
