@@ -8,6 +8,19 @@ const OptionalTextSchema = z.preprocess(
   z.string().min(1).optional()
 )
 
+const OptionalBooleanSchema = z.preprocess((value) => {
+  if (value === undefined || value === '') return false
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    if (normalized === 'true' || normalized === '1') return true
+    if (normalized === 'false' || normalized === '0') return false
+  }
+  return value
+}, z.boolean())
+
+export const HMS_DEFAULT_TOKEN_URI = 'https://oauth-login.cloud.huawei.com/oauth2/v3/token'
+
 const EnvSchema = z.object({
   ORCA_PUSH_MODE: z.enum(['active', 'validation']).default('active'),
   PORT: z.coerce.number().int().positive().default(8080),
@@ -32,12 +45,28 @@ const EnvSchema = z.object({
   ),
   ORCA_PUSH_APNS_TOPIC: z.string().min(1).max(255).default(PUSH_DEFAULTS.apnsTopic),
   ORCA_PUSH_FCM_PROJECT_ID: z.string().regex(/^[a-z0-9-]{4,64}$/),
+  ORCA_PUSH_HMS_PROJECT_ID: OptionalTextSchema,
+  ORCA_PUSH_HMS_SUB_ACCOUNT: OptionalTextSchema,
+  ORCA_PUSH_HMS_KEY_ID: OptionalTextSchema,
+  ORCA_PUSH_HMS_PRIVATE_KEY: OptionalTextSchema,
+  ORCA_PUSH_HMS_SERVICE_ACCOUNT_JSON: OptionalTextSchema,
+  ORCA_PUSH_HMS_TOKEN_URI: OptionalTextSchema,
+  ORCA_PUSH_HMS_CATEGORY: z.string().min(1).max(64).default(PUSH_DEFAULTS.hmsCategory),
+  ORCA_PUSH_HMS_TEST_MESSAGE: OptionalBooleanSchema,
   // How many proxies append to x-forwarded-for after the client. 0 is Cloud Run
   // alone; raise it to 1 when a load balancer fronts the service.
   ORCA_PUSH_TRUSTED_PROXY_HOPS: z.coerce.number().int().nonnegative().max(8).default(0)
 })
 
 export type ApnsCredentials = { keyPem: string; keyId: string; teamId: string }
+
+export type HmsCredentials = {
+  projectId: string
+  subAccount: string
+  keyId: string
+  privateKeyPem: string
+  tokenUri: string
+}
 
 export type PushConfig = {
   mode: 'active' | 'validation'
@@ -49,6 +78,9 @@ export type PushConfig = {
   apns?: ApnsCredentials
   apnsTopic: string
   fcmProjectId: string
+  hms?: HmsCredentials
+  hmsCategory: string
+  hmsTestMessage: boolean
   trustedProxyHops: number
 }
 
@@ -84,6 +116,81 @@ function readApnsCredentials(parsed: z.infer<typeof EnvSchema>): ApnsCredentials
   }
 }
 
+const HmsServiceAccountJsonSchema = z.object({
+  project_id: z.string().min(1).optional(),
+  sub_account: z.string().min(1).optional(),
+  key_id: z.string().min(1).optional(),
+  private_key: z.string().min(1).optional(),
+  token_uri: z.string().url().optional()
+})
+
+function validateHmsTokenUri(value: string): string {
+  const url = new URL(value)
+  if (url.protocol !== 'https:') {
+    throw new Error('ORCA_PUSH_HMS_TOKEN_URI must use HTTPS')
+  }
+  const host = url.hostname.toLowerCase()
+  const isHuaweiHost =
+    host === 'huawei.com' ||
+    host.endsWith('.huawei.com') ||
+    host === 'hicloud.com' ||
+    host.endsWith('.hicloud.com')
+  if (!isHuaweiHost) {
+    throw new Error('ORCA_PUSH_HMS_TOKEN_URI must be a Huawei domain')
+  }
+  return value
+}
+
+function readHmsCredentials(parsed: z.infer<typeof EnvSchema>): HmsCredentials | undefined {
+  const configured = [
+    parsed.ORCA_PUSH_HMS_SERVICE_ACCOUNT_JSON,
+    parsed.ORCA_PUSH_HMS_PROJECT_ID,
+    parsed.ORCA_PUSH_HMS_SUB_ACCOUNT,
+    parsed.ORCA_PUSH_HMS_KEY_ID,
+    parsed.ORCA_PUSH_HMS_PRIVATE_KEY,
+    parsed.ORCA_PUSH_HMS_TOKEN_URI
+  ]
+  if (configured.every((value) => value === undefined)) return undefined
+
+  let serviceAccount: z.infer<typeof HmsServiceAccountJsonSchema> | undefined
+  if (parsed.ORCA_PUSH_HMS_SERVICE_ACCOUNT_JSON !== undefined) {
+    let rawJson: unknown
+    try {
+      rawJson = JSON.parse(parsed.ORCA_PUSH_HMS_SERVICE_ACCOUNT_JSON)
+    } catch {
+      throw new Error('ORCA_PUSH_HMS_SERVICE_ACCOUNT_JSON must be valid JSON')
+    }
+    serviceAccount = HmsServiceAccountJsonSchema.parse(rawJson)
+  }
+
+  const projectId = parsed.ORCA_PUSH_HMS_PROJECT_ID ?? serviceAccount?.project_id
+  const subAccount = parsed.ORCA_PUSH_HMS_SUB_ACCOUNT ?? serviceAccount?.sub_account
+  const keyId = parsed.ORCA_PUSH_HMS_KEY_ID ?? serviceAccount?.key_id
+  const privateKeyRaw = parsed.ORCA_PUSH_HMS_PRIVATE_KEY ?? serviceAccount?.private_key
+  const tokenUri = parsed.ORCA_PUSH_HMS_TOKEN_URI ?? serviceAccount?.token_uri ?? HMS_DEFAULT_TOKEN_URI
+
+  if (!projectId || !subAccount || !keyId || !privateKeyRaw) {
+    throw new Error(
+      'HMS project id, sub account, key id, and private key must be configured together'
+    )
+  }
+  const privateKeyPem =
+    privateKeyRaw.includes('\\n') && !privateKeyRaw.includes('\n')
+      ? privateKeyRaw.replace(/\\n/g, '\n')
+      : privateKeyRaw
+  if (!privateKeyPem.includes('-----BEGIN')) {
+    throw new Error('ORCA_PUSH_HMS_PRIVATE_KEY must be PEM text')
+  }
+
+  return {
+    projectId,
+    subAccount,
+    keyId,
+    privateKeyPem,
+    tokenUri: validateHmsTokenUri(tokenUri)
+  }
+}
+
 export function loadPushConfig(env: NodeJS.ProcessEnv = process.env): PushConfig {
   const parsed = EnvSchema.parse(
     Object.fromEntries(
@@ -103,6 +210,9 @@ export function loadPushConfig(env: NodeJS.ProcessEnv = process.env): PushConfig
     apns: readApnsCredentials(parsed),
     apnsTopic: parsed.ORCA_PUSH_APNS_TOPIC,
     fcmProjectId: parsed.ORCA_PUSH_FCM_PROJECT_ID,
+    hms: readHmsCredentials(parsed),
+    hmsCategory: parsed.ORCA_PUSH_HMS_CATEGORY,
+    hmsTestMessage: parsed.ORCA_PUSH_HMS_TEST_MESSAGE,
     trustedProxyHops: parsed.ORCA_PUSH_TRUSTED_PROXY_HOPS
   }
 }

@@ -31,6 +31,15 @@ import {
   FcmClient,
   type FcmTransport
 } from './providers/fcm/fcm-client.js'
+import {
+  createHmsAccessTokenProvider,
+  type HmsAccessTokenProvider
+} from './providers/hms/hms-access-token.js'
+import {
+  createHmsFetchTransport,
+  HmsClient,
+  type HmsTransport
+} from './providers/hms/hms-client.js'
 import { PushHostChallengeStore } from './host-auth/host-challenge-store.js'
 import { PushHostSessionStore } from './host-auth/host-session-store.js'
 import type { CloudDatabase as PushDatabase } from '@orca-cloud/cloud-database/cloud-database'
@@ -45,6 +54,8 @@ export type PushServerOptions = {
   apnsTransport?: ApnsTransport
   fcmTransport?: FcmTransport
   fcmAccessToken?: () => Promise<string>
+  hmsTransport?: HmsTransport
+  hmsAccessToken?: HmsAccessTokenProvider
 }
 
 type PushVariables = { hostFingerprint: string }
@@ -98,6 +109,18 @@ export function createPushServer(
       accessToken: options.fcmAccessToken ?? createFcmAccessTokenProvider(),
       transport: options.fcmTransport ?? createFcmFetchTransport()
     }),
+    ...(config.hms
+      ? {
+          hms: new HmsClient({
+            now,
+            projectId: config.hms.projectId,
+            accessToken: options.hmsAccessToken ?? createHmsAccessTokenProvider(config.hms, now),
+            transport: options.hmsTransport ?? createHmsFetchTransport(),
+            category: config.hmsCategory,
+            testMessage: config.hmsTestMessage
+          })
+        }
+      : {}),
     onOutcome: (status) =>
       observability.record(
         status === 'sent' ? 'delivery_sent' : status === 'dead' ? 'delivery_dead' : 'delivery_error'

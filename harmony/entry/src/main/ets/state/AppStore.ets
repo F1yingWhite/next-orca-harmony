@@ -503,6 +503,7 @@ export class AppStore {
     this.catalogStore.updateComputerCards();
     this.recomputeBadgeCounts();
     void this.feedStore.syncLiveViewStatus();
+    void this.feedStore.syncFormWidgetStatus(true);
     this.notifyImmediate('all');
   }
 
@@ -1454,14 +1455,25 @@ export class AppStore {
       kits,
       (prefs) => {
         this.service?.notifications.setDeliveryPreferences(prefs);
+        this.service?.registerPushForConnectedHosts();
       },
       (enabled) => {
         this.service?.notifications.setEnabled(enabled);
+        if (enabled) {
+          this.service?.registerPushForConnectedHosts();
+        }
       },
       () => {
         void this.feedStore.syncLiveViewStatus();
       }
     );
+
+    if (kits) {
+      this.service.attachPushController(kits.push);
+      kits.setWidgetRefreshHandler(async () => {
+        await this.feedStore.syncFormWidgetStatus(true);
+      });
+    }
 
     this.service.notifications.setEnabled(this.settingsState.notificationsEnabled);
     this.service.notifications.setDemoModeSuppressed(this.settingsState.demoModeEnabled);
@@ -1653,6 +1665,7 @@ export class AppStore {
       if (!fg) {
         this.stopLiveSyncTimer();
         this.catalogStore.flushCatalogCache();
+        void this.feedStore.syncFormWidgetStatus(true);
       } else {
         void this.settingsState.refreshLiveViewSupport().then(() => {
           void this.feedStore.syncLiveViewStatus();
@@ -1870,6 +1883,7 @@ export class AppStore {
       }
     }
     this.scheduleLiveSync();
+    void this.feedStore.syncFormWidgetStatus(true);
     this.notify('home');
   }
 
@@ -2050,6 +2064,7 @@ export class AppStore {
       this.unsubscribeLocaleChange();
       this.unsubscribeLocaleChange = null;
     }
+    this.kits?.setWidgetRefreshHandler(null);
     this.service?.closeAll();
   }
 
@@ -2510,6 +2525,7 @@ export class AppStore {
       await this.loadCatalog();
     }
     this.scheduleLiveSync();
+    void this.feedStore.syncFormWidgetStatus(true);
     this.notify('home');
   }
 

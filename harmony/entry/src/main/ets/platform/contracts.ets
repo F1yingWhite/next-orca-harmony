@@ -299,6 +299,12 @@ export interface PushKitService {
   initialize(): Promise<PushInitResult>;
   getCachedToken(): string;
   isSupported(): boolean;
+  isRegistered(): boolean;
+  isRegisteredForHost(hostId: string): boolean;
+  markRegistered(hostId: string): void;
+  markUnregistered(hostId: string): void;
+  subscribeTokenReady(listener: (token: string) => void): () => void;
+  subscribeStatusChange(listener: () => void): () => void;
   getStatusNote(): string;
   dismissNotification(notificationId: number): Promise<void>;
 }
@@ -521,6 +527,29 @@ export interface SettingsStoreService {
   saveCustomTerminalKeys(keys: TerminalCustomKey[]): Promise<void>;
 }
 
+export type OrcaWidgetItemTone = 'attention' | 'running' | 'done' | 'idle';
+
+export interface OrcaWidgetFocusItem {
+  title: string;
+  subtitle: string;
+  tone: OrcaWidgetItemTone;
+  badge: string;
+  hostId: string;
+  worktreeId: string;
+  paneKey: string;
+  targetTab: string;
+}
+
+export interface OrcaCardSummaryInput {
+  title?: string;
+  hostCount: number;
+  onlineHostCount?: number;
+  activeAgents: number;
+  pendingApprovals: number;
+  statusText?: string;
+  items?: OrcaWidgetFocusItem[];
+}
+
 // ---------------------------------------------------------------------------
 // Unified SystemKitsFacade
 // ---------------------------------------------------------------------------
@@ -542,6 +571,9 @@ export interface SystemKitsFacade {
 
   init(context: common.UIAbilityContext): Promise<void>;
   isInitialized(): boolean;
+  syncWidgetSummary(summary: OrcaCardSummaryInput): Promise<number>;
   refreshWidgetLocale(): Promise<number>;
+  setWidgetRefreshHandler(handler: (() => Promise<void>) | null): void;
+  triggerSilentWidgetRefresh(context?: common.Context): Promise<void>;
   subscribeLocaleChange(listener: (resolvedLocale: string) => void): () => void;
 }

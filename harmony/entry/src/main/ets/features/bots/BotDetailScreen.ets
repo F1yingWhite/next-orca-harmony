@@ -13,6 +13,10 @@ import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { BotChatEntry, BotItemEntry, ChatAgent, chatAgents, HomeRow } from '../../mobile/orca-mobile';
 import { PairedHost } from '../../persistence/host-store';
 import { PdfExportSection } from '../../platform/contracts';
+import {
+  buildBotKnockSharePayload,
+  KnockSharePayload
+} from '../../platform/knock-share-context-service';
 import { systemKits } from '../../platform/system-kits-facade';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
@@ -95,6 +99,7 @@ export struct BotDetailScreen {
   @Event onOpenSession: () => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
+  private unregisterKnockShare: (() => void) | null = null;
   @Local private activeTab: number = 0;
   @Local private editName: string = '';
   @Local private editAgent: string = '';
@@ -130,6 +135,40 @@ export struct BotDetailScreen {
       }
     }
     this.syncSettingsDraftIfNeeded();
+    this.unregisterKnockShare = systemKits.knockShare.registerContext('bot-detail-screen', 'bot', () => {
+      return this.buildKnockShareContext();
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.unregisterKnockShare) {
+      this.unregisterKnockShare();
+      this.unregisterKnockShare = null;
+    }
+  }
+
+  private buildKnockShareContext(): KnockSharePayload | null {
+    const hId = this.effectiveHostId();
+    const bId = this.effectiveBotId();
+    if (!hId || !bId) {
+      return null;
+    }
+    const row = this.resolvedBotRow();
+    const settings = this.store.botDetailSettings;
+    const homeChat = this.store.botDetailChats.find((c: BotChatEntry) => c.home) ?? this.store.botDetailChats[0];
+    return buildBotKnockSharePayload({
+      hostId: hId,
+      hostName: this.resolvedHostName(),
+      botId: bId,
+      botName: this.resolvedBotName(),
+      agentLabel: settings?.agent || row?.botAgent || '',
+      modelLabel: settings?.model || '',
+      pendingItemsCount: this.pendingItemsCount(),
+      openChatsCount: filterOpenBotChats(this.store.botDetailChats).length,
+      paused: this.isBotPaused(),
+      worktreeId: row?.workspace || '',
+      homeSessionKey: row?.botSession || homeChat?.id || ''
+    });
   }
 
   @Monitor('trackedBotSettings')

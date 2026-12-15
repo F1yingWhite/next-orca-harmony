@@ -36,6 +36,8 @@ import {
   LiveViewAgentPayload,
   LiveViewPhase,
   LiveViewSessionItem,
+  OrcaWidgetFocusItem,
+  OrcaWidgetItemTone,
   SystemKitsFacade
 } from '../platform/contracts';
 import { appLog } from '../platform/diagnostic-log-service';
@@ -165,6 +167,8 @@ export class FeedStore {
   private readonly liveViewSessionWaiting: Map<string, boolean> = new Map();
   private readonly liveViewRecentCompleted: Map<string, RecentCompletedLiveViewEntry> = new Map();
   private lastSyncedAppBadge: number = -1;
+  private formWidgetCoalesceTimer: number = -1;
+  private lastFormWidgetSignature: string = '';
 
   private readonly pendingActivityTokens: Map<string, number> = new Map();
   private nextActivityToken: number = 0;
@@ -238,6 +242,9 @@ export class FeedStore {
     this.liveViewTimeout = -1;
     clearTimeout(this.liveViewCoalesceTimer);
     this.liveViewCoalesceTimer = -1;
+    clearTimeout(this.formWidgetCoalesceTimer);
+    this.formWidgetCoalesceTimer = -1;
+    this.lastFormWidgetSignature = '';
     this.liveViewTask = null;
     this.activeLiveViewAnchor = null;
     this.lastLiveViewSignature = '';
@@ -374,6 +381,170 @@ export class FeedStore {
     }
 
     void this.syncLiveViewStatus();
+    void this.syncFormWidgetStatus();
+  }
+
+  private resolveWidgetItemTone(row: HomeRow, category?: string): OrcaWidgetItemTone {
+    if (category === 'needs-you' || (row.needsYou ?? 0) > 0 || row.asking === true ||
+      row.state === 'waiting' || row.state === 'blocked' || row.state === 'permission' || row.state === 'needs-you') {
+      return 'attention';
+    }
+    if (category === 'running' || row.state === 'working' || row.state === 'monitoring' ||
+      row.dot === 'working' || row.dot === 'monitoring') {
+      return 'running';
+    }
+    if (row.state === 'done' || row.state === 'completed') {
+      return 'done';
+    }
+    return 'idle';
+  }
+
+  private collectWidgetFocusItems(): OrcaWidgetFocusItem[] {
+    const items: OrcaWidgetFocusItem[] = [];
+    const seenKeys: Set<string> = new Set();
+
+    const pushCandidate = (
+      title: string,
+      subtitle: string,
+      tone: OrcaWidgetItemTone,
+      badge: string,
+      hostId: string,
+      worktreeId: string,
+      paneKey: string,
+      targetTab: string
+    ): void => {
+      if (items.length >= 2) {
+        return;
+      }
+      const cleanTitle = title.trim();
+      if (!cleanTitle) {
+        return;
+      }
+      const dedupeKey = `${hostId}::${worktreeId}::${paneKey}::${cleanTitle}`;
+      if (seenKeys.has(dedupeKey)) {
+        return;
+      }
+      seenKeys.add(dedupeKey);
+      items.push({
+        title: cleanTitle,
+        subtitle: subtitle.trim(),
+        tone,
+        badge: badge.trim(),
+        hostId,
+        worktreeId,
+        paneKey,
+        targetTab
+      });
+    };
+
+    for (let i = 0; i < this.feedItems.length && items.length < 2; i++) {
+      const item = this.feedItems[i];
+      if (item.offline) {
+        continue;
+      }
+      const tone = this.resolveWidgetItemTone(item.row, item.category);
+      const subtitle = item.hostName && item.subtitle && !item.subtitle.includes(item.hostName)
+        ? `${item.hostName} · ${item.subtitle}`
+        : (item.subtitle || item.hostName || item.detail);
+      const targetTab = item.sourceKind === 'agent' ? 'agents' : 'bots';
+      const worktreeId = item.row.workspace || item.workspace || '';
+      const paneKey = item.row.pane || item.pane || '';
+      pushCandidate(
+        item.title,
+        subtitle,
+        tone,
+        item.stateWord,
+        item.hostId,
+        worktreeId,
+        paneKey,
+        targetTab
+      );
+    }
+
+    if (items.length < 2) {
+      const hostNames = this.catalogStore.hostNameMap();
+      const appendFromRows = (rows: HomeRow[], targetTab: string): void => {
+        for (let i = 0; i < rows.length && items.length < 2; i++) {
+          const row = rows[i];
+          if (row.offline || row.paused) {
+            continue;
+          }
+          const tone = this.resolveWidgetItemTone(row);
+          if (tone !== 'attention' && tone !== 'running') {
+            continue;
+          }
+          const hostName = row.desktopName || hostNames.get(row.hostId ?? '') || '';
+          const subtitle = hostName && row.detail && !row.detail.includes(hostName)
+            ? `${hostName} · ${row.detail}`
+            : (row.detail || hostName);
+          pushCandidate(
+            row.title || row.agentType || 'Agent',
+            subtitle,
+            tone,
+            row.stateWord || '',
+            row.hostId ?? '',
+            row.workspace || '',
+            row.pane || '',
+            targetTab
+          );
+        }
+      };
+      appendFromRows(this.feedAgents, 'agents');
+      appendFromRows(this.feedBots, 'bots');
+    }
+
+    return items;
+  }
+
+  async syncFormWidgetStatus(immediate: boolean = false): Promise<void> {
+    if (!this.kits) {
+      return;
+    }
+    const hostCount = this.catalogStore.hosts.length;
+    const onlineHostCount = this.catalogStore.connectedIds.length;
+    const activeAgents = this.activeAgentCount + this.activeBotCount;
+    const pendingApprovals = this.feedNeedsYou;
+    const items = this.collectWidgetFocusItems();
+
+    const itemSig = items
+      .map((item: OrcaWidgetFocusItem) => `${item.title}|${item.subtitle}|${item.tone}|${item.badge}|${item.hostId}|${item.worktreeId}|${item.paneKey}`)
+      .join(';');
+    const signature = [
+      String(hostCount),
+      String(onlineHostCount),
+      String(activeAgents),
+      String(pendingApprovals),
+      this.settingsState.language,
+      itemSig
+    ].join('::');
+
+    if (!immediate && signature === this.lastFormWidgetSignature) {
+      return;
+    }
+
+    const urgent = immediate || pendingApprovals > 0 || this.lastFormWidgetSignature.length === 0;
+    if (!urgent) {
+      if (this.formWidgetCoalesceTimer === -1) {
+        this.formWidgetCoalesceTimer = setTimeout(() => {
+          this.formWidgetCoalesceTimer = -1;
+          void this.syncFormWidgetStatus(true);
+        }, LIVE_VIEW_COALESCE_MS);
+      }
+      return;
+    }
+    if (this.formWidgetCoalesceTimer !== -1) {
+      clearTimeout(this.formWidgetCoalesceTimer);
+      this.formWidgetCoalesceTimer = -1;
+    }
+
+    this.lastFormWidgetSignature = signature;
+    await this.kits.syncWidgetSummary({
+      hostCount,
+      onlineHostCount,
+      activeAgents,
+      pendingApprovals,
+      items
+    });
   }
 
   beginUserLiveView(host: PairedHost, workspace: string, session: SessionTab): void {
@@ -404,6 +575,7 @@ export class FeedStore {
       void this.syncLiveViewStatus();
     }, 8 * 60 * 60 * 1000);
     void this.syncLiveViewStatus();
+    void this.syncFormWidgetStatus();
   }
 
   updateSessionInteractionState(hostId: string, workspace: string, paneKey: string, waiting: boolean): void {
@@ -421,6 +593,7 @@ export class FeedStore {
       this.liveViewSessionWaiting.delete(key);
     }
     void this.syncLiveViewStatus();
+    void this.syncFormWidgetStatus();
   }
 
   endUserLiveView(): void {
@@ -916,9 +1089,11 @@ export class FeedStore {
       }
     }
     if (this.feedItems.length === 0 && filtered.length === 0) {
+      void this.syncFormWidgetStatus();
       return;
     }
     this.feedItems = filtered;
+    void this.syncFormWidgetStatus();
   }
 
   refreshActiveFeed(): void {

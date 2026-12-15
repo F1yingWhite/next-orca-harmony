@@ -1129,6 +1129,7 @@ export type HarmonyI18nKey =
   | "platform.pdf.saveFailed"
   | "platform.pdf.savedShareIncomplete"
   | "platform.push.noTokenFallback"
+  | "platform.push.registered"
   | "platform.push.tokenObtainedUnregistered"
   | "platform.push.unavailableFallback"
   | "platform.push.unregistered"
@@ -1182,13 +1183,34 @@ export type HarmonyI18nKey =
   | "platform.state.worktreeSingleActive"
   | "platform.widget.activeAgentsStatus"
   | "platform.widget.badgeActive"
+  | "platform.widget.badgeOffline"
   | "platform.widget.badgePending"
+  | "platform.widget.badgeReady"
   | "platform.widget.defaultStatus"
+  | "platform.widget.emptyOfflineSubtitle"
+  | "platform.widget.emptyOfflineTitle"
+  | "platform.widget.emptyReadySubtitle"
+  | "platform.widget.emptyReadyTitle"
+  | "platform.widget.emptyUnpairedSubtitle"
+  | "platform.widget.emptyUnpairedTitle"
+  | "platform.widget.heroApprovalLabel"
+  | "platform.widget.heroOfflineLabel"
+  | "platform.widget.heroReadyLabel"
+  | "platform.widget.heroRunningLabel"
+  | "platform.widget.heroUnpairedLabel"
+  | "platform.widget.itemApproval"
+  | "platform.widget.itemDone"
+  | "platform.widget.itemIdle"
+  | "platform.widget.itemRunning"
   | "platform.widget.metricActiveAgents"
   | "platform.widget.metricAgents"
   | "platform.widget.metricApprovals"
   | "platform.widget.metricComputersPaired"
   | "platform.widget.metricComputersShort"
+  | "platform.widget.offlineCompact"
+  | "platform.widget.onlineCompact"
+  | "platform.widget.openAction"
+  | "platform.widget.pairAction"
   | "platform.widget.pendingApprovalsStatus"
   | "platform.widget.pendingItems"
   | "platform.widget.readyHostsStatus"
@@ -1778,10 +1800,12 @@ export type HarmonyI18nKey =
   | "settings.harmony.menu.tailscaleConnected"
   | "settings.harmony.menu.tailscaleNotConnected"
   | "settings.harmony.menu.tailscaleSubtitle"
+  | "settings.harmony.notifications.copyEnvCommand"
   | "settings.harmony.notifications.deliveryRules"
   | "settings.harmony.notifications.disabled"
   | "settings.harmony.notifications.enableNotifications"
   | "settings.harmony.notifications.enabled"
+  | "settings.harmony.notifications.envCommandCopied"
   | "settings.harmony.notifications.liveViewCapability"
   | "settings.harmony.notifications.liveViewDescAvailable"
   | "settings.harmony.notifications.liveViewDescUnavailable"
@@ -1805,6 +1829,16 @@ export type HarmonyI18nKey =
   | "settings.harmony.notifications.permissionDenied"
   | "settings.harmony.notifications.pushAndLive"
   | "settings.harmony.notifications.registered"
+  | "settings.harmony.notifications.selfHostedGuideSubtitle"
+  | "settings.harmony.notifications.selfHostedGuideTitle"
+  | "settings.harmony.notifications.selfHostedPrivacyBody"
+  | "settings.harmony.notifications.selfHostedPrivacyTitle"
+  | "settings.harmony.notifications.selfHostedStep1Body"
+  | "settings.harmony.notifications.selfHostedStep1Title"
+  | "settings.harmony.notifications.selfHostedStep2Body"
+  | "settings.harmony.notifications.selfHostedStep2Title"
+  | "settings.harmony.notifications.selfHostedStep3Body"
+  | "settings.harmony.notifications.selfHostedStep3Title"
   | "settings.harmony.notifications.sound"
   | "settings.harmony.notifications.soundDesc"
   | "settings.harmony.notifications.supported"
@@ -3384,6 +3418,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "platform.pdf.saveFailed": "Failed to save PDF file",
   "platform.pdf.savedShareIncomplete": "PDF saved, but sharing did not complete: {{detail}}",
   "platform.push.noTokenFallback": "Push Kit did not return a token; fell back to local notifications",
+  "platform.push.registered": "Registered with your self-hosted push gateway for background alerts",
   "platform.push.tokenObtainedUnregistered": "System Push token obtained, but remote push channel is not registered with server yet (using local notifications)",
   "platform.push.unavailableFallback": "Push Kit unavailable ({{code}}); automatically fell back to local notifications",
   "platform.push.unregistered": "Remote push unregistered (delivering via direct local notifications)",
@@ -3437,16 +3472,37 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "platform.state.worktreeSingleActive": "{{count}} workspace · {{activeCount}} active",
   "platform.widget.activeAgentsStatus": "{{activeAgents}} agents running · {{hostCount}} paired",
   "platform.widget.badgeActive": "{{count}} active",
+  "platform.widget.badgeOffline": "{{paired}} paired",
   "platform.widget.badgePending": "{{count}} pending",
+  "platform.widget.badgeReady": "Ready",
   "platform.widget.defaultStatus": "Tap card to open PodPilot and view active agents",
+  "platform.widget.emptyOfflineSubtitle": "{{paired}} paired · Tap to reconnect",
+  "platform.widget.emptyOfflineTitle": "Waiting for host",
+  "platform.widget.emptyReadySubtitle": "{{online}} hosts online · Ready for a new task",
+  "platform.widget.emptyReadyTitle": "All agents idle",
+  "platform.widget.emptyUnpairedSubtitle": "Pair a host to monitor and jump into agent runs",
+  "platform.widget.emptyUnpairedTitle": "Connect Orca Desktop",
+  "platform.widget.heroApprovalLabel": "Pending",
+  "platform.widget.heroOfflineLabel": "Offline",
+  "platform.widget.heroReadyLabel": "All Clear",
+  "platform.widget.heroRunningLabel": "Running",
+  "platform.widget.heroUnpairedLabel": "Pair Host",
+  "platform.widget.itemApproval": "Approval",
+  "platform.widget.itemDone": "Done",
+  "platform.widget.itemIdle": "Idle",
+  "platform.widget.itemRunning": "Running",
   "platform.widget.metricActiveAgents": "Active Agents",
   "platform.widget.metricAgents": "Agents",
   "platform.widget.metricApprovals": "Approvals",
   "platform.widget.metricComputersPaired": "Paired Devices",
   "platform.widget.metricComputersShort": "Devices",
+  "platform.widget.offlineCompact": "Offline",
+  "platform.widget.onlineCompact": "{{online}} online",
+  "platform.widget.openAction": "Open",
+  "platform.widget.pairAction": "Pair",
   "platform.widget.pendingApprovalsStatus": "{{count}} pending approvals · Tap to open Bots",
   "platform.widget.pendingItems": "{{count}} pending",
-  "platform.widget.readyHostsStatus": "{{hostCount}} devices ready · Start a task anytime",
+  "platform.widget.readyHostsStatus": "No blocked tasks",
   "platform.widget.tabAgents": "Agents",
   "platform.widget.tabBots": "Bots",
   "platform.widget.tabFeed": "Feed",
@@ -4033,10 +4089,12 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.menu.tailscaleConnected": "Connected",
   "settings.harmony.menu.tailscaleNotConnected": "Not connected",
   "settings.harmony.menu.tailscaleSubtitle": "Sign in once to reach all devices on your Tailnet",
+  "settings.harmony.notifications.copyEnvCommand": "Copy Desktop Env Template",
   "settings.harmony.notifications.deliveryRules": "Delivery Rules",
   "settings.harmony.notifications.disabled": "Notifications disabled",
   "settings.harmony.notifications.enableNotifications": "Enable Notifications",
   "settings.harmony.notifications.enabled": "Notifications enabled",
+  "settings.harmony.notifications.envCommandCopied": "Copied ORCA_PUSH_GATEWAY_URL template",
   "settings.harmony.notifications.liveViewCapability": "Live View Capability",
   "settings.harmony.notifications.liveViewDescAvailable": "Show active & approval status in HarmonyOS Live View",
   "settings.harmony.notifications.liveViewDescUnavailable": "System Live View entitlement unavailable; in-app live status strip still updates",
@@ -4050,7 +4108,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.notifications.liveViewSystemOffDesc": "System Live View switch is off; tap below to enable in HarmonyOS Settings",
   "settings.harmony.notifications.liveViewTitle": "Live View",
   "settings.harmony.notifications.localAlertsDesc": "Receive local alerts for task completions and approvals",
-  "settings.harmony.notifications.localOnly": "Local Only (Unregistered)",
+  "settings.harmony.notifications.localOnly": "Direct E2EE Only",
   "settings.harmony.notifications.muteViewing": "Mute while viewing conversation",
   "settings.harmony.notifications.muteViewingDesc": "Suppress banners for the session currently open on screen",
   "settings.harmony.notifications.onlyDesktopAway": "Only when desktop is away",
@@ -4058,8 +4116,18 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.notifications.onlyNeedsInput": "Only when agent needs input",
   "settings.harmony.notifications.onlyNeedsInputDesc": "Skip completion alerts and notify only when blocked on input",
   "settings.harmony.notifications.permissionDenied": "Notification permission denied; enable it in System Settings",
-  "settings.harmony.notifications.pushAndLive": "Push Service",
-  "settings.harmony.notifications.registered": "Registered",
+  "settings.harmony.notifications.pushAndLive": "Offline Push (Self-Hosted)",
+  "settings.harmony.notifications.registered": "Self-Hosted Active",
+  "settings.harmony.notifications.selfHostedGuideSubtitle": "Keep traffic off third-party servers — 3-step setup",
+  "settings.harmony.notifications.selfHostedGuideTitle": "Self-Hosted Push Setup Guide",
+  "settings.harmony.notifications.selfHostedPrivacyBody": "Beta builds never route notifications through developer-operated servers and default to end-to-end encrypted direct alerts. Optional managed push will only be offered after official store release with clear data-minimization guarantees.",
+  "settings.harmony.notifications.selfHostedPrivacyTitle": "Privacy & Data Boundary",
+  "settings.harmony.notifications.selfHostedStep1Body": "Deploy cloud/apps/push on your own server with your Huawei AGC Service Account credentials (ORCA_PUSH_HMS_*).",
+  "settings.harmony.notifications.selfHostedStep1Title": "1. Deploy Push Gateway",
+  "settings.harmony.notifications.selfHostedStep2Body": "Launch Orca Desktop with ORCA_PUSH_GATEWAY_URL=https://<your-domain> so alerts only go to your own gateway.",
+  "settings.harmony.notifications.selfHostedStep2Title": "2. Point Desktop to Your Server",
+  "settings.harmony.notifications.selfHostedStep3Body": "Reconnect your device in PodPilot to register your Push Token automatically — no server secrets need to be entered in the app.",
+  "settings.harmony.notifications.selfHostedStep3Title": "3. Reconnect to Register",
   "settings.harmony.notifications.sound": "Notification sound",
   "settings.harmony.notifications.soundDesc": "Deliver quietly without alert sound when disabled",
   "settings.harmony.notifications.supported": "Supported",

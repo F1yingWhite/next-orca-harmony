@@ -23,7 +23,8 @@ export const PUSH_LIMITS = {
 
 export const PUSH_DEFAULTS = {
   apnsTopic: 'com.stably.orca.mobile',
-  androidChannelId: 'orca-desktop'
+  androidChannelId: 'orca-desktop',
+  hmsCategory: 'WORK'
 } as const
 
 export const PUSH_HOST_FINGERPRINT_LENGTH = 16

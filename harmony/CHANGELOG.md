@@ -5,6 +5,24 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.23] - 2026-12-15
+
+### 中文更新说明
+
+- 新增并重做 2×2 与 2×4 桌面服务卡片：采用通透毛玻璃 Agent-first 布局，支持点击焦点条目直达对应会话，并可在 2×4 卡片右上角轻触静默刷新状态。
+- 新增富状态跨设备接续、跨设备拍照入附件（API 23+ 平板端）与会话/Bot 页「碰一碰」分享研发上下文能力。
+- 新增自建离线推送服务器支持（HMS Push Kit）与端内指引：可在「设置 → 通知」查看 3 步部署说明、复制环境变量模板并查看连接状态。
+- 改进全应用中文界面文案统一（统一采用 `Agent`、`Bot`、`设备`、`对话` 与 `移动端` 术语），修复桌面卡片跨进程状态同步导致显示全 0 的问题。
+- 使用提示：当前测试版不经过开发者服务器中转通知，默认采用端到端加密直连通知；如需应用退后台离线提醒，请按「设置 → 通知」中的指引自行部署推送网关并配置桌面端。
+
+### English Release Notes
+
+- Redesigned the 2×2 and 2×4 home screen service widgets with a translucent Agent-first layout, direct tap-to-session focus rows, and silent refresh on the 2×4 card.
+- Added rich cross-device Continuation (drafts, quotes, and scroll state), cross-device camera/scan capture into attachments (API 23+ tablets), and Knock-to-Share context on session and Bot detail screens.
+- Added self-hosted offline push support (HMS Push Kit) and in-app setup guidance under Settings → Notifications, including privacy boundary details and one-tap desktop env template copy.
+- Improved Chinese UI terminology consistency across the app and fixed cross-process widget state sync so live device, Agent, and approval data stay up to date.
+- Note for users: Beta builds do not route alerts through developer servers and default to direct E2EE notifications; to enable background push alerts, follow the self-hosted gateway guide in Settings → Notifications.
+
 ## [0.1.22] - 2026-12-15
 
 ### 中文更新说明

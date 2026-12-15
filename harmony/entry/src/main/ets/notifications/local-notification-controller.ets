@@ -143,6 +143,15 @@ export class LocalNotificationController {
     };
   }
 
+  getDeliveryPreferences(): NotificationDeliveryPreferences {
+    return {
+      onlyWhenDesktopAway: this.deliveryPrefs.onlyWhenDesktopAway,
+      onlyWhenAgentNeedsInput: this.deliveryPrefs.onlyWhenAgentNeedsInput,
+      sound: this.deliveryPrefs.sound,
+      suppressWhileViewing: this.deliveryPrefs.suppressWhileViewing
+    };
+  }
+
   setViewingTarget(hostId: string, worktreeId: string, paneKey: string): void {
     this.viewingHostId = hostId;
     this.viewingWorktreeId = worktreeId;

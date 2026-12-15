@@ -2,6 +2,7 @@ import type { ApnsClient } from '../providers/apns/apns-client.js'
 import type { PushDeviceRegistryStore } from '../devices/device-registry-store.js'
 import type { PushBadgeCountStore } from '../devices/push-badge-count-store.js'
 import type { FcmClient } from '../providers/fcm/fcm-client.js'
+import type { HmsClient } from '../providers/hms/hms-client.js'
 import { fingerprintLogPrefix } from '../host-auth/host-fingerprint.js'
 import type { PushDelivery } from './push-delivery-message.js'
 import type { PushProviderOutcome } from '../providers/push-provider-outcome.js'
@@ -11,6 +12,7 @@ export type PushDispatcherOptions = {
   badges: PushBadgeCountStore
   apns?: ApnsClient
   fcm?: FcmClient
+  hms?: HmsClient
   onOutcome?: (outcome: PushProviderOutcome['status']) => void
 }
 
@@ -22,8 +24,11 @@ export class PushDispatcher {
     const device = await this.options.devices.findById(queued.registrationId)
     if (!device || device.dead) return { status: 'dead', reason: 'registration_unavailable' }
     let delivery = queued
-    // Android launchers count the notifications they show; there is no icon number to set.
+    // Android and HarmonyOS launchers count notifications themselves; only iOS has an icon badge push.
     if (queued.orca.kind === 'badge' && device.platform !== 'ios') {
+      return { status: 'sent' }
+    }
+    if (queued.orca.kind === 'live-view' && device.platform !== 'harmony') {
       return { status: 'sent' }
     }
     if (device.platform === 'ios' && queued.orca.kind !== 'dismiss') {
@@ -41,6 +46,10 @@ export class PushDispatcher {
             apnsEnvironment: device.apnsEnvironment ?? 'production'
           })
         : { status: 'error', reason: 'apns_not_configured' }
+    } else if (device.platform === 'harmony') {
+      outcome = this.options.hms
+        ? await this.options.hms.send(delivery, { token: device.token })
+        : { status: 'error', reason: 'hms_not_configured' }
     } else {
       outcome = this.options.fcm
         ? await this.options.fcm.send(delivery, { token: device.token })

@@ -56,6 +56,11 @@ import {
 } from '../../mobile/orca-mobile';
 import { BreakpointType, computeBreakpoint, ROUTE_FILES, WorkspaceToolParam } from '../../navigation/Routes';
 import { PickedAttachment } from '../../platform/contracts';
+import { RichContinuationState } from '../../platform/continuation-state-service';
+import {
+  buildSessionKnockSharePayload,
+  KnockSharePayload
+} from '../../platform/knock-share-context-service';
 import { systemKits } from '../../platform/system-kits-facade';
 import { AppStore, connectionStateLabel, HostSummary, SessionOptionsState } from '../../state/AppStore';
 import { BasicDataSource } from '../../state/DataSource';
@@ -252,6 +257,8 @@ export struct SessionScreen {
   private resumeMutations: Map<string, string> = new Map();
   private composerSelStart: number = -1;
   private composerSelEnd: number = -1;
+  private unregisterKnockShare: (() => void) | null = null;
+  private unsubscribeContinuationRestore: (() => void) | null = null;
   @Local private decidingPairedAskKey: string = '';
 
   private activePairedServerAsks(): PairedServerAskEntry[] {
@@ -327,6 +334,16 @@ export struct SessionScreen {
         void this.store.loadBotDetail(hostId, botId);
       }
     }
+    this.unregisterKnockShare = systemKits.knockShare.registerContext('session-screen', 'session', () => {
+      return this.buildSessionKnockShareContext();
+    });
+    this.unsubscribeContinuationRestore = systemKits.continuationState.subscribeRestored(
+      (restored: RichContinuationState) => {
+        this.applyRestoredContinuationIfMatching(restored);
+      }
+    );
+    this.tryConsumePendingContinuation();
+    this.syncRichContinuationState();
   }
 
   @Monitor('isAppForeground')
@@ -343,6 +360,14 @@ export struct SessionScreen {
   aboutToDisappear(): void {
     this.railRevision++;
     clearTimeout(this.railTimer);
+    if (this.unregisterKnockShare) {
+      this.unregisterKnockShare();
+      this.unregisterKnockShare = null;
+    }
+    if (this.unsubscribeContinuationRestore) {
+      this.unsubscribeContinuationRestore();
+      this.unsubscribeContinuationRestore = null;
+    }
     if (this.isDictating) {
       void this.store.kits?.dictation.stopListening();
       if (!this.store.keepScreenOn) {
@@ -359,6 +384,123 @@ export struct SessionScreen {
 
   private transportClient(hostId: string): DirectTransport | null {
     return this.store.service ? this.store.service.client(hostId) : null;
+  }
+
+  private buildSessionKnockShareContext(): KnockSharePayload | null {
+    const hostId = this.store.currentHost?.id ?? '';
+    const session = this.store.currentSession;
+    if (!hostId || !session) {
+      return null;
+    }
+    const hostName = this.store.displayHostName(hostId, this.store.currentHost?.name ?? '');
+    const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
+    const ws = this.store.workspaces.find((w: Workspace) => w.id === worktreeId);
+    const workspaceName = ws?.name || worktreeId;
+    let lastSnippet = '';
+    for (let i = this.store.chat.length - 1; i >= 0; i--) {
+      const row = this.store.chat[i];
+      if (row.role === 'assistant' && row.text.trim().length > 0) {
+        lastSnippet = row.text.trim();
+        break;
+      }
+    }
+    return buildSessionKnockSharePayload({
+      hostId,
+      hostName,
+      worktreeId,
+      workspaceName,
+      paneKey: session.paneKey || session.id || session.providerId || '',
+      sessionTitle: session.title || this.resolvedActiveBot()?.title || 'Orca Session',
+      agentLabel: session.agent || this.resolvedActiveBot()?.botAgent || '',
+      statusLabel: this.activeLiveState(),
+      lastSnippet
+    });
+  }
+
+  private currentScrollOffsetY(): number {
+    try {
+      const offset = this.chatScroll.currentOffset();
+      return offset && typeof offset.yOffset === 'number' && Number.isFinite(offset.yOffset)
+        ? Math.max(0, Math.round(offset.yOffset))
+        : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private syncRichContinuationState(): void {
+    const hostId = this.store.currentHost?.id ?? '';
+    const session = this.store.currentSession;
+    if (!hostId || !session) {
+      return;
+    }
+    const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
+    const paneKey = session.paneKey || session.id || session.providerId || '';
+    systemKits.continuationState.updateState({
+      hostId,
+      worktreeId,
+      paneKey,
+      providerId: session.providerId || '',
+      draftText: this.store.draft || '',
+      quote: this.pendingQuote,
+      followChat: this.followChat,
+      scrollOffsetY: this.followChat ? 0 : this.currentScrollOffsetY(),
+      alwaysShowFullMessages: this.alwaysShowFullMessages
+    });
+  }
+
+  private tryConsumePendingContinuation(): void {
+    const hostId = this.store.currentHost?.id ?? '';
+    const session = this.store.currentSession;
+    const paneKey = session?.paneKey || session?.id || this.routeSessionKey || '';
+    const providerId = session?.providerId || '';
+    const restored = systemKits.continuationState.consumePendingRestore(hostId, paneKey, providerId);
+    if (restored) {
+      this.applyRestoredContinuation(restored);
+    }
+  }
+
+  private applyRestoredContinuationIfMatching(restored: RichContinuationState): void {
+    const hostId = this.store.currentHost?.id ?? '';
+    const session = this.store.currentSession;
+    const paneKey = session?.paneKey || session?.id || this.routeSessionKey || '';
+    const providerId = session?.providerId || '';
+    if (restored.hostId && hostId && restored.hostId !== hostId) {
+      return;
+    }
+    const targetKey = restored.paneKey || restored.providerId;
+    if (targetKey && paneKey && targetKey !== paneKey && (!providerId || targetKey !== providerId)) {
+      return;
+    }
+    const consumed = systemKits.continuationState.consumePendingRestore(hostId, paneKey, providerId);
+    this.applyRestoredContinuation(consumed ?? restored);
+  }
+
+  private applyRestoredContinuation(restored: RichContinuationState): void {
+    if (restored.draftText.length > 0 && restored.draftText !== this.store.draft) {
+      this.store.updateDraft(restored.draftText);
+    }
+    if (restored.quote && restored.quote.text.length > 0) {
+      this.pendingQuote = {
+        text: restored.quote.text,
+        sourceLabel: restored.quote.sourceLabel,
+        rowId: restored.quote.rowId
+      };
+    }
+    if (this.alwaysShowFullMessages !== restored.alwaysShowFullMessages) {
+      this.alwaysShowFullMessages = restored.alwaysShowFullMessages;
+    }
+    this.followChat = restored.followChat;
+    if (!restored.followChat && restored.scrollOffsetY > 0) {
+      const targetY = restored.scrollOffsetY;
+      setTimeout(() => {
+        try {
+          this.chatScroll.scrollTo({ xOffset: 0, yOffset: targetY, animation: false });
+        } catch {
+          // Ignore scroll restore error if list not laid out
+        }
+      }, 120);
+    }
   }
 
   private isDarkTheme(): boolean {
@@ -651,6 +793,7 @@ export struct SessionScreen {
         this.alwaysShowFullMessages = nextFull;
       }
       this.expandedTurnKeys = getExpandedTurnKeys(chatKey);
+      this.tryConsumePendingContinuation();
     }
     if (!this.firstUnreadRowId && activeBot?.unread && this.store.chat.length > 0) {
       for (let i = this.store.chat.length - 1; i >= 0; i--) {
@@ -1849,6 +1992,7 @@ export struct SessionScreen {
     if (this.attachments === picked) {
       this.persistDraftAttachments([]);
     }
+    this.syncRichContinuationState();
   }
 
   private handleQuoteReply(quote: ComposerQuote): void {
@@ -1861,6 +2005,7 @@ export struct SessionScreen {
       sourceLabel: quote.sourceLabel,
       rowId: quote.rowId
     };
+    this.syncRichContinuationState();
     try {
       this.getUIContext().getFocusController().requestFocus('orca-composer');
     } catch {}
@@ -2712,7 +2857,11 @@ export struct SessionScreen {
                     } catch {
                       this.followChat = true;
                     }
+                    this.syncRichContinuationState();
                   }
+                })
+                .onScrollStop(() => {
+                  this.syncRichContinuationState();
                 })
 
                 if (!this.followChat) {
@@ -2856,8 +3005,12 @@ export struct SessionScreen {
                   pendingQuote: this.pendingQuote,
                   onClearQuote: () => {
                     this.pendingQuote = null;
+                    this.syncRichContinuationState();
                   },
-                  onChange: (text: string) => this.store.updateDraft(text),
+                  onChange: (text: string) => {
+                    this.store.updateDraft(text);
+                    this.syncRichContinuationState();
+                  },
                   onStop: () => {
                     void this.store.cancelActiveTurn();
                   },
@@ -2949,6 +3102,12 @@ export struct SessionScreen {
                   },
                   onPickFile: () => void this.handlePickFile(),
                   onPickImage: () => void this.handlePickImage(),
+                  onCollaborationAttachment: (item: PickedAttachment) => {
+                    this.persistDraftAttachments(this.attachments.concat([item]));
+                  },
+                  onCollaborationError: (message: string) => {
+                    this.store.setBanner(message, true);
+                  },
                   onRemoveAttachment: (uri: string) => {
                     this.persistDraftAttachments(this.attachments.filter((a: PickedAttachment) => a.uri !== uri));
                   },

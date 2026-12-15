@@ -5,17 +5,21 @@ import { notificationManager } from '@kit.NotificationKit';
 import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import { AppStore } from '../../state/AppStore';
+import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaToggleRow } from '../../ui/OrcaFormRows';
-import { OrcaStatusPill } from '../../ui/OrcaPrimitives';
+import { OrcaGroupedCard, OrcaPrimaryButton, OrcaStatusPill } from '../../ui/OrcaPrimitives';
 import {
   OrcaSettingsDivider,
   OrcaSettingsPage,
   OrcaSettingsSection,
   SETTINGS_DIVIDER_INSET_ICON
 } from '../../ui/OrcaSettingsShell';
-import { OrcaSpacing } from '../../ui/OrcaTheme';
+import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
+import { OrcaRadius, OrcaSpacing, OrcaTypography, safeBottomInset } from '../../ui/OrcaTheme';
 import { SettingsRowItem } from '../../ui/SwipeRows';
+
+const DESKTOP_GATEWAY_ENV_TEMPLATE: string = 'ORCA_PUSH_GATEWAY_URL=https://push.yourdomain.com';
 
 interface SystemNotificationChannelState {
   notificationEnabled?: boolean;
@@ -32,11 +36,31 @@ export struct NotificationSettings {
   @Event onBack: () => void = () => {};
 
   @Local private pushNote: string = '';
+  @Local private pushRegistered: boolean = false;
   @Local private systemSettingResult: SystemNotificationChannelState | null = null;
+  @Local private selfHostedGuideOpen: boolean = false;
+  private unsubscribePushStatus: (() => void) | null = null;
 
   aboutToAppear(): void {
+    this.refreshPushStatus();
+    if (this.store.kits) {
+      this.unsubscribePushStatus = this.store.kits.push.subscribeStatusChange(() => {
+        this.refreshPushStatus();
+      });
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.unsubscribePushStatus) {
+      this.unsubscribePushStatus();
+      this.unsubscribePushStatus = null;
+    }
+  }
+
+  private refreshPushStatus(): void {
     if (this.store.kits) {
       this.pushNote = this.store.kits.push.getStatusNote();
+      this.pushRegistered = this.store.kits.push.isRegistered();
     }
   }
 
@@ -113,6 +137,122 @@ export struct NotificationSettings {
       ? (this.isZh() ? '已关闭' : 'Off')
       : (this.isZh() ? '已开启' : 'On');
     return `${label}: ${state}`;
+  }
+
+  private async copyDesktopEnvTemplate(): Promise<void> {
+    const copied = this.store.kits
+      ? await this.store.kits.pasteboard.copyText(DESKTOP_GATEWAY_ENV_TEMPLATE)
+      : false;
+    if (copied) {
+      showToastMessage(
+        t('settings.harmony.notifications.envCommandCopied'),
+        2000,
+        this.getUIContext()
+      );
+    }
+  }
+
+  @Builder
+  private selfHostedGuideStep(title: string, body: string) {
+    OrcaGroupedCard({
+      cardRadius: OrcaRadius.CARD,
+      cardPadding: OrcaSpacing.LG
+    }) {
+      Column({ space: OrcaSpacing.XS }) {
+        Text(title)
+          .fontSize($r('app.float.orca_rowtitle_size'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.orca_foreground'))
+          .width('100%')
+        Text(body)
+          .fontSize($r('app.float.orca_rowsubtitle_size'))
+          .fontColor($r('app.color.orca_muted'))
+          .lineHeight(20)
+          .width('100%')
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private selfHostedGuideSheetBuilder() {
+    Column() {
+      OrcaSheetHeader({
+        title: t('settings.harmony.notifications.selfHostedGuideTitle'),
+        actionLabel: t('common.done'),
+        onAction: () => {
+          this.selfHostedGuideOpen = false;
+        }
+      })
+
+      Scroll() {
+        Column({ space: OrcaSpacing.MD }) {
+          Column({ space: OrcaSpacing.XS }) {
+            Text(t('settings.harmony.notifications.selfHostedPrivacyTitle'))
+              .fontSize($r('app.float.orca_rowtitle_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_foreground'))
+              .width('100%')
+            Text(t('settings.harmony.notifications.selfHostedPrivacyBody'))
+              .fontSize($r('app.float.orca_rowsubtitle_size'))
+              .fontColor($r('app.color.orca_muted'))
+              .lineHeight(20)
+              .width('100%')
+          }
+          .width('100%')
+          .padding(OrcaSpacing.LG)
+          .borderRadius(OrcaRadius.CARD)
+          .backgroundColor($r('app.color.orca_skill_token_bg'))
+          .border({ width: 0.5, color: $r('app.color.orca_border') })
+
+          this.selfHostedGuideStep(
+            t('settings.harmony.notifications.selfHostedStep1Title'),
+            t('settings.harmony.notifications.selfHostedStep1Body')
+          )
+          this.selfHostedGuideStep(
+            t('settings.harmony.notifications.selfHostedStep2Title'),
+            t('settings.harmony.notifications.selfHostedStep2Body')
+          )
+          this.selfHostedGuideStep(
+            t('settings.harmony.notifications.selfHostedStep3Title'),
+            t('settings.harmony.notifications.selfHostedStep3Body')
+          )
+
+          Column({ space: OrcaSpacing.SM }) {
+            Text(DESKTOP_GATEWAY_ENV_TEMPLATE)
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontFamily(OrcaTypography.MONO_FAMILY)
+              .fontColor($r('app.color.orca_foreground'))
+              .width('100%')
+              .padding(OrcaSpacing.MD)
+              .borderRadius(OrcaRadius.CONTROL)
+              .backgroundColor($r('app.color.orca_surface_raised'))
+              .border({ width: 0.5, color: $r('app.color.orca_border') })
+              .copyOption(CopyOptions.LocalDevice)
+
+            OrcaPrimaryButton({
+              label: t('settings.harmony.notifications.copyEnvCommand'),
+              onTap: () => {
+                void this.copyDesktopEnvTemplate();
+              }
+            })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding({
+          left: OrcaSpacing.LG,
+          right: OrcaSpacing.LG,
+          top: OrcaSpacing.SM,
+          bottom: safeBottomInset(getWindowMetrics().navIndicatorHeightVp, OrcaSpacing.LGX)
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.orca_sheet_surface'))
   }
 
   build() {
@@ -249,17 +389,37 @@ export struct NotificationSettings {
             .fontColor($r('app.color.orca_foreground'))
             .layoutWeight(1)
           OrcaStatusPill({
-            label: this.store.kits?.push.isSupported()
+            label: this.pushRegistered
               ? t('settings.harmony.notifications.registered')
               : t('settings.harmony.notifications.localOnly'),
-            tone: this.store.kits?.push.isSupported() ? 'done' : 'muted'
+            tone: this.pushRegistered ? 'done' : 'muted'
           })
         }
         .width('100%')
         .constraintSize({ minHeight: 52 })
         .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
         .accessibilityGroup(true)
+
+        OrcaSettingsDivider()
+
+        SettingsRowItem({
+          title: t('settings.harmony.notifications.selfHostedGuideTitle'),
+          subtitle: t('settings.harmony.notifications.selfHostedGuideSubtitle'),
+          leadingSymbol: $r('sys.symbol.doc_text'),
+          leadingSymbolColor: $r('app.color.orca_blue'),
+          grouped: true,
+          onTap: () => {
+            this.selfHostedGuideOpen = true;
+          }
+        })
       }
+
+      Column().width(0).height(0)
+        .bindSheet(
+          this.selfHostedGuideOpen!!,
+          this.selfHostedGuideSheetBuilder(),
+          orcaSheetOptions(this.breakpoint, SheetSize.LARGE)
+        )
     }
   }
 }

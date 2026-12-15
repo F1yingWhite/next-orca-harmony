@@ -6,6 +6,17 @@ import {
 import { PUSH_LIMITS } from './push-limits.js'
 import { OpaqueIdSchema, SequenceSchema } from './wire-scalars.js'
 
+export const PushLiveViewPayloadSchema = z
+  .object({
+    event: z.literal('PROGRESS'),
+    operation: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+    activityId: z.number().int().positive(),
+    version: z.number().int().positive(),
+    phase: z.string().min(1).max(64),
+    keepTime: z.number().int().nonnegative().max(86_400).optional()
+  })
+  .strict()
+
 export const PushNotificationSchema = z
   .object({
     // Absent for terminal-bell; printable ASCII only because desktop URL-encoded IDs become APNs collapse headers.
@@ -19,9 +30,10 @@ export const PushNotificationSchema = z
     notificationEpoch: OpaqueIdSchema,
     source: PushNotificationSourceSchema,
     sound: z.boolean().optional(),
-    kind: z.enum(['alert', 'dismiss', 'badge']).optional(),
+    kind: z.enum(['alert', 'dismiss', 'badge', 'live-view']).optional(),
     // The sending host's unread count; the gateway sums every host's for one phone.
     badge: z.number().int().nonnegative().max(PUSH_LIMITS.maxBadgeCount).optional(),
+    liveView: PushLiveViewPayloadSchema.optional(),
     expiresAt: z.number().int().positive().optional(),
     agentState: PushAgentStateSchema.nullable(),
     title: z.string().min(1).max(PUSH_LIMITS.titleMaxChars),
@@ -43,6 +55,10 @@ export const PushNotificationSchema = z
   .refine(
     (notification) => (notification.kind === 'badge') === (notification.badge !== undefined),
     { message: 'badge is sent with the badge kind only' }
+  )
+  .refine(
+    (notification) => (notification.kind === 'live-view') === (notification.liveView !== undefined),
+    { message: 'liveView is sent with the live-view kind only' }
   )
   .refine(
     (notification) => new TextEncoder().encode(JSON.stringify(notification)).byteLength <= 3000,
@@ -70,6 +86,7 @@ export const PushSendResultSchema = z
   .object({ registrationId: OpaqueIdSchema, status: PushSendStatusSchema })
   .strict()
 
+export type PushLiveViewPayload = z.infer<typeof PushLiveViewPayloadSchema>
 export type PushNotification = z.infer<typeof PushNotificationSchema>
 export type PushSendRequest = z.infer<typeof PushSendRequestSchema>
 export type PushSendStatus = z.infer<typeof PushSendStatusSchema>

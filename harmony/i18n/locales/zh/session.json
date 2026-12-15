@@ -8,13 +8,16 @@
     "streamFrame": {
       "streamEnded": "对话记录流传输已结束",
       "streamFailed": "对话记录流传输失败"
+    },
+    "stopButton": {
+      "stopAgent": "停止 Agent"
     }
   },
   "chats": {
     "delete": {
       "failed": "无法删除对话",
       "groupRoom": "群组对话无法删除",
-      "home": "托管智能体的主对话无法删除",
+      "home": "托管 Agent 的主对话无法删除",
       "workerOwed": "仍有编排在等待此对话"
     }
   },
@@ -23,16 +26,42 @@
       "typedBy": {
         "anotherComputer": "另一台设备"
       }
+    },
+    "accountsSnapshot": {
+      "invalidSnapshot": "来自设备的账户快照无效"
+    },
+    "codexResetCredit": {
+      "invalidResponse": "设备返回的重置响应无效"
     }
   },
   "session": {
     "failure": {
       "accountSwitchInProgress": "正在此设备上更改 {{agent}} 的设置。请在完成后重试",
       "botToolsGatewayOutdated": "{{agent}} 的网关仍在运行旧版 Orca 插件，因此此 Bot 的工具无法以 Bot 身份运行。请运行 `hermes gateway stop`，然后开始新的对话",
-      "botToolsNeedStatusHooks": "{{agent}} Bot 需要智能体状态钩子：Bot 的工具正是通过它们以 Bot 身份运行。请在“设置”→“智能体”中为 {{agent}} 开启，然后开始新的对话"
+      "botToolsNeedStatusHooks": "{{agent}} Bot 需要 Agent 状态钩子：Bot 的工具正是通过它们以 Bot 身份运行。请在“设置”→“Agent”中为 {{agent}} 开启，然后开始新的对话",
+      "agentCommandFailed": "设置 → Agent 中{{agent}}的“命令”未能启动 {{agent}}：{{detail}}。请修改或重置命令",
+      "agentCommandNotRunnable": "{{agent}} 在设置 → Agent 中的命令必须是 Orca 能找到的程序路径或名称，且不能包含参数或变量。请修改或重置",
+      "agentStarting": "Agent 仍在启动",
+      "agentStillWorking": "Agent 仍在工作",
+      "answerUnconfirmed": "你的回答已记录，但 Agent 未确认",
+      "attachmentInvalid": "此消息中的附件无法发送给 Agent",
+      "cancelled": "此消息在 Agent 开始处理前已撤回",
+      "cliMissing": "在运行此聊天的计算机上找不到 {{agent}}。请安装它，或检查设置 → Agent 中的命令",
+      "cliMissingInWslDistro": "WSL 发行版 {{distro}} 中未安装 {{agent}}。请在 {{distro}} 中安装它，或检查设置 → Agent 中的命令",
+      "commandAfterAnswer": "请先回答 Agent 的问题或处理审批请求，然后再运行 /{{command}}",
+      "couldNotStopTheAgent": "无法停止 Agent",
+      "editSavedArguments": "请在设置 > Agent > 参数中编辑",
+      "fullAccessAsRoot": "{{agent}} 以 root 身份运行时不会使用完全访问。请在运行此聊天的计算机的“设置”→“Agent”中为 {{agent}} 选择其他权限，然后开始新的聊天",
+      "queueFull": "等待 Agent 处理的消息过多，因此此消息未发送",
+      "quitTerminalAgent": "请退出该 Agent，以便在此处继续聊天",
+      "terminalAgentHoldsChat": "此聊天仍在终端 Agent 中打开",
+      "theAgent": "Agent",
+      "waitForStart": "请等待 Agent 完成启动",
+      "writeFailed": "Orca 无法将此消息交给 Agent，因此消息未发送"
     },
     "terminalChatContinuation": {
-      "continueInChat": "在对话中继续"
+      "continueInChat": "在对话中继续",
+      "failedAfterClose": "无法在聊天中继续。{{detail}} 对话在 Agent 历史记录中。"
     },
     "terminalTabAgent": {
       "chat": "对话"
@@ -131,7 +160,7 @@
     },
     "screen": {
       "runningTool": "正在执行工具...",
-      "subagentWorking": "子智能体正在执行...",
+      "subagentWorking": "子 Agent 正在执行...",
       "thinking": "正在思考...",
       "panelItems": "待处理",
       "panelHistory": "历史",
@@ -151,15 +180,15 @@
       "durationMin": "{{mins}}分钟",
       "durationSec": "{{secs}}秒",
       "switchToTui": "切换到 TUI",
-      "switchToChat": "切换到 Chat",
-      "continueInChat": "在 Chat 中继续",
+      "switchToChat": "切换到对话",
+      "continueInChat": "在对话中继续",
       "continueInTui": "在 TUI 中继续",
       "switchToPhone": "切换到手机布局",
       "switchToDesktop": "切换到桌面布局",
       "rename": "重命名",
       "clearTerminal": "清空终端",
       "allowAutoClose": "允许自动关闭",
-      "agentHistory": "智能体历史",
+      "agentHistory": "Agent 历史",
       "quickCommands": "快捷命令",
       "terminalLayout": "终端布局",
       "closeTab": "关闭标签页",
@@ -179,7 +208,7 @@
       "tabsAndWorkspaces": "会话与工作区管理",
       "previousPanel": "上一个面板",
       "nextPanel": "下一个面板",
-      "chooseNewAgentTitle": "选择要新建的智能体（对话模式）",
+      "chooseNewAgentTitle": "选择要新建的 Agent（对话模式）",
       "sendMessageToStart": "发送消息开始对话",
       "thinkingProcess": "思考过程",
       "toolInput": "参数",
@@ -195,7 +224,7 @@
       "notSentTo": "未发送给 {{name}}",
       "nothingToReport": "无需汇报",
       "plan": "方案",
-      "subagentBadge": "子智能体",
+      "subagentBadge": "子 Agent",
       "handoffBadge": "交接",
       "workedFor": "已工作 {{duration}}",
       "ranTools_one": "已执行 {{count}} 个工具",
@@ -232,6 +261,28 @@
       "taskListEmpty": "暂无任务",
       "taskListProgress": "已完成 {{completed}} / {{total}} 项任务",
       "taskFailed": "失败"
+    },
+    "writeNotice": {
+      "agentRefused": "Agent 拒绝了此请求",
+      "agentStarting": "Agent 仍在启动",
+      "agentStillWorking": "Agent 仍在工作",
+      "cannotRunHere": "Orca 无法在此处以聊天方式运行此 Agent",
+      "clearAfterAnswer": "请先回答 Agent 的问题或审批，然后再运行 /clear",
+      "compactAfterAnswer": "请先回答 Agent 的问题或审批，然后再运行 /compact",
+      "goalsDisabled": "此 Agent 的配置中已关闭目标功能，因此目标未更改。",
+      "goalsUnsupported": "此 Agent 不支持目标",
+      "notDoneStop": "Agent 未停止",
+      "optionRejected": "Agent 未接受此设置",
+      "ownerUnproven": "此聊天之前的 Agent 可能仍在运行",
+      "promptPending": "Agent 正在等待你回答问题或审批",
+      "quitTerminalAgent": "请退出该 Agent，以便在此处继续聊天",
+      "restartFailed": "Agent 无法重新启动",
+      "sendOutcomeLost": "Orca 无法确认你的消息已送达 Agent。请查看聊天，如有需要请重新发送",
+      "terminalAgentHoldsChat": "此聊天仍在终端 Agent 中打开",
+      "turnActive": "Agent 仍在回复",
+      "unreachable": "Orca 无法连接到 Agent",
+      "waitForStart": "请等待 Agent 完成启动",
+      "waitForTurn": "请等待 Agent 完成回复，或将其停止"
     }
   },
   "harmony": {

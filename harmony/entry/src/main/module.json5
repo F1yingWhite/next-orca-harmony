@@ -24,6 +24,9 @@
         name: 'ohos.permission.DETECT_GESTURE'
       },
       {
+        name: 'ohos.permission.KEEP_BACKGROUND_RUNNING'
+      },
+      {
         name: 'ohos.permission.MICROPHONE',
         reason: '$string:microphone_permission_reason',
         usedScene: {
@@ -48,6 +51,8 @@
         label: '$string:EntryAbility_label',
         startWindowIcon: '$media:startIcon',
         startWindowBackground: '$color:start_window_background',
+        launchType: 'singleton',
+        backgroundModes: ['dataTransfer'],
         exported: true,
         continuable: true,
         metadata: [

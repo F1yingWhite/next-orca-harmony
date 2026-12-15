@@ -2,6 +2,7 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { rpc } from '@kit.IPCKit';
 import { computeBreakpoint } from '../navigation/Routes';
 import { registerFallbackUIContext } from '../ui/Feedback';
 import { QUICK_REPLY_INPUT_KEY } from '../notifications/local-notification-controller';
@@ -22,13 +23,6 @@ import { appLifecycleBus, networkMonitor } from '../transport/network-monitor';
 import { networkBoostObserver } from '../transport/network-boost-observer';
 import { registerTailscaleBridge } from '../transport/tailscale-bridge';
 
-const CONTINUE_VERSION = 1;
-const KEY_CONTINUE_VERSION = 'orca_continue_version';
-const KEY_CONTINUE_TAB = 'orca_continue_tab';
-const KEY_CONTINUE_HOST_ID = 'orca_continue_host_id';
-const KEY_CONTINUE_WORKTREE_ID = 'orca_continue_worktree_id';
-const KEY_CONTINUE_PANE_KEY = 'orca_continue_pane_key';
-
 interface FormRouterPayload {
   source?: string;
   targetTab?: string;
@@ -41,6 +35,16 @@ interface FormRouterPayload {
 const FLOATING_DECOR_FALLBACK_VP = 40;
 const FULLSCREEN_STATUS_BAR_FALLBACK_VP = 38;
 const WINDOW_INSET_RESYNC_DELAY_MS = 150;
+
+class CalleeVoidParcelable implements rpc.Parcelable {
+  marshalling(_dataOut: rpc.MessageSequence): boolean {
+    return true;
+  }
+
+  unmarshalling(_dataIn: rpc.MessageSequence): boolean {
+    return true;
+  }
+}
 
 export default class EntryAbility extends UIAbility {
   private mainWin: window.Window | null = null;
@@ -104,9 +108,19 @@ export default class EntryAbility extends UIAbility {
     this.syncWindowMetrics(this.mainWin);
     this.scheduleInsetResync();
   };
+  private readonly refreshWidgetCalleeHandler = (_data: rpc.MessageSequence): rpc.Parcelable => {
+    diagnosticLogService.info('OrcaWidget', 'callee refreshWidget invoked');
+    void systemKits.triggerSilentWidgetRefresh(this.context);
+    return new CalleeVoidParcelable();
+  };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     diagnosticLogService.info('OrcaLifecycle', `onCreate launchReason=${launchParam.launchReason}`);
+    try {
+      this.callee.on('refreshWidget', this.refreshWidgetCalleeHandler);
+    } catch {
+      // Ignore if callee registration is unavailable
+    }
     this.configureArkWebEngine();
     if (this.context.cacheDir) {
       botAvatarRegistry.init(this.context.cacheDir);
@@ -144,17 +158,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onContinue(wantParam: Record<string, Object>): AbilityConstant.OnContinueResult {
-    try {
-      const state = systemKits.getContinuationState();
-      wantParam[KEY_CONTINUE_VERSION] = CONTINUE_VERSION;
-      wantParam[KEY_CONTINUE_TAB] = state.activeTab || 'feed';
-      wantParam[KEY_CONTINUE_HOST_ID] = state.hostId || '';
-      wantParam[KEY_CONTINUE_WORKTREE_ID] = state.worktreeId || '';
-      wantParam[KEY_CONTINUE_PANE_KEY] = state.paneKey || '';
-      return AbilityConstant.OnContinueResult.AGREE;
-    } catch {
-      return AbilityConstant.OnContinueResult.REJECT;
-    }
+    return systemKits.continuationState.prepareContinue(this.context, wantParam);
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {
@@ -557,6 +561,11 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     diagnosticLogService.info('OrcaLifecycle', 'onDestroy');
+    try {
+      this.callee.off('refreshWidget');
+    } catch {
+      // Ignore callee cleanup failure
+    }
     registerFallbackUIContext(null);
     if (this.deferredServicesTimer !== -1) {
       clearTimeout(this.deferredServicesTimer);
@@ -594,31 +603,27 @@ export default class EntryAbility extends UIAbility {
     }
     networkMonitor.stop();
     networkBoostObserver.stop();
+    systemKits.continuationState.dispose();
     void systemKits.liveView.stopAll();
     diagnosticLogService.dispose();
   }
 
   private restoreContinuation(want: Want): void {
-    const parameters = want.parameters;
-    if (!parameters) {
+    const restored = systemKits.continuationState.restoreFromWant(this.context, want);
+    if (!restored) {
       return;
     }
-    const tab = this.normalizeTab(parameters[KEY_CONTINUE_TAB]);
-    const hostId = this.readStringParam(parameters, KEY_CONTINUE_HOST_ID);
-    const worktreeId = this.readStringParam(parameters, KEY_CONTINUE_WORKTREE_ID);
-    const paneKey = this.readStringParam(parameters, KEY_CONTINUE_PANE_KEY);
-
+    const tab = this.normalizeTab(restored.activeTab);
     if (tab) {
       this.publishTabNavigation(tab);
     }
-    systemKits.updateContinuationState({
-      activeTab: tab || 'feed',
-      hostId,
-      worktreeId,
-      paneKey
-    });
-    if (hostId) {
-      notificationRoutes.publish({ hostId, worktreeId, paneKey, tapIntent: nextNotificationTapIntent() });
+    if (restored.hostId) {
+      notificationRoutes.publish({
+        hostId: restored.hostId,
+        worktreeId: restored.worktreeId,
+        paneKey: restored.paneKey,
+        tapIntent: nextNotificationTapIntent()
+      });
     }
   }
 

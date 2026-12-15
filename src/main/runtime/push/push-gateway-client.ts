@@ -6,6 +6,7 @@ import type { E2EEKeypair } from '../rpc/server/pairing/e2ee-keypair'
 import type {
   MobilePushAgentState,
   MobilePushApnsEnvironment,
+  MobilePushLiveViewRegistration,
   MobilePushPlatform,
   MobilePushSource
 } from '../../../shared/notifications/mobile-push-contract'
@@ -37,10 +38,20 @@ const SendResponseSchema = lazyZodSchema(() =>
 
 export type PushSendResult = z.infer<typeof SendResponseSchema>['results'][number]
 
+export type PushSendLiveView = {
+  event: 'PROGRESS'
+  operation: 0 | 1 | 2
+  activityId: number
+  version: number
+  phase: string
+  keepTime?: number
+}
+
 export type PushSendNotification = {
-  kind?: 'alert' | 'dismiss' | 'badge'
+  kind?: 'alert' | 'dismiss' | 'badge' | 'live-view'
   /** This host's unread count; the gateway sums every host's into the phone's icon badge. */
   badge?: number
+  liveView?: PushSendLiveView
   expiresAt?: number
   sound?: boolean
   notificationId?: string
@@ -95,6 +106,7 @@ export class PushGatewayClient {
     platform: MobilePushPlatform
     token: string
     apnsEnvironment?: MobilePushApnsEnvironment
+    liveView?: MobilePushLiveViewRegistration
   }): Promise<PushGatewayResult<{ registrationId: string }>> {
     const response = await this.authorized('/v1/devices', {
       method: 'POST',
@@ -103,7 +115,8 @@ export class PushGatewayClient {
         deviceId: input.deviceId,
         platform: input.platform,
         token: input.token,
-        ...(input.apnsEnvironment ? { apnsEnvironment: input.apnsEnvironment } : {})
+        ...(input.apnsEnvironment ? { apnsEnvironment: input.apnsEnvironment } : {}),
+        ...(input.liveView ? { liveView: input.liveView } : {})
       }
     })
     const parsed = await readPushGatewayJson(response, RegisterResponseSchema)
