@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs'
-import { dirname, resolve, sep } from 'node:path'
+import { basename, dirname, resolve, sep } from 'node:path'
 import ts from 'typescript-api'
 
 const here = import.meta.dirname
@@ -210,10 +210,7 @@ function main() {
     if (filePath === barrelDtsPath) {
       continue
     }
-    const base = filePath
-      .split('/')
-      .pop()
-      .replace(/\.d\.ts$/, '')
+    const base = basename(filePath).replace(/\.d\.ts$/, '')
     const barrelText = dts.barrelSf.getText()
     if (!barrelText.includes(`'./${base}'`)) {
       errors.push(`${filePath} is not re-exported from orca-mobile.d.ts`)

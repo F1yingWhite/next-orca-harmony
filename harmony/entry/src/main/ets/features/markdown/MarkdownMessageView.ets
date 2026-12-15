@@ -19,6 +19,7 @@ interface MdInlineSpan {
   kind: 'text' | 'bold' | 'italic' | 'code' | 'strike' | 'link';
   text: string;
   url: string;
+  bold?: boolean;
 }
 
 interface MdTableData {
@@ -82,7 +83,20 @@ function parseInlineMarkdown(raw: string): MdInlineSpan[] {
       (token.startsWith('**') && token.endsWith('**') && token.length > 4) ||
       (token.startsWith('__') && token.endsWith('__') && token.length > 4)
     ) {
-      spans.push({ kind: 'bold', text: token.slice(2, -2), url: '' });
+      const inner = token.slice(2, -2);
+      if (inner.includes('`') || inner.includes('](')) {
+        const nested = parseInlineMarkdown(inner);
+        for (let nIdx = 0; nIdx < nested.length; nIdx++) {
+          const item = nested[nIdx];
+          if (item.kind === 'text') {
+            spans.push({ kind: 'bold', text: item.text, url: '' });
+          } else {
+            spans.push({ kind: item.kind, text: item.text, url: item.url, bold: true });
+          }
+        }
+      } else {
+        spans.push({ kind: 'bold', text: inner, url: '' });
+      }
     } else if (token.startsWith('~~') && token.endsWith('~~') && token.length > 4) {
       spans.push({ kind: 'strike', text: token.slice(2, -2), url: '' });
     } else if (
@@ -498,6 +512,7 @@ export struct MarkdownMessageView {
           Span(span.text)
             .fontFamily(OrcaTypography.MONO_FAMILY)
             .fontSize(Math.max(12, (customSize ?? this.fontSize) - 1))
+            .fontWeight(span.bold ? FontWeight.Bold : (customWeight ?? FontWeight.Normal))
             .fontColor($r('app.color.orca_blue'))
         } else if (span.kind === 'bold') {
           Span(span.text)
@@ -505,11 +520,13 @@ export struct MarkdownMessageView {
         } else if (span.kind === 'italic') {
           Span(span.text)
             .fontStyle(FontStyle.Italic)
+            .fontWeight(span.bold ? FontWeight.Bold : (customWeight ?? FontWeight.Normal))
         } else if (span.kind === 'strike') {
           Span(span.text)
             .decoration({ type: TextDecorationType.LineThrough, color: $r('app.color.orca_muted') })
         } else if (span.kind === 'link') {
           Span(span.text)
+            .fontWeight(span.bold ? FontWeight.Bold : (customWeight ?? FontWeight.Normal))
             .fontColor($r('app.color.orca_blue'))
             .decoration({ type: TextDecorationType.Underline, color: $r('app.color.orca_blue') })
             .onClick(() => {
@@ -520,7 +537,7 @@ export struct MarkdownMessageView {
         } else {
           Span(span.text)
         }
-      }, (span: MdInlineSpan, idx: number) => `${idx}:${span.kind}:${span.text.length}`)
+      }, (span: MdInlineSpan, idx: number) => `${idx}:${span.kind}:${span.bold ? 1 : 0}:${span.text.length}`)
     }
     .width(fillWidth ? '100%' : undefined)
     .constraintSize({ maxWidth: '100%' })

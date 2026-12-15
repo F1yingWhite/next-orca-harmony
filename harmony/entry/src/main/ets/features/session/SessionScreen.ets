@@ -46,6 +46,7 @@ import {
   AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY,
   isMarkdownFilePath,
   MobileDictationAnchor,
+  NormalizedChatTaskList,
   QuestionAnswer,
   QuestionCard,
   ResolvedMarkdownFileLink,
@@ -76,7 +77,7 @@ import { orcaImmersiveSurface } from '../../ui/OrcaImmersiveLight';
 import { BANNER_TRANSITION, SPRING_SMOOTH } from '../../ui/OrcaMotion';
 import { OrcaGroupedCard, OrcaSkeletonCard, OrcaTextField } from '../../ui/OrcaPrimitives';
 import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
-import { normalizeOrcaLiveState, OrcaLiveState, OrcaStreamingBanner } from '../../ui/OrcaStatusIndicator';
+import { normalizeOrcaLiveState, OrcaActivityGlyph, OrcaLiveState } from '../../ui/OrcaStatusIndicator';
 import {
   contentMaxWidth,
   OrcaIconSize,
@@ -117,6 +118,10 @@ import {
   timelineEntryKey,
   toggleExpandedTurnKey
 } from './chat-turn-collapse';
+import {
+  DockedChatTaskListView,
+  resolveDockedChatTaskList
+} from './DockedChatTaskListView';
 import { SessionHeaderBar } from './SessionHeaderBar';
 import {
   InlineApprovalCardsView,
@@ -225,10 +230,10 @@ export struct SessionScreen {
   @Local private keyboardHeightVp: number = 0;
   @Local private linkChoiceSheetOpen: boolean = false;
   @Local private pendingExternalUrl: string = '';
-  @Local private chatViewportHeightVp: number = 0;
   private searchSeq: number = 0;
   private searchDebounceTimer: number = -1;
   private scrollBottomTimer: number = -1;
+  private scrollBottomSettleTimer: number = -1;
   private lastTailRowSignature: string = '';
   private lastEscHandledAt: number = 0;
 
@@ -240,6 +245,11 @@ export struct SessionScreen {
   @Computed
   private get replyActionRowIds(): Set<string> {
     return computeReplyActionRowIds(this.store.chat, this.activeLiveState() === 'working');
+  }
+
+  @Computed
+  private get dockedTaskList(): NormalizedChatTaskList | null {
+    return resolveDockedChatTaskList(this.store.chat);
   }
 
   @Computed
@@ -385,6 +395,10 @@ export struct SessionScreen {
       clearTimeout(this.scrollBottomTimer);
       this.scrollBottomTimer = -1;
     }
+    if (this.scrollBottomSettleTimer >= 0) {
+      clearTimeout(this.scrollBottomSettleTimer);
+      this.scrollBottomSettleTimer = -1;
+    }
     if (this.isDictating) {
       void this.store.kits?.dictation.stopListening();
       if (!this.store.keepScreenOn) {
@@ -434,42 +448,21 @@ export struct SessionScreen {
     return inset;
   }
 
-  private chatTopBlurOptions(): LinearGradientBlurOptions | undefined {
-    const listH = this.chatViewportHeightVp;
-    const headerH = this.chatHeaderHeightVp();
-    if (listH <= headerH + 40) {
-      return undefined;
-    }
-    const stop1 = Math.max(0.02, Math.min(0.32, (headerH * 0.72) / listH));
-    const stop2 = Math.max(stop1 + 0.01, Math.min(0.42, (headerH + 8) / listH));
-    const stop3 = Math.max(stop2 + 0.01, Math.min(0.50, (headerH + 26) / listH));
-    const stops: FractionStop[] = [
-      [1, 0],
-      [0.82, stop1],
-      [0.28, stop2],
-      [0, stop3]
-    ];
-    return {
-      fractionStops: stops,
-      direction: GradientDirection.Bottom
-    };
-  }
-
   private chatHeaderCanvasFadeStops(): Array<[ResourceColor, number]> {
     if (this.isDarkTheme()) {
       return [
-        ['#F2151515', 0.0],
-        ['#D9151515', 0.46],
-        ['#8C151515', 0.72],
-        ['#29151515', 0.88],
+        ['#FF151515', 0.0],
+        ['#FF151515', 0.72],
+        ['#CC151515', 0.84],
+        ['#4D151515', 0.94],
         ['#00151515', 1.0]
       ];
     }
     return [
-      ['#F5FFFFFF', 0.0],
-      ['#E0FFFFFF', 0.44],
-      ['#99FFFFFF', 0.70],
-      ['#2EFFFFFF', 0.88],
+      ['#FFFFFFFF', 0.0],
+      ['#FFFFFFFF', 0.72],
+      ['#CCFFFFFF', 0.84],
+      ['#4DFFFFFF', 0.94],
       ['#00FFFFFF', 1.0]
     ];
   }
@@ -724,11 +717,18 @@ export struct SessionScreen {
     if (state !== 'working' && state !== 'monitoring') {
       return false;
     }
-    // Avoid duplicating the live step banner when a running tool row in the transcript already names it.
-    if (this.runningToolName().length > 0) {
+    // Only show a compact waiting cue before the model produces any visible row for this turn.
+    if (this.store.sessionStore.awaitingTurnStart) {
+      return true;
+    }
+    if (this.runningToolName().length > 0 || this.runningSubagentLabel().length > 0) {
       return false;
     }
-    return true;
+    const lastRow = this.store.chat.length > 0 ? this.store.chat[this.store.chat.length - 1] : null;
+    if (!lastRow || lastRow.role === 'user') {
+      return true;
+    }
+    return false;
   }
 
   private streamingBannerLabel(): string {
@@ -924,12 +924,21 @@ export struct SessionScreen {
       if (this.scrollBottomTimer >= 0) {
         clearTimeout(this.scrollBottomTimer);
       }
+      if (this.scrollBottomSettleTimer >= 0) {
+        clearTimeout(this.scrollBottomSettleTimer);
+      }
       this.scrollBottomTimer = setTimeout(() => {
         this.scrollBottomTimer = -1;
         if (this.followChat && this.store.chatMode) {
           this.chatScroll.scrollEdge(Edge.Bottom);
         }
       }, 60);
+      this.scrollBottomSettleTimer = setTimeout(() => {
+        this.scrollBottomSettleTimer = -1;
+        if (this.followChat && this.store.chatMode) {
+          this.chatScroll.scrollEdge(Edge.Bottom);
+        }
+      }, 240);
     }
     this.lastChatCount = this.store.chat.length;
     this.lastTailRowSignature = tailSig;
@@ -3637,7 +3646,6 @@ export struct SessionScreen {
                 }
                 .width('100%')
                 .height('100%')
-                .stackFromEnd(true)
                 .cachedCount(8)
                 .scrollBar(orcaScrollBarState(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
                 .scrollBarWidth(orcaScrollBarWidth(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
@@ -3645,13 +3653,17 @@ export struct SessionScreen {
                 .contentStartOffset(this.chatListTopInsetVp())
                 .contentEndOffset(16)
                 .edgeEffect(EdgeEffect.Spring)
-                .linearGradientBlur(this.chatTopBlurOptions() ? 20 : 0, this.chatTopBlurOptions())
+                .onAppear(() => {
+                  if (this.chatSource.totalCount() === 0 && this.store.chat.length > 0) {
+                    this.syncChatSource();
+                  }
+                  if (this.followChat && this.store.chatMode) {
+                    this.chatScroll.scrollEdge(Edge.Bottom);
+                  }
+                })
                 .onAreaChange((oldArea: Area, newArea: Area) => {
                   const prevH = Number(oldArea.height);
                   const nextH = Number(newArea.height);
-                  if (nextH > 0 && Math.abs(nextH - this.chatViewportHeightVp) >= 2) {
-                    this.chatViewportHeightVp = nextH;
-                  }
                   if (prevH > 0 && nextH > 0 && nextH < prevH - 1 && this.followChat && this.store.chatMode) {
                     this.chatScroll.scrollEdge(Edge.Bottom);
                   }
@@ -3720,25 +3732,38 @@ export struct SessionScreen {
               .backgroundColor($r('app.color.orca_chat_canvas'))
             }
 
-            Column() {
-              if (this.isStreamingBannerVisible()) {
-                OrcaStreamingBanner({
-                  visible: true,
+            if (this.isStreamingBannerVisible()) {
+              Row({ space: OrcaSpacing.XSM }) {
+                OrcaActivityGlyph({
                   state: this.activeLiveState(),
-                  label: this.streamingBannerLabel(),
-                  detail: this.streamingBannerDetail(),
-                  compact: true
+                  glyphSize: 12
+                })
+                Text(this.streamingBannerLabel())
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .lineHeight($r('app.float.orca_meta_line'))
+                  .fontColor($r('app.color.orca_muted'))
+                  .maxLines(1)
+                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+              .constraintSize({ maxWidth: contentMaxWidth(this.currentBreakpoint()) })
+              .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 2, bottom: 4 })
+              .alignItems(VerticalAlign.Center)
+            }
+
+            if (this.dockedTaskList !== null && !this.store.sessionOpening) {
+              Column() {
+                DockedChatTaskListView({
+                  taskList: this.dockedTaskList,
+                  conversationKey: this.currentChatKey(),
+                  maskText: (raw: string) => this.store.maskText(raw)
                 })
               }
+              .width('100%')
+              .constraintSize({ maxWidth: contentMaxWidth(this.currentBreakpoint()) })
+              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
             }
-            .width('100%')
-            .constraintSize({ maxWidth: contentMaxWidth(this.currentBreakpoint()) })
-            .padding(
-              this.isStreamingBannerVisible()
-                ? { left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS }
-                : { left: 0, right: 0, top: 0, bottom: 0 }
-            )
-            .alignItems(HorizontalAlign.Start)
 
             if (
               this.store.approvals.length > 0 ||
@@ -4134,6 +4159,19 @@ export struct SessionScreen {
       }
       .layoutWeight(1)
       .width('100%')
+
+      Column().width(0).height(0)
+        .bindSheet(
+          this.rewindSheetOpen!!,
+          this.rewindConfirmSheetBuilder(),
+          orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
+        )
+      Column().width(0).height(0)
+        .bindSheet(
+          this.linkChoiceSheetOpen!!,
+          this.linkChoiceSheetBuilder(),
+          orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
+        )
     }
     .width('100%')
     .height('100%')
@@ -4148,16 +4186,6 @@ export struct SessionScreen {
     .bindSheet(
       this.leaveSheetOpen!!,
       this.leaveDraftSheetBuilder(),
-      orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
-    )
-    .bindSheet(
-      this.rewindSheetOpen!!,
-      this.rewindConfirmSheetBuilder(),
-      orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
-    )
-    .bindSheet(
-      this.linkChoiceSheetOpen!!,
-      this.linkChoiceSheetBuilder(),
       orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
     )
     .keyboardShortcut('t', [ModifierKey.CTRL], () => this.switchChatSurface())

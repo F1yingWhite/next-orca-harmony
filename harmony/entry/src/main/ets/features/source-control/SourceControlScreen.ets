@@ -1614,6 +1614,19 @@ export struct SourceControlScreen {
       })
       .attributeModifier(orcaImmersiveSurface('bar', false))
       }
+
+      Column().width(0).height(0)
+        .bindSheet(
+          this.branchesSheetOpen!!,
+          this.branchesPickerSheet(),
+          orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.MEDIUM)
+        )
+      Column().width(0).height(0)
+        .bindSheet(
+          this.commitSheetOpen!!,
+          this.commitDetailSheet(),
+          orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
+        )
     }
     .width('100%')
     .height('100%')
@@ -1622,16 +1635,6 @@ export struct SourceControlScreen {
     .bindSheet(
       this.diffSheetOpen!!,
       this.diffViewerSheet(),
-      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
-    )
-    .bindSheet(
-      this.branchesSheetOpen!!,
-      this.branchesPickerSheet(),
-      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.MEDIUM)
-    )
-    .bindSheet(
-      this.commitSheetOpen!!,
-      this.commitDetailSheet(),
       orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
     )
   }

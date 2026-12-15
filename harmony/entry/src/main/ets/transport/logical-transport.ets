@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RpcRefusal, RpcResponse } from '../protocol/reply-readers';
 import { DirectTransport } from './direct-transport';
 import { t } from '../i18n/harmony-i18n';
@@ -302,8 +303,10 @@ export class LogicalRpcTransport extends DirectTransport {
           sub.listener(event);
         }
       }, sub.executionHost);
-    } catch {
+    } catch (error) {
       sub.physicalId = null;
+      hilog.warn(0x0001, 'OrcaTransport', 'attachSubscription failed method=%{public}s err=%{public}s',
+        sub.method, error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -470,7 +473,7 @@ export class LogicalRpcTransport extends DirectTransport {
   }
 
   private withLatestViewport(method: string, params: Object): Object {
-    if (method !== 'terminal.subscribe') {
+    if (method !== 'terminal.subscribe' || !params || typeof params !== 'object') {
       return params;
     }
     const rec = params as Record<string, Object>;

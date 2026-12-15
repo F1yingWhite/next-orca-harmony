@@ -1224,6 +1224,13 @@ export struct FilesScreen {
           this.localWidthVp = nextWidth;
         }
       })
+
+      Column().width(0).height(0)
+        .bindSheet(
+          this.mutationSheetOpen!!,
+          this.mutationSheet(),
+          orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.FIT_CONTENT)
+        )
     }
     .width('100%')
     .height('100%')
@@ -1233,11 +1240,6 @@ export struct FilesScreen {
       this.previewOpen!!,
       this.filePreviewSheet(),
       orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
-    )
-    .bindSheet(
-      this.mutationSheetOpen!!,
-      this.mutationSheet(),
-      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.FIT_CONTENT)
     )
   }
 }

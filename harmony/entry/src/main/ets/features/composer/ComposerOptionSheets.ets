@@ -57,6 +57,8 @@ function addActionRow(symbol: Resource, iconColor: Resource, label: string, onTa
 export struct AddToMessageSheet {
   @Param supportsAttachments: boolean = true;
   @Param planFirst: boolean = false;
+  @Param showContextGoalEntry: boolean = false;
+  @Param isZh: boolean = false;
 
   @Event onClose: () => void = () => {};
   @Event onPickImage: () => void = () => {};
@@ -64,6 +66,7 @@ export struct AddToMessageSheet {
   @Event onOpenMentions: () => void = () => {};
   @Event onOpenSlashMenu: () => void = () => {};
   @Event onTogglePlanFirst: (next: boolean) => void = () => {};
+  @Event onOpenContextGoal: () => void = () => {};
 
   build() {
     Column({ space: OrcaSpacing.MD }) {
@@ -143,6 +146,22 @@ export struct AddToMessageSheet {
                 this.onTogglePlanFirst(isOn);
               }
             })
+
+            if (this.showContextGoalEntry) {
+              Divider()
+                .color($r('app.color.orca_separator'))
+                .strokeWidth(0.5)
+                .margin({ left: 48 })
+
+              addActionRow(
+                $r('sys.symbol.checkmark_circle_fill'),
+                $r('app.color.orca_blue'),
+                this.isZh ? '对话目标与上下文' : 'Goal & context',
+                () => {
+                  this.onOpenContextGoal();
+                }
+              )
+            }
           }
         }
         .width('100%')

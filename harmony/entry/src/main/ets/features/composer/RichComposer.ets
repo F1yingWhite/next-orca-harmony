@@ -478,6 +478,12 @@ export struct RichComposer {
       AddToMessageSheet({
         supportsAttachments: this.supportsAttachments,
         planFirst: this.planFirst,
+        showContextGoalEntry: Boolean(
+          this.sessionOptions?.contextUsage ||
+          this.supportsThreadGoal ||
+          this.sessionOptions?.supportsThreadGoal
+        ),
+        isZh: this.isZh,
         onClose: () => {
           this.optionSheetOpen = false;
         },
@@ -485,7 +491,11 @@ export struct RichComposer {
         onPickFile: () => this.onPickFile(),
         onOpenMentions: () => this.setMentionTray(true),
         onOpenSlashMenu: () => this.setSlashMenu(true),
-        onTogglePlanFirst: (next: boolean) => this.onTogglePlanFirst(next)
+        onTogglePlanFirst: (next: boolean) => this.onTogglePlanFirst(next),
+        onOpenContextGoal: () => {
+          this.onRefreshOptions();
+          this.optionSheetKind = 'context';
+        }
       })
     } else if (this.optionSheetKind === 'permission') {
       PermissionModeSheet({
@@ -1263,7 +1273,7 @@ export struct RichComposer {
           .id(this.composerId)
           .width('100%')
           .constraintSize({
-            minHeight: OrcaTouch.ICON_BUTTON,
+            minHeight: 38,
             maxHeight: this.paneCompact && this.keyboardHeightVp > 0 ? 96 : 140
           })
           .fontSize($r('app.float.orca_field_size'))
@@ -1271,7 +1281,7 @@ export struct RichComposer {
           .placeholderColor($r('app.color.orca_text_tertiary'))
           .backgroundColor(Color.Transparent)
           .borderRadius(OrcaRadius.SURFACE)
-          .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XSM, bottom: OrcaSpacing.XS })
+          .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
           .enabled(this.composerEnabled)
           .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
             this.onSelectionChange(selectionStart, selectionEnd);
@@ -1356,29 +1366,28 @@ export struct RichComposer {
           .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS })
         }
 
-        Row({ space: this.paneCompact ? OrcaSpacing.XS : OrcaSpacing.XSM }) {
+        Row({ space: this.paneCompact ? OrcaSpacing.XSM : OrcaSpacing.SM }) {
           Button({ type: ButtonType.Circle }) {
             Stack({ alignContent: Alignment.Center }) {
               SymbolGlyph($r('sys.symbol.plus'))
                 .fontSize(OrcaIconSize.LG)
                 .fontWeight(FontWeight.Medium)
-                .fontColor([$r('app.color.orca_foreground')])
+                .fontColor([$r('app.color.orca_muted')])
             }
             .width('100%')
             .height('100%')
           }
-          .width(38)
-          .height(38)
+          .width(34)
+          .height(34)
           .padding(0)
           .flexShrink(0)
-          .backgroundColor($r('app.color.orca_composer_control'))
-          .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+          .backgroundColor(Color.Transparent)
           .enabled(this.composerEnabled && !this.sending)
           .opacity(this.composerEnabled && !this.sending ? 1 : OrcaFeedback.DISABLED_OPACITY)
-          .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+          .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
           .stateEffect(false)
           .stateStyles({
-            normal: { .backgroundColor($r('app.color.orca_composer_control')) },
+            normal: { .backgroundColor(Color.Transparent) },
             pressed: { .backgroundColor($r('app.color.orca_pressed')) }
           })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
@@ -1389,44 +1398,6 @@ export struct RichComposer {
             this.optionSheetKind = 'add';
             this.optionSheetOpen = true;
           })
-
-          if (this.sessionOptions && (this.sessionOptions.permissionModes.length > 0 || this.sessionOptions.currentPermissionMode.length > 0)) {
-            Button({ type: ButtonType.Circle }) {
-              Stack({ alignContent: Alignment.Center }) {
-                SymbolGlyph(OrcaIcons.PERMISSION)
-                  .fontSize(OrcaIconSize.MD)
-                  .fontColor([
-                    this.sessionOptions.currentPermissionMode &&
-                    this.sessionOptions.currentPermissionMode !== 'default'
-                      ? $r('app.color.orca_blue')
-                      : $r('app.color.orca_muted')
-                  ])
-              }
-              .width('100%')
-              .height('100%')
-            }
-            .width(34)
-            .height(34)
-            .padding(0)
-            .flexShrink(0)
-            .backgroundColor($r('app.color.orca_composer_control'))
-            .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-            .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
-            .stateEffect(false)
-            .stateStyles({
-              normal: { .backgroundColor($r('app.color.orca_composer_control')) },
-              pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-            })
-            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-            .hoverEffect(HoverEffect.Scale)
-            .accessibilityText(t('session.composer.permissionMode'))
-            .onClick(() => {
-              systemKits.haptics.impact('light');
-              this.onRefreshOptions();
-              this.optionSheetKind = 'permission';
-              this.optionSheetOpen = true;
-            })
-          }
 
           if (this.hasOptionsPill()) {
             Button({ type: ButtonType.Capsule }) {
@@ -1446,19 +1417,19 @@ export struct RichComposer {
                   .maxLines(1)
                   .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .constraintSize({ minWidth: 0, maxWidth: this.paneCompact ? 96 : 150 })
+                  .constraintSize({ minWidth: 0, maxWidth: this.paneCompact ? 176 : 220 })
                   .flexShrink(1)
               }
               .width('auto')
               .clip(true)
             }
-            .height(34)
-            .padding({ left: 10, right: 10 })
+            .height(32)
+            .padding({ left: 10, right: 11 })
             .constraintSize({ minWidth: 0 })
             .flexShrink(1)
             .backgroundColor($r('app.color.orca_composer_control'))
             .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-            .responseRegion({ x: 0, y: -5, width: '100%', height: OrcaTouch.ICON_BUTTON })
+            .responseRegion({ x: 0, y: -6, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
               normal: { .backgroundColor($r('app.color.orca_composer_control')) },
@@ -1474,6 +1445,43 @@ export struct RichComposer {
             })
           }
 
+          if (this.sessionOptions && (this.sessionOptions.permissionModes.length > 0 || this.sessionOptions.currentPermissionMode.length > 0)) {
+            Button({ type: ButtonType.Circle }) {
+              Stack({ alignContent: Alignment.Center }) {
+                SymbolGlyph(OrcaIcons.PERMISSION)
+                  .fontSize(OrcaIconSize.MD)
+                  .fontColor([
+                    this.sessionOptions.currentPermissionMode &&
+                    this.sessionOptions.currentPermissionMode !== 'default'
+                      ? $r('app.color.orca_blue')
+                      : $r('app.color.orca_muted')
+                  ])
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .width(32)
+            .height(32)
+            .padding(0)
+            .flexShrink(0)
+            .backgroundColor(Color.Transparent)
+            .responseRegion({ x: -6, y: -6, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .backgroundColor(Color.Transparent) },
+              pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .hoverEffect(HoverEffect.Scale)
+            .accessibilityText(t('session.composer.permissionMode'))
+            .onClick(() => {
+              systemKits.haptics.impact('light');
+              this.onRefreshOptions();
+              this.optionSheetKind = 'permission';
+              this.optionSheetOpen = true;
+            })
+          }
+
           if (this.sessionOptions?.contextUsage) {
             Button({ type: ButtonType.Circle }) {
               Stack({ alignContent: Alignment.Center }) {
@@ -1482,29 +1490,28 @@ export struct RichComposer {
                   total: 100,
                   type: ProgressType.Ring
                 })
-                  .width(OrcaIconSize.LG)
-                  .height(OrcaIconSize.LG)
+                  .width(OrcaIconSize.MD)
+                  .height(OrcaIconSize.MD)
                   .color(
                     this.sessionOptions.contextUsage.percent >= 80
                       ? $r('app.color.orca_question')
                       : $r('app.color.orca_blue')
                   )
                   .backgroundColor($r('app.color.orca_separator'))
-                  .style({ strokeWidth: 2.5 })
+                  .style({ strokeWidth: 2.2 })
               }
               .width('100%')
               .height('100%')
             }
-            .width(34)
-            .height(34)
+            .width(32)
+            .height(32)
             .padding(0)
             .flexShrink(0)
-            .backgroundColor($r('app.color.orca_composer_control'))
-            .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-            .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .backgroundColor(Color.Transparent)
+            .responseRegion({ x: -6, y: -6, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
-              normal: { .backgroundColor($r('app.color.orca_composer_control')) },
+              normal: { .backgroundColor(Color.Transparent) },
               pressed: { .backgroundColor($r('app.color.orca_pressed')) }
             })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
@@ -1516,28 +1523,27 @@ export struct RichComposer {
               this.optionSheetKind = 'context';
               this.optionSheetOpen = true;
             })
-          } else if (this.supportsThreadGoal || this.sessionOptions?.supportsThreadGoal) {
+          } else if (this.sessionOptions?.threadGoalObjective) {
             Button({ type: ButtonType.Circle }) {
               Stack({ alignContent: Alignment.Center }) {
                 SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
                   .fontSize(OrcaIconSize.MD)
-                  .fontColor([
-                    this.sessionOptions?.threadGoalObjective
-                      ? $r('app.color.orca_blue')
-                      : $r('app.color.orca_muted')
-                  ])
+                  .fontColor([$r('app.color.orca_blue')])
               }
               .width('100%')
               .height('100%')
             }
-            .width(34)
-            .height(34)
+            .width(32)
+            .height(32)
             .padding(0)
             .flexShrink(0)
-            .backgroundColor($r('app.color.orca_composer_control'))
-            .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-            .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .backgroundColor(Color.Transparent)
+            .responseRegion({ x: -6, y: -6, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
+            .stateStyles({
+              normal: { .backgroundColor(Color.Transparent) },
+              pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+            })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
             .onClick(() => {
               systemKits.haptics.impact('light');
@@ -1616,33 +1622,32 @@ export struct RichComposer {
                   .fontColor([
                     this.isDictating
                       ? $r('app.color.orca_on_destructive')
-                      : $r('app.color.orca_foreground')
+                      : $r('app.color.orca_muted')
                   ])
                   .symbolEffect(new PulseSymbolEffect(), this.isDictating)
               }
               .width('100%')
               .height('100%')
             }
-            .width(38)
-            .height(38)
+            .width(34)
+            .height(34)
             .padding(0)
             .flexShrink(0)
             .backgroundColor(
               this.isDictating
                 ? $r('app.color.orca_destructive')
-                : $r('app.color.orca_composer_control')
+                : Color.Transparent
             )
-            .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
             .enabled(this.composerEnabled && !this.sending)
             .opacity(this.composerEnabled && !this.sending ? 1 : OrcaFeedback.DISABLED_OPACITY)
-            .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
               normal: {
                 .backgroundColor(
                   this.isDictating
                     ? $r('app.color.orca_destructive')
-                    : $r('app.color.orca_composer_control')
+                    : Color.Transparent
                 )
               },
               pressed: { .backgroundColor($r('app.color.orca_pressed')) }
@@ -1683,14 +1688,14 @@ export struct RichComposer {
               .width('100%')
               .height('100%')
             }
-            .width(38)
-            .height(38)
+            .width(36)
+            .height(36)
             .padding(0)
             .flexShrink(0)
             .backgroundColor($r('app.color.orca_button_primary_bg'))
             .enabled(!this.stopping)
             .opacity(this.stopping ? OrcaFeedback.DISABLED_OPACITY : 1)
-            .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .responseRegion({ x: -4, y: -4, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
               normal: { .opacity(this.stopping ? OrcaFeedback.DISABLED_OPACITY : 1) },
@@ -1730,14 +1735,14 @@ export struct RichComposer {
               .width('100%')
               .height('100%')
             }
-            .width(38)
-            .height(38)
+            .width(36)
+            .height(36)
             .padding(0)
             .flexShrink(0)
             .backgroundColor($r('app.color.orca_button_primary_bg'))
             .enabled(this.canSend())
             .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY)
-            .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .responseRegion({ x: -4, y: -4, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
               normal: { .opacity(this.canSend() ? 1 : OrcaFeedback.DISABLED_OPACITY) },
@@ -1760,10 +1765,10 @@ export struct RichComposer {
       }
       .width('100%')
       .padding({
-        left: this.paneCompact ? OrcaSpacing.XSM : 10,
-        right: this.paneCompact ? OrcaSpacing.XSM : 10,
-        top: OrcaSpacing.XSM,
-        bottom: OrcaSpacing.SM
+        left: this.paneCompact ? 10 : 12,
+        right: this.paneCompact ? 10 : 12,
+        top: OrcaSpacing.XS,
+        bottom: OrcaSpacing.XSM
       })
       .borderRadius(OrcaRadius.FLOATING)
       .attributeModifier(

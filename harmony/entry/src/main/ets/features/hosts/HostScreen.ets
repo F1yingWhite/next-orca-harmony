@@ -884,11 +884,13 @@ export struct HostScreen {
         top: OrcaSpacing.SM,
         bottom: safeBottomInset(getWindowMetrics().navIndicatorHeightVp, OrcaSpacing.MD)
       })
+
+      Column().width(0).height(0)
+        .bindSheet(this.networkSheetOpen!!, this.networkSheet(), orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE))
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_grouped'))
     .bindSheet(this.qrSheetOpen!!, this.shareQrSheet(), orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT))
-    .bindSheet(this.networkSheetOpen!!, this.networkSheet(), orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE))
   }
 }

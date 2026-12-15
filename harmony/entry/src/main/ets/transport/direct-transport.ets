@@ -38,7 +38,7 @@ const DEFAULT_RPC_TIMEOUT_MS = 30000;
 const STREAM_OPEN_TIMEOUT_MS = 15000;
 const DIRECT_ERROR_CLOSE_GRACE_MS = 250;
 const RUNTIME_RPC_REPLY_STAGED_CODE = 'reply_staged';
-const RUNTIME_RPC_READ_STAGED_REPLY_METHOD = 'rpc.stagedReply.read';
+const RUNTIME_RPC_READ_STAGED_REPLY_METHOD = 'rpc.readStagedReply';
 const RUNTIME_RPC_STAGED_REPLY_CLIENT_CAPABILITY = 'rpc.staged-reply.v1';
 
 function shouldBypassSystemProxy(endpoint: string, pathHint?: ConnectionPath): boolean {
@@ -611,11 +611,11 @@ export class DirectTransport implements PhysicalTransport {
     if (executionHost && executionHost.length > 0) {
       request['executionHost'] = executionHost;
     }
-    const paramsRec = params as Record<string, Object>;
-    const terminal = method === 'terminal.subscribe' && typeof paramsRec['terminal'] === 'string'
+    const paramsRec = params && typeof params === 'object' ? params as Record<string, Object> : null;
+    const terminal = method === 'terminal.subscribe' && paramsRec && typeof paramsRec['terminal'] === 'string'
       ? paramsRec['terminal'] as string : null;
     let clientId: string | null = null;
-    const clientVal = paramsRec['client'];
+    const clientVal = paramsRec ? paramsRec['client'] : undefined;
     if (clientVal && typeof clientVal === 'object') {
       const clientRec = clientVal as Record<string, Object>;
       if (typeof clientRec['id'] === 'string') {

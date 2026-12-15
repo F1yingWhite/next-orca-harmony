@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../..')
@@ -21,36 +21,83 @@ export const DEFAULT_AGC_APP_ID = '6917623896441319045'
 export const DEFAULT_AGC_GROUP_ID = '87a3ee6ef18e47f682e1d2c967ae52ea'
 export const DEFAULT_AGC_TASK_ID = '00a13cd79383cf5c4abda37ca69196f1'
 
+const IS_WIN = process.platform === 'win32'
+
 function pickExisting(candidates) {
-  return candidates.find((p) => p && existsSync(p)) ?? candidates[0]
+  const valid = candidates.filter((p) => typeof p === 'string' && p.length > 0)
+  return valid.find((p) => existsSync(p)) ?? valid[0] ?? ''
+}
+
+function resolveWindowsDevEcoRoot() {
+  return pickExisting([
+    process.env.DEVECO_STUDIO_HOME,
+    'C:\\Program Files\\Huawei\\DevEco Studio',
+    'D:\\Program Files\\Huawei\\DevEco Studio',
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Huawei', 'DevEco Studio') : ''
+  ])
+}
+
+function quoteCmdArg(arg) {
+  if (/[\s"&|<>^()]/.test(arg)) {
+    return `"${arg.replace(/"/g, '""')}"`
+  }
+  return arg
+}
+
+export function execToolchainSync(bin, args, options = {}) {
+  if (IS_WIN && /\.(bat|cmd)$/i.test(bin)) {
+    const comspec = process.env.ComSpec || 'cmd.exe'
+    const cmdLine = `"${[quoteCmdArg(bin), ...args.map(quoteCmdArg)].join(' ')}"`
+    return execFileSync(comspec, ['/d', '/s', '/c', cmdLine], {
+      ...options,
+      windowsVerbatimArguments: true
+    })
+  }
+  return execFileSync(bin, args, options)
 }
 
 export function resolveToolchain() {
+  const winStudioRoot = IS_WIN ? resolveWindowsDevEcoRoot() : ''
   const devecoSdkHome = pickExisting([
     process.env.DEVECO_SDK_HOME,
+    winStudioRoot ? join(winStudioRoot, 'sdk') : '',
     '/Applications/DevEco-Studio.app/Contents/sdk'
   ])
   const javaHome = pickExisting([
     process.env.JAVA_HOME,
+    winStudioRoot ? join(winStudioRoot, 'jbr') : '',
     '/Applications/DevEco-Studio.app/Contents/jbr/Contents/Home'
   ])
+  const javaExe = IS_WIN ? 'java.exe' : 'java'
+  const hvigorExe = IS_WIN ? 'hvigorw.bat' : 'hvigorw'
+  const ohpmExe = IS_WIN ? 'ohpm.bat' : 'ohpm'
+  const hdcExe = IS_WIN ? 'hdc.exe' : 'hdc'
   return {
     devecoSdkHome,
     javaHome,
-    javaBin: join(javaHome, 'bin/java'),
+    javaBin: join(javaHome, 'bin', javaExe),
     hvigorwBin: pickExisting([
       process.env.HVIGORW_BIN,
+      winStudioRoot ? join(winStudioRoot, 'tools', 'hvigor', 'bin', hvigorExe) : '',
       '/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw'
+    ]),
+    ohpmBin: pickExisting([
+      process.env.OHPM_BIN,
+      winStudioRoot ? join(winStudioRoot, 'tools', 'ohpm', 'bin', ohpmExe) : '',
+      '/Applications/DevEco-Studio.app/Contents/tools/ohpm/bin/ohpm'
     ]),
     hdcBin: pickExisting([
       process.env.HDC_BIN,
-      join(devecoSdkHome, 'default/openharmony/toolchains/hdc')
+      join(devecoSdkHome, 'default', 'openharmony', 'toolchains', hdcExe)
     ]),
     hapSignToolJar: pickExisting([
       process.env.HAP_SIGN_TOOL_JAR,
-      join(devecoSdkHome, 'default/openharmony/toolchains/lib/hap-sign-tool.jar')
+      join(devecoSdkHome, 'default', 'openharmony', 'toolchains', 'lib', 'hap-sign-tool.jar')
     ]),
-    devecoNodeBinDir: '/Applications/DevEco-Studio.app/Contents/tools/node/bin'
+    devecoNodeBinDir: pickExisting([
+      winStudioRoot ? join(winStudioRoot, 'tools', 'node') : '',
+      '/Applications/DevEco-Studio.app/Contents/tools/node/bin'
+    ])
   }
 }
 
@@ -58,6 +105,7 @@ export function buildToolchainEnv(toolchain = resolveToolchain()) {
   const pathParts = [
     join(toolchain.javaHome, 'bin'),
     toolchain.devecoNodeBinDir,
+    toolchain.ohpmBin ? dirname(toolchain.ohpmBin) : '',
     dirname(toolchain.hvigorwBin),
     dirname(toolchain.hdcBin),
     process.env.PATH ?? ''
@@ -66,7 +114,7 @@ export function buildToolchainEnv(toolchain = resolveToolchain()) {
     ...process.env,
     DEVECO_SDK_HOME: toolchain.devecoSdkHome,
     JAVA_HOME: toolchain.javaHome,
-    PATH: pathParts.join(':')
+    PATH: pathParts.join(delimiter)
   }
 }
 

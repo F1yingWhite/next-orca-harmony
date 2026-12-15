@@ -27,7 +27,7 @@ export async function terminalDocument(root) {
         name: 'harmony-locale-catalog',
         setup(b) {
           b.onResolve({ filter: /^\.\/locale-catalog-imports$/ }, (a) =>
-            a.importer.endsWith('/mobile/src/i18n/mobile-i18n.ts')
+            a.importer.replaceAll('\\', '/').endsWith('/mobile/src/i18n/mobile-i18n.ts')
               ? { path: resolve(import.meta.dirname, 'locale-catalog.ts') }
               : undefined
           )

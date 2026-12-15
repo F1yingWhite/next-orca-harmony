@@ -47,7 +47,8 @@ export function stripMarkdownPreview(raw: string): string {
     if (/^```/.test(line) || /^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(line)) {
       continue;
     }
-    line = line.replace(/^#{1,6}\s+/, '');
+    line = line.replace(/(?:^|\s)[-*_]{3,}(?=\s|$)/g, ' ');
+    line = line.replace(/(?:^|\s)#{1,6}\s+/g, ' ');
     line = line.replace(/^(?:>\s*)+/, '');
     if (line.includes('|')) {
       line = line.replace(/^\|\s*/, '').replace(/\s*\|$/, '').replace(/\s*\|\s*/g, ' · ');
@@ -60,7 +61,7 @@ export function stripMarkdownPreview(raw: string): string {
     line = line.replace(/~~([^~]+)~~/g, '$1');
     line = line.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?;:]|$)/g, '$1$2');
     line = line.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?;:]|$)/g, '$1$2');
-    line = line.replace(/`/g, '');
+    line = line.replace(/\*\*|~~|`/g, '');
     line = line.replace(/\s+/g, ' ').trim();
     if (line) {
       cleanedLines.push(line);

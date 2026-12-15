@@ -120,7 +120,7 @@ const adapter = {
     }))
     b.onResolve({ filter: /^@ohos\./ }, (a) => ({ path: a.path, external: true }))
     b.onResolve({ filter: /^\.\/locale-catalog-imports$/ }, (a) =>
-      a.importer.endsWith('/mobile/src/i18n/mobile-i18n.ts')
+      a.importer.replaceAll('\\', '/').endsWith('/mobile/src/i18n/mobile-i18n.ts')
         ? { path: resolve(here, 'locale-catalog.ts') }
         : undefined
     )
@@ -158,7 +158,7 @@ const assets = await build({
       name: 'build-time-elements',
       setup(b) {
         b.onResolve({ filter: /^\.\/locale-catalog-imports$/ }, (a) =>
-          a.importer.endsWith('/mobile/src/i18n/mobile-i18n.ts')
+          a.importer.replaceAll('\\', '/').endsWith('/mobile/src/i18n/mobile-i18n.ts')
             ? { path: resolve(here, 'locale-catalog.ts') }
             : undefined
         )

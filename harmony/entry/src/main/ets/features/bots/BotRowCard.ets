@@ -1,5 +1,6 @@
 import { sanitizeActivityDetail } from '../../application/activity-ranking';
 import { formatBotCountBadge } from '../../application/bot-management-service';
+import { stripMarkdownPreview } from '../home/FeedActionCard';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { resolveAgentIcon } from '../../mobile/agent-icons';
 import { HomeRow } from '../../mobile/orca-mobile';
@@ -120,7 +121,7 @@ export struct BotRowCard {
     const pausedPillShown = this.row.paused === true && !((this.row.needsYou ?? 0) > 0 && !rowOffline);
     const runningPillShown = this.isActiveRunning() && (this.row.needsYou ?? 0) <= 0;
     const pillLabel = runningPillShown ? (this.row.stateWord || t('common.status.working')) : '';
-    const detail = sanitizeActivityDetail(this.row.detail, pillLabel, runningPillShown);
+    const detail = stripMarkdownPreview(sanitizeActivityDetail(this.row.detail, pillLabel, runningPillShown));
     if (detail.length > 0) {
       if (pausedPillShown) {
         const lower = detail.trim().toLowerCase();

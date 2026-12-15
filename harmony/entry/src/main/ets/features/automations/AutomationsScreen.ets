@@ -1322,6 +1322,13 @@ export struct AutomationsScreen {
       .layoutWeight(1)
       .width('100%')
       .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
+
+      Column().width(0).height(0)
+        .bindSheet(
+          this.editorSheetOpen!!,
+          this.editorSheet(),
+          orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
+        )
     }
     .width('100%')
     .height('100%')
@@ -1330,11 +1337,6 @@ export struct AutomationsScreen {
     .bindSheet(
       this.detailSheetOpen!!,
       this.detailSheet(),
-      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
-    )
-    .bindSheet(
-      this.editorSheetOpen!!,
-      this.editorSheet(),
       orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
     )
   }

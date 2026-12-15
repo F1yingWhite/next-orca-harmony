@@ -275,6 +275,11 @@ export class SessionStore {
   private workerStream: string = '';
   private workerHost: string = '';
   private sessionOpenToken: number = 0;
+  private preserveOpeningSession: boolean = false;
+
+  isPreservingOpeningSession(): boolean {
+    return this.preserveOpeningSession;
+  }
   private pendingUserMessages: Map<string, ChatRow[]> = new Map();
   private attentionEpochBySession: Map<string, string> = new Map();
   private acknowledgedAttentionSeq: Map<string, number> = new Map();
@@ -518,7 +523,7 @@ export class SessionStore {
       optimisticPaneKey
     );
     const isDirectChatTarget = Boolean(resolvedBotSession && (row.botSession || row.botId || this.extractSessionIdFromPane(row.pane)));
-    const hostAlreadyReady = prevHostId === host.id && this.catalogStore.connectedIds.includes(host.id);
+    const hostConnected = this.catalogStore.connectedIds.includes(host.id);
 
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
       if (prevHostId !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
@@ -548,7 +553,13 @@ export class SessionStore {
       return await this.openCardPane(row.workspace, row.pane);
     }
 
-    if (isDirectChatTarget && hostAlreadyReady && !row.botId) {
+    if (hostConnected && prevHostId !== host.id) {
+      this.catalogStore.setCurrentHostConnectionState('connected');
+      this.catalogStore.workspaces = this.catalogStore.mergedHostWorkspaces(host.id);
+      void this.catalogStore.loadCardSettings(host.id);
+    }
+
+    if (isDirectChatTarget && hostConnected && !row.botId) {
       this.sessionOpening = false;
       this.sessions = [optimisticTab];
       this.prepareSession(optimisticTab);
@@ -556,6 +567,9 @@ export class SessionStore {
     }
 
     this.stopChat();
+    if (row.botId) {
+      this.bindBotRow(host.id, row);
+    }
     this.sessions = [optimisticTab];
     this.currentSession = optimisticTab;
     this.chatMode = Boolean(row.botId || isDirectChatTarget);
@@ -563,11 +577,19 @@ export class SessionStore {
     this.bridge.notifyImmediate('all');
 
     try {
-      if (prevHostId !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
-        await this.openHostFn(host);
+      if (!hostConnected) {
+        this.preserveOpeningSession = true;
+        try {
+          await this.openHostFn(host);
+        } finally {
+          this.preserveOpeningSession = false;
+        }
         if (token !== this.sessionOpenToken) {
           return false;
         }
+        this.catalogStore.currentHost = host;
+        this.catalogStore.selectedWorkspace = row.workspace || '';
+        this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
       }
       if (row.botId && this.service && this.catalogStore.currentHost?.id === host.id) {
         this.bindBotRow(host.id, row);

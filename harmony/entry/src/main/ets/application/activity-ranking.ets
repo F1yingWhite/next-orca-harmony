@@ -98,6 +98,179 @@ export function isRedundantWorkingCopy(text: string): boolean {
   return BARE_WORKING_LABELS.has(stripped);
 }
 
+const TOOL_PREVIEW_TEXT_KEYS: string[] = [
+  'toolsummary',
+  'summary',
+  'title',
+  'prompt',
+  'message',
+  'description',
+  'commandline',
+  'command',
+  'cmd',
+  'query',
+  'pattern',
+  'path',
+  'filepath',
+  'url',
+  'role',
+  'task',
+  'action',
+  'reason',
+  'content'
+];
+
+function unescapeJsonPreviewString(raw: string): string {
+  return raw
+    .replace(/\\n/g, ' ')
+    .replace(/\\r/g, ' ')
+    .replace(/\\t/g, ' ')
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, '\\')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatDurationSecondsShort(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return '';
+  }
+  const total = Math.round(seconds);
+  if (total < 60) {
+    return `${total}s`;
+  }
+  const mins = Math.floor(total / 60);
+  if (mins < 60) {
+    const remSec = total % 60;
+    return remSec > 0 ? `${mins}m ${remSec}s` : `${mins}m`;
+  }
+  const hours = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  if (hours < 24) {
+    return remMin > 0 ? `${hours}h ${remMin}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}
+
+function extractJsonFieldsForPreview(jsonText: string): Map<string, string> {
+  const fields: Map<string, string> = new Map();
+  try {
+    const parsed: Object = JSON.parse(jsonText) as Object;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, Object>;
+      const keys = Object.keys(rec);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const v = rec[k];
+        if (typeof v === 'string') {
+          const clean = v.replace(/\s+/g, ' ').trim();
+          if (clean) {
+            fields.set(k.toLowerCase(), clean);
+          }
+        } else if (typeof v === 'number' || typeof v === 'boolean') {
+          fields.set(k.toLowerCase(), String(v));
+        }
+      }
+      return fields;
+    }
+  } catch {
+    // Truncated JSON preview from host: extract key/value pairs best-effort.
+  }
+
+  const stringPairRe = /"([A-Za-z0-9_.-]+)"\s*:\s*"((?:\\.|[^"\\])*)(?:"|$)/g;
+  let strMatch: RegExpExecArray | null = stringPairRe.exec(jsonText);
+  while (strMatch !== null) {
+    const key = strMatch[1].toLowerCase();
+    const val = unescapeJsonPreviewString(strMatch[2]);
+    if (val && !fields.has(key)) {
+      fields.set(key, val);
+    }
+    strMatch = stringPairRe.exec(jsonText);
+  }
+
+  const scalarPairRe = /"([A-Za-z0-9_.-]+)"\s*:\s*(-?\d+(?:\.\d+)?|true|false)\b/g;
+  let numMatch: RegExpExecArray | null = scalarPairRe.exec(jsonText);
+  while (numMatch !== null) {
+    const key = numMatch[1].toLowerCase();
+    if (!fields.has(key)) {
+      fields.set(key, numMatch[2]);
+    }
+    numMatch = scalarPairRe.exec(jsonText);
+  }
+
+  return fields;
+}
+
+function compactPathPreview(pathVal: string): string {
+  const normalized = pathVal.replace(/\\/g, '/').replace(/\/+$/, '');
+  const idx = normalized.lastIndexOf('/');
+  return idx >= 0 && idx < normalized.length - 1 ? normalized.slice(idx + 1) : pathVal;
+}
+
+export function formatReadableToolDetail(text: string): string {
+  let toolPrefix = '';
+  let jsonBody = text;
+  const prefixMatch = /^([A-Za-z0-9_.-]{1,48}):\s*([{\[][\s\S]*)$/.exec(text);
+  if (prefixMatch) {
+    toolPrefix = prefixMatch[1];
+    jsonBody = prefixMatch[2].trim();
+  } else if (!text.startsWith('{')) {
+    return text;
+  }
+
+  const fields = extractJsonFieldsForPreview(jsonBody);
+  if (fields.size === 0) {
+    return toolPrefix || text;
+  }
+
+  const parts: string[] = [];
+  const durationRaw = fields.get('durationseconds');
+  if (durationRaw) {
+    const formattedDuration = formatDurationSecondsShort(Number(durationRaw));
+    if (formattedDuration) {
+      parts.push(formattedDuration);
+    }
+  }
+  const cronRaw = fields.get('cronexpression');
+  if (cronRaw) {
+    parts.push(cronRaw);
+  }
+
+  let primary = '';
+  for (let i = 0; i < TOOL_PREVIEW_TEXT_KEYS.length; i++) {
+    const key = TOOL_PREVIEW_TEXT_KEYS[i];
+    const val = fields.get(key);
+    if (val) {
+      primary = (key === 'path' || key === 'filepath') ? compactPathPreview(val) : val;
+      break;
+    }
+  }
+  if (primary) {
+    parts.push(primary);
+  }
+
+  if (parts.length === 0) {
+    let count = 0;
+    fields.forEach((val: string, key: string) => {
+      if (count < 2) {
+        parts.push(`${key}=${val}`);
+        count++;
+      }
+    });
+  }
+
+  const summary = parts.join(' · ');
+  if (!summary) {
+    return toolPrefix || text;
+  }
+  if (!toolPrefix) {
+    return summary;
+  }
+  return parts.length > 1 ? `${toolPrefix} · ${summary}` : `${toolPrefix}: ${summary}`;
+}
+
 /**
  * Drops duplicate status copy under a status pill, section header, or "Working for ..." indicator
  * while preserving concrete steps, messages, and elapsed-time labels.
@@ -119,5 +292,5 @@ export function sanitizeActivityDetail(
   if (suppressBareWorking && isRedundantWorkingCopy(trimmed)) {
     return '';
   }
-  return trimmed;
+  return formatReadableToolDetail(trimmed);
 }

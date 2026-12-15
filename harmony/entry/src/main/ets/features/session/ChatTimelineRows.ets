@@ -1,4 +1,5 @@
 import { curves, LengthMetrics } from '@kit.ArkUI';
+import { formatReadableToolDetail } from '../../application/activity-ranking';
 import {
   ChatAgentSenderInfo,
   ChatBackgroundTaskItem,
@@ -814,24 +815,37 @@ export struct ChatTimelineRowView {
     return t('session.screen.taskListProgress', p);
   }
 
+  private taskActiveLabel(taskList: NormalizedChatTaskList): string {
+    for (let i = 0; i < taskList.tasks.length; i++) {
+      if (taskList.tasks[i].status === 'in_progress') {
+        return taskList.tasks[i].label;
+      }
+    }
+    return '';
+  }
+
   @Builder
-  private taskListCardView(tool: ChatToolItem, taskList: NormalizedChatTaskList) {
+  private taskListCardView(rowId: string, tool: ChatToolItem, idx: number, taskList: NormalizedChatTaskList) {
     Column({ space: OrcaSpacing.SM }) {
       Row({ space: OrcaSpacing.SM }) {
         if (tool.state === 'running') {
           OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
         } else {
           SymbolGlyph($r('sys.symbol.list_checkmask'))
-            .fontSize(OrcaIconSize.MD)
+            .fontSize(OrcaIconSize.SM)
             .fontColor([
               taskList.tasks.length > 0 && taskList.completedCount === taskList.tasks.length
                 ? $r('app.color.orca_green')
                 : $r('app.color.orca_blue')
             ])
         }
-        Text(this.taskProgressLabel(taskList))
+        Text(
+          this.taskActiveLabel(taskList)
+            ? `${this.taskProgressLabel(taskList)} · ${this.masked(this.taskActiveLabel(taskList))}`
+            : this.taskProgressLabel(taskList)
+        )
           .layoutWeight(1)
-          .fontSize($r('app.float.orca_footnote_size'))
+          .fontSize($r('app.float.orca_meta_size'))
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.orca_foreground'))
           .maxLines(1)
@@ -841,137 +855,7 @@ export struct ChatTimelineRowView {
             .fontSize($r('app.float.orca_badge_size'))
             .fontColor($r('app.color.orca_muted'))
         }
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      if (taskList.explanation) {
-        Text(this.masked(taskList.explanation))
-          .width('100%')
-          .fontSize($r('app.float.orca_meta_size'))
-          .lineHeight($r('app.float.orca_meta_line'))
-          .fontColor($r('app.color.orca_muted'))
-      }
-
-      if (taskList.tasks.length > 0) {
-        Column({ space: OrcaSpacing.XSM }) {
-          ForEach(taskList.tasks, (task: NormalizedChatTask, taskIdx: number) => {
-            Row({ space: OrcaSpacing.SM }) {
-              if (task.status === 'in_progress') {
-                OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
-              } else if (task.status === 'completed') {
-                SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
-                  .fontSize(OrcaIconSize.SM)
-                  .fontColor([$r('app.color.orca_green')])
-              } else if (task.status === 'failed') {
-                SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
-                  .fontSize(OrcaIconSize.SM)
-                  .fontColor([$r('app.color.orca_destructive')])
-              } else if (task.status === 'skipped') {
-                SymbolGlyph($r('sys.symbol.minus_circle'))
-                  .fontSize(OrcaIconSize.SM)
-                  .fontColor([$r('app.color.orca_muted')])
-              } else {
-                SymbolGlyph($r('sys.symbol.circle'))
-                  .fontSize(OrcaIconSize.SM)
-                  .fontColor([$r('app.color.orca_muted')])
-              }
-
-              Text(this.masked(task.label))
-                .layoutWeight(1)
-                .fontSize($r('app.float.orca_footnote_size'))
-                .lineHeight($r('app.float.orca_footnote_line'))
-                .fontWeight(task.status === 'in_progress' ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(
-                  task.status === 'failed'
-                    ? $r('app.color.orca_destructive')
-                    : (task.status === 'completed' || task.status === 'skipped'
-                      ? $r('app.color.orca_muted')
-                      : $r('app.color.orca_foreground'))
-                )
-                .decoration(
-                  task.status === 'completed'
-                    ? { type: TextDecorationType.LineThrough, color: $r('app.color.orca_muted') }
-                    : { type: TextDecorationType.None }
-                )
-
-              if (task.status === 'skipped') {
-                Text(t('session.screen.skipped'))
-                  .fontSize($r('app.float.orca_badge_size'))
-                  .fontColor($r('app.color.orca_muted'))
-              } else if (task.status === 'failed') {
-                Text(t('session.screen.taskFailed'))
-                  .fontSize($r('app.float.orca_badge_size'))
-                  .fontColor($r('app.color.orca_destructive'))
-              }
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
-          }, (task: NormalizedChatTask, taskIdx: number) => `${tool.callId || 'plan'}:${taskIdx}:${task.status}:${task.label}`)
-        }
-        .width('100%')
-      }
-    }
-    .width('100%')
-    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
-    .backgroundColor($r('app.color.orca_panel'))
-    .borderRadius(OrcaRadius.SURFACE)
-    .border({
-      width: 0.5,
-      color: tool.isError ? $r('app.color.orca_destructive') : $r('app.color.orca_border')
-    })
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  private toolCallCardView(rowId: string, tool: ChatToolItem, idx: number) {
-    if (tool.taskList !== undefined) {
-      this.taskListCardView(tool, tool.taskList)
-    } else {
-      Column({ space: OrcaSpacing.XSM }) {
-      Row({ space: OrcaSpacing.SM }) {
-        if (tool.state === 'running') {
-          OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
-        } else {
-          SymbolGlyph(toolCategorySymbol(tool.category))
-            .fontSize(OrcaIconSize.MD)
-            .fontColor([toolCategoryColor(tool)])
-        }
-
-        Text(tool.name)
-          .fontSize($r('app.float.orca_footnote_size'))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(tool.isError || tool.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground'))
-          .flexShrink(1)
-          .constraintSize({ minWidth: 0 })
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        if (tool.summary && !this.compactWidth) {
-          Text(this.masked(tool.summary))
-            .layoutWeight(1)
-            .fontFamily(OrcaTypography.MONO_FAMILY)
-            .fontSize($r('app.float.orca_meta_size'))
-            .fontColor($r('app.color.orca_muted'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        } else {
-          Blank()
-        }
-
-        if (tool.isError || tool.state === 'failed') {
-          SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
-            .fontSize(OrcaIconSize.SM)
-            .fontColor([$r('app.color.orca_destructive')])
-        }
-
-        if (tool.durationMs > 0) {
-          Text(formatDurationMs(tool.durationMs))
-            .fontSize($r('app.float.orca_badge_size'))
-            .fontColor($r('app.color.orca_muted'))
-        }
-
-        if (tool.inputDetail || tool.output) {
+        if (taskList.tasks.length > 0 || taskList.explanation) {
           SymbolGlyph(
             $r(
               this.isToolExpanded(this.toolKey(rowId, tool, idx))
@@ -984,18 +868,175 @@ export struct ChatTimelineRowView {
         }
       }
       .width('100%')
-      .constraintSize({ minHeight: 36 })
+      .constraintSize({ minHeight: 28 })
       .alignItems(VerticalAlign.Center)
 
-      if (tool.summary && this.compactWidth) {
-        Text(this.masked(tool.summary))
+      if (this.isToolExpanded(this.toolKey(rowId, tool, idx))) {
+        if (taskList.explanation) {
+          Text(this.masked(taskList.explanation))
+            .width('100%')
+            .fontSize($r('app.float.orca_meta_size'))
+            .lineHeight($r('app.float.orca_meta_line'))
+            .fontColor($r('app.color.orca_muted'))
+        }
+
+        if (taskList.tasks.length > 0) {
+          Column({ space: OrcaSpacing.XSM }) {
+            ForEach(taskList.tasks, (task: NormalizedChatTask, taskIdx: number) => {
+              Row({ space: OrcaSpacing.SM }) {
+                if (task.status === 'in_progress') {
+                  OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
+                } else if (task.status === 'completed') {
+                  SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([$r('app.color.orca_green')])
+                } else if (task.status === 'failed') {
+                  SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([$r('app.color.orca_destructive')])
+                } else if (task.status === 'skipped') {
+                  SymbolGlyph($r('sys.symbol.minus_circle'))
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([$r('app.color.orca_muted')])
+                } else {
+                  SymbolGlyph($r('sys.symbol.circle'))
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([$r('app.color.orca_muted')])
+                }
+
+                Text(this.masked(task.label))
+                  .layoutWeight(1)
+                  .fontSize($r('app.float.orca_footnote_size'))
+                  .lineHeight($r('app.float.orca_footnote_line'))
+                  .fontWeight(task.status === 'in_progress' ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(
+                    task.status === 'failed'
+                      ? $r('app.color.orca_destructive')
+                      : (task.status === 'completed' || task.status === 'skipped'
+                        ? $r('app.color.orca_muted')
+                        : $r('app.color.orca_foreground'))
+                  )
+                  .decoration(
+                    task.status === 'completed'
+                      ? { type: TextDecorationType.LineThrough, color: $r('app.color.orca_muted') }
+                      : { type: TextDecorationType.None }
+                  )
+
+                if (task.status === 'skipped') {
+                  Text(t('session.screen.skipped'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_muted'))
+                } else if (task.status === 'failed') {
+                  Text(t('session.screen.taskFailed'))
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_destructive'))
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+            }, (task: NormalizedChatTask, taskIdx: number) => `${tool.callId || 'plan'}:${taskIdx}:${task.status}:${task.label}`)
+          }
           .width('100%')
-          .fontFamily(OrcaTypography.MONO_FAMILY)
-          .fontSize($r('app.float.orca_meta_size'))
-          .fontColor($r('app.color.orca_muted'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
       }
+    }
+    .width('100%')
+    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 6, bottom: 6 })
+    .backgroundColor($r('app.color.orca_panel'))
+    .borderRadius(OrcaRadius.SURFACE)
+    .border({
+      width: 0.5,
+      color: tool.isError ? $r('app.color.orca_destructive') : $r('app.color.orca_border')
+    })
+    .alignItems(HorizontalAlign.Start)
+    .onClick(() => {
+      if (taskList.tasks.length > 0 || taskList.explanation) {
+        this.toggleToolExpanded(this.toolKey(rowId, tool, idx));
+      }
+    })
+  }
+
+  private compactToolSummary(tool: ChatToolItem): string {
+    const raw = (tool.summary || '').trim();
+    if (!raw) {
+      return '';
+    }
+    const readable = formatReadableToolDetail(raw);
+    const nameLower = (tool.name || '').trim().toLowerCase();
+    if (nameLower) {
+      const lower = readable.toLowerCase();
+      if (lower.startsWith(`${nameLower}: `)) {
+        return readable.slice(nameLower.length + 2).trim();
+      }
+      if (lower.startsWith(`${nameLower} · `)) {
+        return readable.slice(nameLower.length + 3).trim();
+      }
+    }
+    return readable;
+  }
+
+  @Builder
+  private toolCallCardView(rowId: string, tool: ChatToolItem, idx: number) {
+    if (tool.taskList !== undefined) {
+      this.taskListCardView(rowId, tool, idx, tool.taskList)
+    } else {
+      Column({ space: OrcaSpacing.XSM }) {
+        Row({ space: OrcaSpacing.SM }) {
+          if (tool.state === 'running') {
+            OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
+          } else {
+            SymbolGlyph(toolCategorySymbol(tool.category))
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([toolCategoryColor(tool)])
+          }
+
+          Text(tool.name)
+            .fontSize($r('app.float.orca_meta_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(tool.isError || tool.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground'))
+            .flexShrink(0)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+          if (this.compactToolSummary(tool).length > 0) {
+            Text(this.masked(this.compactToolSummary(tool)))
+              .layoutWeight(1)
+              .fontFamily(OrcaTypography.MONO_FAMILY)
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontColor($r('app.color.orca_muted'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          } else {
+            Blank()
+          }
+
+          if (tool.isError || tool.state === 'failed') {
+            SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([$r('app.color.orca_destructive')])
+          }
+
+          if (tool.durationMs > 0) {
+            Text(formatDurationMs(tool.durationMs))
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontColor($r('app.color.orca_muted'))
+          }
+
+          if (tool.inputDetail || tool.output) {
+            SymbolGlyph(
+              $r(
+                this.isToolExpanded(this.toolKey(rowId, tool, idx))
+                  ? 'sys.symbol.chevron_down'
+                  : 'sys.symbol.chevron_right'
+              )
+            )
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([$r('app.color.orca_muted')])
+          }
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 28 })
+        .alignItems(VerticalAlign.Center)
 
       if (this.isToolExpanded(this.toolKey(rowId, tool, idx)) && (tool.inputDetail || tool.output)) {
         Column({ space: OrcaSpacing.SM }) {
@@ -1072,7 +1113,7 @@ export struct ChatTimelineRowView {
       }
     }
     .width('100%')
-    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 6, bottom: 6 })
     .backgroundColor($r('app.color.orca_panel'))
     .borderRadius(OrcaRadius.SURFACE)
     .border({

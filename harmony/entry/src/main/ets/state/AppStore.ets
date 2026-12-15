@@ -204,6 +204,9 @@ class AppCatalogHooks implements CatalogProjectionHooks {
   }
 
   onHostOpened(): void {
+    if (this.owner.sessionStore.isPreservingOpeningSession()) {
+      return;
+    }
     this.owner.botDetailStore.clearActiveBotState();
     this.owner.sessionStore.stopChat();
     this.owner.sessionStore.sessions = [];

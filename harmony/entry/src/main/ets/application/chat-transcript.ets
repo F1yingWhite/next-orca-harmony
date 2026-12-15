@@ -1437,6 +1437,16 @@ function projectMessage(
     }
   }
   const rawText = parts.join('\n\n');
+  if (
+    role === 'system' &&
+    tools.length === 0 &&
+    subagents.length === 0 &&
+    backgroundTasks.length === 0 &&
+    botItemNote === undefined &&
+    rawText.trim() === 'orca · reply-boundary'
+  ) {
+    return null;
+  }
   const preliminaryCategory = classifyMessageCategory(
     role,
     rawBody,
