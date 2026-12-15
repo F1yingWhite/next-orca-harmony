@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 const PLURAL_SUFFIX_RE = /^(.*)_(zero|one|two|few|many|other)$/
 const KEY_LITERAL_RE = /['"`]([A-Za-z][\w-]*(?:\.[\w-]+)+)['"`]/g
 const DYNAMIC_KEY_HEAD_RE =
-  /\b(?:t|translate\w*|this\.store\.label|store\.label|this\.label)\(\s*(?:`([A-Za-z][\w-]*\.[\w.-]*)\$\{|['"]([A-Za-z][\w-]*\.[\w.-]*)['"]\s*\+)/g
+  /\b(?:t|tDynamic|translate\w*|this\.store\.label|store\.label|this\.label)\(\s*(?:`([A-Za-z][\w-]*\.[\w.-]*)\$\{|['"]([A-Za-z][\w-]*\.[\w.-]*)['"]\s*\+)/g
 
 const SOURCE_EXTENSIONS = new Set(['.ets', '.ts', '.tsx', '.js', '.jsx', '.mjs'])
 const SKIP_ETS_FILES = new Set(['i18n/i18n-keys.generated.ets', 'mobile/orca-mobile.js'])

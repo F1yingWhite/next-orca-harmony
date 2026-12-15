@@ -68,7 +68,7 @@ export class SettingsState {
   @Trace terminalFont: number = 13;
   @Trace terminalFontFamily: string = 'monospace';
   @Trace splitLayout: string = 'auto';
-  @Trace smartRail: boolean = false;
+  @Trace smartRail: boolean = true;
   @Trace hiddenKeys: string[] = [];
   @Trace customTerminalKeys: TerminalCustomKey[] = [];
   @Trace keepScreenOn: boolean = false;

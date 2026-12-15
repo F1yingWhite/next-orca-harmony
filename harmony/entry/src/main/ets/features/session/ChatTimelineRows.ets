@@ -2004,6 +2004,7 @@ export struct ChatTimelineRowView {
             }
           }
           .opacity(this.row.pending ? 0.78 : 1)
+          .width(this.row.text.trimStart().startsWith('>') ? (this.compactWidth ? '94%' : '88%') : undefined)
           .constraintSize({ maxWidth: this.compactWidth ? '94%' : '88%' })
           .alignItems(HorizontalAlign.End)
         } else if (this.row.role === 'reasoning') {

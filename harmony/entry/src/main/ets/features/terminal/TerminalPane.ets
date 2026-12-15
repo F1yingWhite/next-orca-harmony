@@ -34,6 +34,7 @@ export struct TerminalPane {
   @Param splitSession: SessionTab | undefined = undefined;
   @Param splitLayout: string = 'auto';
 
+  @Param agentId: string = '';
   @Param smartKeys: SmartKey[] = [];
   @Param showSmartRail: boolean = true;
   @Param showKeyDock: boolean = true;
@@ -62,6 +63,7 @@ export struct TerminalPane {
   private splitController: TerminalSurfaceController = new TerminalSurfaceController();
 
   @Local private paneWidth: number = 360;
+  @Local private availableHeight: number = 480;
   @Local private paneHeight: number = 480;
   @Local private selecting: boolean = false;
   @Local private streamState: TerminalStreamState = 'idle';
@@ -80,7 +82,7 @@ export struct TerminalPane {
   }
 
   private drawerMaxHeight(): number {
-    return Math.min(280, Math.max(180, Math.round(this.paneHeight * 0.42)));
+    return Math.min(280, Math.max(180, Math.round(this.availableHeight * 0.46)));
   }
 
   private currentBreakpoint(): BreakpointType {
@@ -325,6 +327,7 @@ export struct TerminalPane {
         TerminalKeyDock({
           hostId: this.hostId,
           terminalHandle: this.handle,
+          agentId: this.agentId,
           smartKeys: this.smartKeys,
           showSmartRail: this.showSmartRail,
           hiddenKeys: this.hiddenKeys,
@@ -361,6 +364,12 @@ export struct TerminalPane {
       }
     }
     .width('100%')
+    .onAreaChange((_oldArea: Area, area: Area) => {
+      const h = Number(area.height);
+      if (h > 0) {
+        this.availableHeight = h;
+      }
+    })
     .height('100%')
   }
 }

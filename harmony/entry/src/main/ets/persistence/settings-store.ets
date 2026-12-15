@@ -148,7 +148,7 @@ export function defaultAppSettings(): AppSettings {
     workspacesHideFolders: false,
     tasksProvider: 'github',
     splitLayout: 'auto',
-    smartRail: false,
+    smartRail: true,
     hiddenTerminalKeys: [],
     liveViewEnabled: true,
     privacyPolicyAccepted: false,
@@ -406,8 +406,7 @@ export class SettingsStore implements SettingsStoreService {
         tasksProvider: readTasksProvider(parsed['tasksProvider'], base.tasksProvider),
         splitLayout: typeof parsed['splitLayout'] === 'string'
           ? parsed['splitLayout'] as string : base.splitLayout,
-        smartRail: typeof parsed['smartRail'] === 'boolean'
-          ? parsed['smartRail'] as boolean : base.smartRail,
+        smartRail: parsed['agentKeys'] !== false,
         hiddenTerminalKeys: readStringArray(parsed['hiddenTerminalKeys'], base.hiddenTerminalKeys),
         liveViewEnabled: typeof parsed['liveViewEnabled'] === 'boolean'
           ? parsed['liveViewEnabled'] as boolean : base.liveViewEnabled,
@@ -460,6 +459,7 @@ function serializeStoredSettings(settings: AppSettings, uiLanguage: UiLanguagePr
     tasksProvider: settings.tasksProvider,
     splitLayout: settings.splitLayout,
     smartRail: settings.smartRail,
+    agentKeys: settings.smartRail,
     hiddenTerminalKeys: settings.hiddenTerminalKeys,
     liveViewEnabled: settings.liveViewEnabled,
     privacyPolicyAccepted: settings.privacyPolicyAccepted,

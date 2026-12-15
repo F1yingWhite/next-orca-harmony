@@ -29,6 +29,7 @@ export struct MeTabView {
   @Event onOpenPairSheet: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  private refreshInFlight: boolean = false;
   @Local private overviewHovered: boolean = false;
   @Local private activeSettingsRoute: string = '';
 
@@ -52,9 +53,10 @@ export struct MeTabView {
   }
 
   private async handleRefreshAll(): Promise<void> {
-    if (this.refreshing) {
+    if (this.refreshInFlight) {
       return;
     }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
@@ -69,6 +71,7 @@ export struct MeTabView {
         );
       }
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
     }
   }

@@ -4,8 +4,7 @@ import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaSelectRow } from '../../ui/OrcaFormRows';
 import { OrcaGroupedCard } from '../../ui/OrcaPrimitives';
-import { OrcaSheetHeader } from '../../ui/OrcaSheet';
-import { OrcaSpacing, safeBottomInset } from '../../ui/OrcaTheme';
+import { filterSheetPadding, OrcaSheetHeader } from '../../ui/OrcaSheet';
 
 interface FeedFilterOption {
   id: FeedFilterPreference;
@@ -70,12 +69,7 @@ export struct FeedFilterSheet {
         }
       }
       .width('100%')
-      .padding({
-        left: OrcaSpacing.LGX,
-        right: OrcaSpacing.LGX,
-        top: OrcaSpacing.LG,
-        bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.LGX)
-      })
+      .padding(filterSheetPadding(this.metrics))
     }
     .width('100%')
   }

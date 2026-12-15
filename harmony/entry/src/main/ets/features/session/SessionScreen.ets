@@ -248,6 +248,7 @@ export struct SessionScreen {
   private phoneRows: number = 24;
   private terminalRevision: number = 0;
   private railTimer: number = -1;
+  private railRevision: number = 0;
   private resumeMutations: Map<string, string> = new Map();
   private composerSelStart: number = -1;
   private composerSelEnd: number = -1;
@@ -340,6 +341,7 @@ export struct SessionScreen {
   }
 
   aboutToDisappear(): void {
+    this.railRevision++;
     clearTimeout(this.railTimer);
     if (this.isDictating) {
       void this.store.kits?.dictation.stopListening();
@@ -840,6 +842,7 @@ export struct SessionScreen {
     }
     this.terminalRevision++;
     this.terminalPanelVisible = false;
+    this.railRevision++;
     clearTimeout(this.railTimer);
     this.store.stopChat();
     this.store.currentSession = null;
@@ -1157,11 +1160,22 @@ export struct SessionScreen {
     return typeof compPlat === 'string' ? (compPlat as string) : '';
   }
 
+  @Computed
+  private get railTarget(): string {
+    const session = this.store.currentSession;
+    if (!session?.terminal || this.store.chatMode || !this.isAppForeground || (!this.store.smartRail && !this.moreKeysOpen)) {
+      return '';
+    }
+    return this.trackedSessionKey + '|' + session.terminal;
+  }
+
+  @Monitor('railTarget')
   private scheduleRailRefresh(): void {
+    this.railRevision++;
     clearTimeout(this.railTimer);
     const session = this.store.currentSession;
     const hostId = this.store.currentHost?.id;
-    if (!session?.terminal || !hostId) {
+    if (!session?.terminal || !hostId || !this.railTarget) {
       return;
     }
     this.railTimer = setTimeout(() => {
@@ -1169,13 +1183,22 @@ export struct SessionScreen {
     }, 4000);
   }
 
+  private isRailTarget(session: SessionTab, hostId: string): boolean {
+    return this.store.currentHost?.id === hostId && this.store.currentSession?.id === session.id &&
+      this.store.currentSession?.terminal === session.terminal && this.railTarget.length > 0;
+  }
+
   private async refreshRail(session: SessionTab, hostId: string): Promise<void> {
+    const revision = this.railRevision;
     const client = this.transportClient(hostId);
-    if (!client || this.store.currentHost?.id !== hostId || this.store.currentSession?.terminal !== session.terminal) {
+    if (!client || !this.isRailTarget(session, hostId)) {
       return;
     }
     try {
       const tabs = await loadSessions(client, this.store.selectedWorkspace);
+      if (revision !== this.railRevision || !this.isRailTarget(session, hostId)) {
+        return;
+      }
       const latest = tabs.find((tab: SessionTab) => tab.terminal === session.terminal && tab.id === session.id);
       if (latest) {
         this.store.currentSession = latest;
@@ -1184,7 +1207,7 @@ export struct SessionScreen {
     } catch {
       // Ignore background rail poll failure
     }
-    if ((this.store.smartRail || this.moreKeysOpen) && this.store.currentSession?.terminal === session.terminal) {
+    if (revision === this.railRevision && this.isRailTarget(session, hostId)) {
       this.scheduleRailRefresh();
     }
   }
@@ -1395,7 +1418,7 @@ export struct SessionScreen {
       const tabs = await loadSessions(client, this.store.selectedWorkspace);
       const live = tabs.find((tab: SessionTab) => tab.terminal === session.terminal && tab.id === session.id);
       const action = live?.keys.find((k: SmartKey) => JSON.stringify(k) === JSON.stringify(key));
-      if (!action) {
+      if (!action || !this.isRailTarget(session, host.id) || this.store.chatMode) {
         this.store.setBanner(t('session.screen.smartKeyStateChanged'), true);
         return;
       }
@@ -1404,6 +1427,9 @@ export struct SessionScreen {
           await new Promise<void>((done) => {
             setTimeout(done, smartKeyDelay);
           });
+        }
+        if (!this.isRailTarget(session, host.id)) {
+          return;
         }
         const outcome = await this.store.commands.sendCommand(
           client,
@@ -1741,6 +1767,9 @@ export struct SessionScreen {
   private async handleComposerSend(text: string, picked: PickedAttachment[], enter: boolean): Promise<void> {
     const hostId = this.store.currentHost?.id ?? '';
     const session = this.store.currentSession;
+    const sessionKey = this.trackedSessionKey;
+    const quote = this.pendingQuote;
+    let prompt = text;
     const isStructuredChat = Boolean(this.store.chatMode && session && !session.terminal && session.providerId);
     if (isStructuredChat && session && hostId) {
       const agentId = session.agent || this.resolvedActiveBot()?.botAgent || '';
@@ -1761,6 +1790,9 @@ export struct SessionScreen {
           this.store.chatFence,
           parsed.mode
         );
+        if (sessionKey !== this.trackedSessionKey) {
+          return;
+        }
         if (switchResult.status !== 'accepted') {
           const notice = switchResult.status === 'unconfirmed'
             ? (isZh ? '未能确认模式切换，消息未发送。' : 'Could not confirm mode switch; message was not sent.')
@@ -1797,23 +1829,22 @@ export struct SessionScreen {
           return;
         }
 
-        const finalPrompt = this.pendingQuote
-          ? formatQuotedPrompt(this.pendingQuote, parsed.prompt)
-          : parsed.prompt;
-        const outcome = await this.store.sendText(finalPrompt, enter, picked);
-        if (outcome === 'accepted') {
-          this.pendingQuote = null;
-          this.store.updateDraft('');
-          this.persistDraftAttachments([]);
-        }
-        return;
+        prompt = parsed.prompt;
       }
     }
 
-    const finalText = this.pendingQuote ? formatQuotedPrompt(this.pendingQuote, text) : text;
+    const finalText = quote ? formatQuotedPrompt(quote, prompt) : prompt;
     const outcome = await this.store.sendText(finalText, enter, picked);
-    if (outcome === 'accepted') {
+    if (outcome !== 'accepted' || sessionKey !== this.trackedSessionKey) {
+      return;
+    }
+    if (this.pendingQuote === quote) {
       this.pendingQuote = null;
+    }
+    if (finalText !== text && this.store.draft === text) {
+      this.store.updateDraft('');
+    }
+    if (this.attachments === picked) {
       this.persistDraftAttachments([]);
     }
   }
@@ -2496,6 +2527,7 @@ export struct SessionScreen {
               terminalTheme: this.store.currentSession.terminalTheme,
               splitSession: this.currentSplitSession(),
               splitLayout: this.store.splitLayout,
+              agentId: this.store.currentSession.keyProfile,
               smartKeys: this.store.currentSession.keys,
               customKeys: this.store.customTerminalKeys,
               showSmartRail: this.store.smartRail,
@@ -2538,9 +2570,6 @@ export struct SessionScreen {
               onOpenLink: (url: string) => this.onOpenBrowser(url),
               onMoreKeysToggle: (open: boolean) => {
                 this.moreKeysOpen = open;
-                if (open && !this.store.smartRail) {
-                  this.scheduleRailRefresh();
-                }
               },
               onHapticTap: () => {
                 this.store.kits?.haptics.impact('selection');

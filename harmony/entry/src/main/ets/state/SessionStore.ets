@@ -227,7 +227,7 @@ export class SessionStore {
     );
   }
 
-  async openCardPane(workspaceId: string, pane: string): Promise<boolean> {
+  async openCardPane(workspaceId: string, pane: string, onEmpty?: (workspace: Workspace) => void): Promise<boolean> {
     const hostId = this.catalogStore.currentHost?.id;
     if (hostId && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const tabs = getDemoShowcaseSessions(workspaceId, this.settingsState.language);
@@ -266,8 +266,16 @@ export class SessionStore {
       let tabs: SessionTab[] = [];
       try {
         tabs = await loadSessions(this.service.client(hostId), workspaceId);
-      } catch {
-        tabs = [];
+      } catch (error) {
+        if (!extractedId && !botMatch?.botSession) {
+          if (this.catalogStore.currentHost?.id === hostId) {
+            this.bridge.setBanner((error as Error).message, true);
+          }
+          return false;
+        }
+      }
+      if (this.catalogStore.currentHost?.id !== hostId) {
+        return false;
       }
       const tab = pane
         ? findNotificationPaneTab(tabs, pane)
@@ -291,6 +299,10 @@ export class SessionStore {
         return true;
       }
 
+      if (!pane && workspace && onEmpty && !botMatch && workspace.raw['isArchived'] !== true) {
+        onEmpty(workspace);
+        return false;
+      }
       this.bridge.setBanner(
         pane ? t('platform.state.sessionMissing') : t('platform.state.workspaceNoTabs'),
         true
