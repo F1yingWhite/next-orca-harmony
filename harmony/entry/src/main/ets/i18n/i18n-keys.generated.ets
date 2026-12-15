@@ -1036,17 +1036,35 @@ export type HarmonyI18nKey =
   | "hosts.tab.status"
   | "hosts.tab.subtitle"
   | "hosts.tab.workspaces"
+  | "hosts.tailscale.authRequiredTitle"
   | "hosts.tailscale.authUrlCopied"
+  | "hosts.tailscale.copyIpA11y"
   | "hosts.tailscale.copyUrl"
+  | "hosts.tailscale.editServer"
+  | "hosts.tailscale.errorFallbackMessage"
+  | "hosts.tailscale.errorTitleAuth"
+  | "hosts.tailscale.errorTitleGeneric"
+  | "hosts.tailscale.errorTitleLogout"
+  | "hosts.tailscale.errorTitleNetwork"
+  | "hosts.tailscale.errorTitleStart"
+  | "hosts.tailscale.ipCopied"
   | "hosts.tailscale.loggedOut"
   | "hosts.tailscale.logout"
+  | "hosts.tailscale.logoutConfirmMessage"
+  | "hosts.tailscale.logoutConfirmTitle"
   | "hosts.tailscale.openBrowserFailed"
   | "hosts.tailscale.openLogin"
+  | "hosts.tailscale.peerIpCopied"
+  | "hosts.tailscale.peersLabel"
+  | "hosts.tailscale.peersOnlineCount"
   | "hosts.tailscale.peersSummary"
   | "hosts.tailscale.preparingLogin"
   | "hosts.tailscale.requestingAuthUrl"
+  | "hosts.tailscale.retry"
+  | "hosts.tailscale.selfIpLabel"
   | "hosts.tailscale.signIn"
   | "hosts.tailscale.subtitle"
+  | "hosts.tailscale.tailnetLabel"
   | "hosts.tailscale.title"
   | "mcp.harmony.commandLabel"
   | "mcp.harmony.connected"
@@ -1805,11 +1823,42 @@ export type HarmonyI18nKey =
   | "settings.harmony.security.supportedMethods"
   | "settings.harmony.security.title"
   | "settings.harmony.security.unavailable"
+  | "settings.harmony.tailscale.advancedSectionFooter"
+  | "settings.harmony.tailscale.advancedSectionTitle"
+  | "settings.harmony.tailscale.applyAndSignIn"
+  | "settings.harmony.tailscale.applyingServer"
+  | "settings.harmony.tailscale.authKeyHint"
+  | "settings.harmony.tailscale.authKeyLabel"
+  | "settings.harmony.tailscale.authKeySubmitted"
+  | "settings.harmony.tailscale.controlServerTitle"
+  | "settings.harmony.tailscale.controlUrlHint"
+  | "settings.harmony.tailscale.controlUrlLabel"
+  | "settings.harmony.tailscale.customBadge"
+  | "settings.harmony.tailscale.customServerHost"
   | "settings.harmony.tailscale.embeddedTitle"
+  | "settings.harmony.tailscale.errorInvalidScheme"
+  | "settings.harmony.tailscale.errorInvalidUrl"
+  | "settings.harmony.tailscale.errorMissingHost"
+  | "settings.harmony.tailscale.errorQueryOrFragment"
+  | "settings.harmony.tailscale.errorUnsupportedCredentials"
   | "settings.harmony.tailscale.multiDeviceBody"
   | "settings.harmony.tailscale.multiDeviceHeadline"
   | "settings.harmony.tailscale.multiDeviceTitle"
+  | "settings.harmony.tailscale.officialServerSummary"
+  | "settings.harmony.tailscale.resetConfirmMessage"
+  | "settings.harmony.tailscale.resetConfirmTitle"
+  | "settings.harmony.tailscale.resetOfficial"
+  | "settings.harmony.tailscale.resetOfficialDone"
+  | "settings.harmony.tailscale.saveServer"
+  | "settings.harmony.tailscale.serverSaved"
+  | "settings.harmony.tailscale.serverSwitchFailed"
+  | "settings.harmony.tailscale.serverSwitchedSigningIn"
+  | "settings.harmony.tailscale.signInWithKey"
   | "settings.harmony.tailscale.subtitle"
+  | "settings.harmony.tailscale.switchActiveNotice"
+  | "settings.harmony.tailscale.switchConfirmAction"
+  | "settings.harmony.tailscale.switchConfirmMessage"
+  | "settings.harmony.tailscale.switchConfirmTitle"
   | "settings.harmony.terminal.behavior"
   | "settings.harmony.terminal.fontFamily"
   | "settings.harmony.terminal.fontSize"
@@ -3242,17 +3291,35 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "hosts.tab.status": "Status",
   "hosts.tab.subtitle": "Manage LAN, Tailscale, and Orca Relay links per device",
   "hosts.tab.workspaces": "Workspaces",
-  "hosts.tailscale.authUrlCopied": "Login URL copied to clipboard",
-  "hosts.tailscale.copyUrl": "Copy URL",
-  "hosts.tailscale.loggedOut": "Signed out of Tailscale",
-  "hosts.tailscale.logout": "Log out",
-  "hosts.tailscale.openBrowserFailed": "Unable to open browser; please copy the link",
-  "hosts.tailscale.openLogin": "Open Tailscale Login",
-  "hosts.tailscale.peersSummary": "Tailnet: {{tailnet}} · {{online}}/{{total}} peers online",
-  "hosts.tailscale.preparingLogin": "Preparing login…",
-  "hosts.tailscale.requestingAuthUrl": "Waiting for Tailscale login URL…",
-  "hosts.tailscale.signIn": "Sign in with Tailscale",
-  "hosts.tailscale.subtitle": "In-app Tailscale private mesh & WireGuard/DERP direct link",
+  "hosts.tailscale.authRequiredTitle": "Complete sign-in in browser",
+  "hosts.tailscale.authUrlCopied": "Login link copied",
+  "hosts.tailscale.copyIpA11y": "Copy device IP",
+  "hosts.tailscale.copyUrl": "Copy Link",
+  "hosts.tailscale.editServer": "Edit Server",
+  "hosts.tailscale.errorFallbackMessage": "Check your network or server URL and try again.",
+  "hosts.tailscale.errorTitleAuth": "Sign-in failed",
+  "hosts.tailscale.errorTitleGeneric": "Connection error",
+  "hosts.tailscale.errorTitleLogout": "Couldn't sign out",
+  "hosts.tailscale.errorTitleNetwork": "Network error",
+  "hosts.tailscale.errorTitleStart": "Couldn't start Tailscale",
+  "hosts.tailscale.ipCopied": "IP copied",
+  "hosts.tailscale.loggedOut": "Signed out",
+  "hosts.tailscale.logout": "Sign Out",
+  "hosts.tailscale.logoutConfirmMessage": "This disconnects Tailscale on this device. You can sign in again anytime.",
+  "hosts.tailscale.logoutConfirmTitle": "Sign out of Tailscale?",
+  "hosts.tailscale.openBrowserFailed": "Couldn't open browser. Copy the link instead.",
+  "hosts.tailscale.openLogin": "Open Login",
+  "hosts.tailscale.peerIpCopied": "Device IP copied",
+  "hosts.tailscale.peersLabel": "Devices",
+  "hosts.tailscale.peersOnlineCount": "{{online}}/{{total}} online",
+  "hosts.tailscale.peersSummary": "Tailnet: {{tailnet}} · {{online}}/{{total}} online",
+  "hosts.tailscale.preparingLogin": "Starting…",
+  "hosts.tailscale.requestingAuthUrl": "Getting login link…",
+  "hosts.tailscale.retry": "Retry",
+  "hosts.tailscale.selfIpLabel": "This Device IP",
+  "hosts.tailscale.signIn": "Sign In",
+  "hosts.tailscale.subtitle": "Direct access to devices on your Tailnet",
+  "hosts.tailscale.tailnetLabel": "Tailnet",
   "hosts.tailscale.title": "Embedded Tailscale",
   "mcp.harmony.commandLabel": "Command / Endpoint",
   "mcp.harmony.connected": "Connected",
@@ -4011,11 +4078,42 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.security.supportedMethods": "Supported: {{methods}}",
   "settings.harmony.security.title": "Security & Biometrics",
   "settings.harmony.security.unavailable": "Biometric service unavailable",
-  "settings.harmony.tailscale.embeddedTitle": "Embedded Tailscale",
-  "settings.harmony.tailscale.multiDeviceBody": "Signing in to Tailscale here enables direct connectivity to every Orca device on your Tailnet—even before pairing a new device.\nSign in once here, then scan a QR code or paste a Tailnet pairing code for any new device.",
-  "settings.harmony.tailscale.multiDeviceHeadline": "Sign in once for all Tailnet devices",
-  "settings.harmony.tailscale.multiDeviceTitle": "Multi-Device & Pairing",
-  "settings.harmony.tailscale.subtitle": "Global Tailnet connection",
+  "settings.harmony.tailscale.advancedSectionFooter": "Optional. Leave as default for official Tailscale.",
+  "settings.harmony.tailscale.advancedSectionTitle": "Custom Server (Headscale)",
+  "settings.harmony.tailscale.applyAndSignIn": "Switch & Sign In",
+  "settings.harmony.tailscale.applyingServer": "Applying…",
+  "settings.harmony.tailscale.authKeyHint": "Used once to sign in. Never saved.",
+  "settings.harmony.tailscale.authKeyLabel": "Auth Key (Optional)",
+  "settings.harmony.tailscale.authKeySubmitted": "Signing in with auth key…",
+  "settings.harmony.tailscale.controlServerTitle": "Custom Server",
+  "settings.harmony.tailscale.controlUrlHint": "Leave blank for official Tailscale (https:// or http://).",
+  "settings.harmony.tailscale.controlUrlLabel": "Server URL",
+  "settings.harmony.tailscale.customBadge": "Custom",
+  "settings.harmony.tailscale.customServerHost": "{{host}}",
+  "settings.harmony.tailscale.embeddedTitle": "Connection",
+  "settings.harmony.tailscale.errorInvalidScheme": "Must start with https:// or http://",
+  "settings.harmony.tailscale.errorInvalidUrl": "Enter a valid server URL",
+  "settings.harmony.tailscale.errorMissingHost": "Enter a valid domain or IP",
+  "settings.harmony.tailscale.errorQueryOrFragment": "Don't include ? query or # fragment",
+  "settings.harmony.tailscale.errorUnsupportedCredentials": "Don't include a username or password",
+  "settings.harmony.tailscale.multiDeviceBody": "Sign in to Tailscale or your own Headscale server to connect directly to all Orca devices on your network.\nSign in here first, then scan a QR code or paste a pairing code for any new device.",
+  "settings.harmony.tailscale.multiDeviceHeadline": "One sign-in for all devices",
+  "settings.harmony.tailscale.multiDeviceTitle": "How It Works",
+  "settings.harmony.tailscale.officialServerSummary": "Official (Default)",
+  "settings.harmony.tailscale.resetConfirmMessage": "This will disconnect your custom server and switch back to official Tailscale.",
+  "settings.harmony.tailscale.resetConfirmTitle": "Reset to Official?",
+  "settings.harmony.tailscale.resetOfficial": "Reset Default",
+  "settings.harmony.tailscale.resetOfficialDone": "Reset to official default",
+  "settings.harmony.tailscale.saveServer": "Save & Switch",
+  "settings.harmony.tailscale.serverSaved": "Server saved",
+  "settings.harmony.tailscale.serverSwitchFailed": "Couldn't switch server",
+  "settings.harmony.tailscale.serverSwitchedSigningIn": "Switched. Signing in…",
+  "settings.harmony.tailscale.signInWithKey": "Sign In with Key",
+  "settings.harmony.tailscale.subtitle": "Applies across all paired devices",
+  "settings.harmony.tailscale.switchActiveNotice": "Switching servers disconnects your current session and requires signing in again.",
+  "settings.harmony.tailscale.switchConfirmAction": "Switch",
+  "settings.harmony.tailscale.switchConfirmMessage": "This will disconnect your current session. You'll need to sign in on the new server.",
+  "settings.harmony.tailscale.switchConfirmTitle": "Switch Server?",
   "settings.harmony.terminal.behavior": "Behavior & Feedback",
   "settings.harmony.terminal.fontFamily": "Font family",
   "settings.harmony.terminal.fontSize": "Font size {{size}}",

@@ -5,6 +5,22 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.22] - 2026-12-15
+
+### 中文更新说明
+
+- 新增自定义 Tailscale 服务器（Headscale）与一次性登录密钥支持：可在「设置 → Tailscale」配置自建控制服务器地址或使用登录密钥直接接入。
+- 新增多服务器本地状态隔离与 Headscale 自定义 MagicDNS 路由匹配，切换服务器不会相互覆盖状态，也可通过自定义 MagicDNS 域名和设备列表直连宿主。
+- 改进 Tailscale 状态展示、在线设备列表、登录引导与错误提示，精简中英文界面文案，支持更清晰的服务器切换、恢复默认与退出确认。
+- 使用提示：登录密钥仅用于本次登录，不会被保存或写入日志；更换控制服务器时需先确认切换并重新登录。
+
+### English Release Notes
+
+- Added custom Tailscale control server (Headscale) and one-shot Auth Key support in Settings → Tailscale.
+- Added per-server local state isolation and custom MagicDNS routing for Headscale, keeping server state separate and matching hosts by custom MagicDNS names and peer addresses.
+- Improved Tailscale status display, online device rows, sign-in guidance, error messages, and bilingual copy, with clearer confirmation dialogs for switching servers, resetting to default, and signing out.
+- Note for users: Auth keys are used once to sign in and are never saved or logged. Switching control servers requires confirming the switch and signing in again.
+
 ## [0.1.21] - 2026-12-15
 
 ### 中文更新说明

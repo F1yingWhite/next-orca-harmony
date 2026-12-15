@@ -6,6 +6,7 @@ import {
 } from '../transport/tailscale-bridge';
 import { NetworkSnapshot } from '../transport/transport-types';
 import { embeddedTailscaleService, EmbeddedTailscaleService } from './embedded-tailscale-service';
+import { isTailscaleEndpointForSnapshot } from './tailscale-endpoint-matcher';
 import { tailscaleStatusLabel } from './tailscale-types';
 
 const TAILSCALE_READY_WAIT_MS = 6000;
@@ -73,6 +74,13 @@ function parseTargetEndpoint(endpoint: string): ParsedEndpoint | null {
     }
   }
 
+  while (host.length > 0 && host.endsWith('.')) {
+    host = host.slice(0, host.length - 1);
+  }
+  if (!host) {
+    return null;
+  }
+
   let port = Number(portStr);
   if (!portStr || Number.isNaN(port) || port <= 0 || port > 65535) {
     port = (scheme === 'wss' || scheme === 'https') ? 443 : 80;
@@ -114,8 +122,15 @@ export class EmbeddedTailscaleBridge implements TailscaleBridge {
     return this.service.onStatusChange(listener);
   }
 
+  isTailscaleTarget(targetEndpoint: string): boolean {
+    if (isTailscaleEndpoint(targetEndpoint)) {
+      return true;
+    }
+    return isTailscaleEndpointForSnapshot(targetEndpoint, this.service.getSnapshot());
+  }
+
   async resolveDialEndpoint(targetEndpoint: string): Promise<TailscaleResolvedEndpoint | null> {
-    if (!isTailscaleEndpoint(targetEndpoint)) {
+    if (!this.isTailscaleTarget(targetEndpoint)) {
       return null;
     }
 
