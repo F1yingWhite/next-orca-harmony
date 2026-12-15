@@ -1573,6 +1573,7 @@ export class AppStore {
       this.scheduleLiveSync();
       if (this.currentHost?.id === hostId) {
         this.workspaces = workspaces;
+        this.sessionStore.syncWorkspaceChatTitle(workspaces);
         this.updateComputerCards();
         this.notify('all');
       } else {

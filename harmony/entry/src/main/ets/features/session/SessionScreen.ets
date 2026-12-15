@@ -1450,7 +1450,7 @@ export struct SessionScreen {
     const caps = this.store.service?.capabilities.get(host.id) ?? [];
     const sourceKey = this.trackedSessionKey;
     const isCurrent = (): boolean => revision === this.terminalRevision && this.store.currentSession !== null &&
-      (action !== 'continueInTerminal' || sourceKey === this.trackedSessionKey);
+      ((action !== 'continueInTerminal' && action !== 'rename') || sourceKey === this.trackedSessionKey);
     if (isHistoryAction) {
       this.historyBusy = true;
       this.historyError = '';
@@ -1557,25 +1557,14 @@ export struct SessionScreen {
         const trimmed = renameText.trim();
         await renameSessionOnClient(client, tab, trimmed);
         if (!tab.terminal && tab.providerId) {
-          if (isCurrent()) {
-            this.store.currentSession = new SessionTab(
-              tab.id,
-              trimmed,
-              tab.terminal,
-              tab.status,
-              tab.agent,
-              tab.providerId,
-              tab.transcriptPath,
-              tab.paneKey,
-              tab.keys,
-              tab.isActive,
-              tab.terminalTheme,
-              tab.raw
-            );
-            this.terminalPanelVisible = false;
-            this.store.notify();
+          if (!isCurrent()) {
+            return;
           }
+          this.store.sessionStore.updateChatTitle(trimmed);
+          this.terminalPanelVisible = false;
+          this.store.notify();
           if (this.resolvedActiveBot()) {
+            this.store.botDetailStore.refreshActiveBotDetailIfMatching(host.id);
             return;
           }
         }
@@ -2016,6 +2005,9 @@ export struct SessionScreen {
       onHistoryScopeChange: (scope: HistoryScope) => {
         this.historyScope = scope;
         void this.runTerminalAction('history');
+      },
+      onRenameCancel: () => {
+        this.terminalPanelVisible = false;
       },
       onRenameSave: (newName: string) => void this.runTerminalAction('rename', [], undefined, newName),
       onSelectLayout: (layout: string) => {

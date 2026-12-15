@@ -262,28 +262,30 @@ export struct SessionHeaderBar {
           })
             .onClick(() => this.onRename())
         }
-        if (this.isCompactPane() && this.botPendingCount === 0) {
+        if (this.isCompactPane()) {
+          if (this.botPendingCount === 0) {
+            MenuItem({
+              symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.ITEMS),
+              content: t('session.screen.botItems')
+            })
+              .onClick(() => this.onOpenBotItems())
+          }
           MenuItem({
-            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.ITEMS),
-            content: t('session.screen.botItems')
+            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
+            content: t('session.screen.chatsHistory')
           })
-            .onClick(() => this.onOpenBotItems())
+            .onClick(() => this.onOpenBotChats())
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.FILES),
+            content: t('session.screen.files')
+          })
+            .onClick(() => this.onOpenBotFiles())
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.AUTOMATIONS),
+            content: t('session.screen.automations')
+          })
+            .onClick(() => this.onOpenBotAutomations())
         }
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.HISTORY),
-          content: t('session.screen.chatsHistory')
-        })
-          .onClick(() => this.onOpenBotChats())
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.FILES),
-          content: t('session.screen.files')
-        })
-          .onClick(() => this.onOpenBotFiles())
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.AUTOMATIONS),
-          content: t('session.screen.automations')
-        })
-          .onClick(() => this.onOpenBotAutomations())
       }
       if (this.chatMode) {
         MenuItemGroup() {
@@ -487,7 +489,9 @@ export struct SessionHeaderBar {
             a11yLabel: t('session.screen.automations'),
             onTap: () => this.onOpenBotAutomations()
           })
-        } else {
+        }
+
+        if (this.isCompactPane() || this.canRenameChatSession || this.canStop || this.chatMode) {
           Button({ type: ButtonType.Circle }) {
             Stack({ alignContent: Alignment.Center }) {
               SymbolGlyph($r('sys.symbol.ellipsis_circle'))

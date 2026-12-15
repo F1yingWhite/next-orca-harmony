@@ -156,6 +156,7 @@ export class SessionStore {
     this.catalogStore = catalogStore;
     this.feedStore = feedStore;
     this.botDetailStore = botDetailStore;
+    botDetailStore.onChatsLoaded = (hostId: string) => this.syncBotChatTitle(hostId);
     this.bridge = bridge;
   }
 
@@ -301,6 +302,17 @@ export class SessionStore {
     }
   }
 
+  private bindBotRow(hostId: string, row: HomeRow): void {
+    const bot = this.botDetailStore;
+    const sameBot = bot.activeBotHostId === hostId && bot.activeBotId === row.botId;
+    bot.activeBotHostId = hostId;
+    bot.activeBotId = row.botId ?? '';
+    bot.activeBotRow = row;
+    if (row.botId && (!sameBot || !bot.botDetailLoading)) {
+      void bot.loadBotDetail(hostId, row.botId);
+    }
+  }
+
   async openCatalogRow(row: HomeRow): Promise<boolean> {
     const hostId = row.hostId || this.catalogStore.catalogHost || this.catalogStore.currentHost?.id || '';
     const host = this.catalogStore.hosts.find((item: PairedHost) => item.id === hostId);
@@ -316,14 +328,7 @@ export class SessionStore {
     const prevHostId = this.catalogStore.currentHost?.id ?? '';
     this.catalogStore.currentHost = host;
     this.catalogStore.selectedWorkspace = row.workspace || '';
-    if (row.botId) {
-      this.botDetailStore.activeBotHostId = host.id;
-      this.botDetailStore.activeBotId = row.botId;
-      this.botDetailStore.activeBotRow = row;
-      if (this.botDetailStore.botDetailSettings?.botId !== row.botId || this.botDetailStore.botDetailChats.length === 0) {
-        void this.botDetailStore.loadBotDetail(host.id, row.botId);
-      }
-    } else {
+    if (!row.botId) {
       this.botDetailStore.clearActiveBotState();
     }
 
@@ -346,6 +351,7 @@ export class SessionStore {
         await this.openHostFn(host);
       }
       if (row.botId) {
+        this.bindBotRow(host.id, row);
         const sid = resolvedBotSession || ('demo-sess-bot-' + row.botId);
         const paneKey = 'chat:' + sid;
         const botTab = new SessionTab(
@@ -390,6 +396,7 @@ export class SessionStore {
         }
       }
       if (row.botId && this.service && this.catalogStore.currentHost?.id === host.id) {
+        this.bindBotRow(host.id, row);
         const client = this.service.client(host.id);
         const opened = await openBotHomeChat(client, row.botId);
         if (token !== this.sessionOpenToken) {
@@ -1311,8 +1318,47 @@ export class SessionStore {
     return collected;
   }
 
+  updateChatTitle(title: string): void {
+    const tab = this.currentSession;
+    if (!tab || tab.terminal || !tab.providerId || !title || title === tab.title) {
+      return;
+    }
+    const renamed = new SessionTab(tab.id, title, tab.terminal, tab.status, tab.agent, tab.providerId,
+      tab.transcriptPath, tab.paneKey, tab.keys, tab.isActive, tab.terminalTheme, tab.raw);
+    this.currentSession = renamed;
+    this.sessions = this.sessions.map((item: SessionTab) =>
+      item.id === tab.id && item.providerId === tab.providerId ? renamed : item);
+  }
+
+  syncWorkspaceChatTitle(workspaces: Workspace[]): void {
+    const tab = this.currentSession;
+    if (!tab || tab.terminal || !tab.providerId || this.botDetailStore.activeBotId) {
+      return;
+    }
+    const workspace = workspaces.find((item: Workspace) => item.id === this.catalogStore.selectedWorkspace);
+    const row = workspace?.agents.find((item: HomeRow) =>
+      (!!item.pane && item.pane === tab.paneKey) || this.extractSessionIdFromPane(item.pane) === tab.providerId);
+    if (row) {
+      this.updateChatTitle(row.title);
+    }
+  }
+
+  private syncBotChatTitle(hostId: string): void {
+    const bot = this.botDetailStore;
+    const tab = this.currentSession;
+    if (!hostId || this.catalogStore.currentHost?.id !== hostId || bot.activeBotHostId !== hostId ||
+      !bot.activeBotId || !tab?.providerId || tab.terminal) {
+      return;
+    }
+    const chat = bot.botDetailChats.find((entry: BotChatEntry) => entry.id === tab.providerId);
+    if (chat && chat.title !== chat.id) {
+      this.updateChatTitle(chat.title);
+    }
+  }
+
   prepareSession(session: SessionTab): void {
     this.currentSession = session;
+    this.syncBotChatTitle(this.catalogStore.currentHost?.id ?? '');
     const demoActive = isDemoModeEffective(this.settingsState.demoModeEnabled);
     if (!demoActive && this.catalogStore.currentHost) {
       this.draft = this.drafts?.get(this.catalogStore.currentHost.id, session.terminal || session.providerId) ?? '';

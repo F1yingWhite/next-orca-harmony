@@ -45,6 +45,8 @@ export class BotDetailStore {
   @Trace botActionBusy: boolean = false;
   @Trace itemsRefreshSeq: number = 0;
 
+  onChatsLoaded: (hostId: string) => void = () => {};
+
   private botDetailRevision: number = 0;
   private botAutomationsRevision: number = 0;
   private service: HostConnectionService | null = null;
@@ -149,6 +151,7 @@ export class BotDetailStore {
       this.botDetailItems = snapshot.items;
       this.botDetailChats = snapshot.chats;
       this.botDetailSettings = snapshot.settings;
+      this.onChatsLoaded(hostId);
       this.botDetailItemsSupported = snapshot.itemsSupported;
       this.botDetailChatsSupported = snapshot.chatsSupported;
       this.botDetailError = '';
