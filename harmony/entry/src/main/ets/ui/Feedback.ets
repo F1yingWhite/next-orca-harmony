@@ -291,20 +291,25 @@ export struct SnackBarBanner {
           .maxLines(8)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.actionLabel) {
-          Button(this.actionLabel, { type: ButtonType.Capsule })
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Text(this.actionLabel)
+              .fontSize(OrcaTypography.BUTTON_COMPACT)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_blue'))
+              .maxLines(1)
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
             .height(32)
             .padding({ left: 12, right: 12 })
+            .flexShrink(0)
             .backgroundColor($r('app.color.orca_accent'))
-            .fontSize(OrcaTypography.BUTTON_COMPACT)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.orca_blue'))
-            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+            .stateEffect(false)
             .responseRegion({ x: 0, y: -6, width: '100%', height: 44 })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
             .hoverEffect(HoverEffect.Highlight)
             .onClick(() => this.onAction())
         }
-        Button({ type: ButtonType.Circle }) {
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(OrcaIconSize.SM)
             .fontWeight(FontWeight.Medium)

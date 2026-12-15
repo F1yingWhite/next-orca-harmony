@@ -288,14 +288,18 @@ export struct OfflineBanner {
           .fontColor($r('app.color.orca_foreground'))
           .layoutWeight(1)
         if (this.retryLabel) {
-          Button(this.retryLabel, { type: ButtonType.Capsule })
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Text(this.retryLabel)
+              .fontSize($r('app.float.orca_buttoncompact_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_button_secondary_fg'))
+              .maxLines(1)
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
             .constraintSize({ minWidth: 56, minHeight: 36 })
             .height(36)
-            .fontSize($r('app.float.orca_buttoncompact_size'))
-            .fontWeight(FontWeight.Medium)
             .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
             .backgroundColor($r('app.color.orca_button_secondary_bg'))
-            .fontColor($r('app.color.orca_button_secondary_fg'))
             .stateEffect(false)
             .stateStyles({
               normal: {
@@ -356,14 +360,18 @@ export struct SectionHeaderView {
       }
       Blank()
       if (this.actionLabel) {
-        Button(this.actionLabel, { type: ButtonType.Capsule })
+        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Text(this.actionLabel)
+            .fontSize($r('app.float.orca_sectionheader_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_blue'))
+            .maxLines(1)
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+        }
           .height(28)
           .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-          .fontSize($r('app.float.orca_sectionheader_size'))
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.orca_blue'))
+          .flexShrink(0)
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
-          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
           .responseRegion({ x: 0, y: -OrcaSpacing.SM, width: '100%', height: OrcaTouch.ICON_BUTTON })
           .stateEffect(false)
           .stateStyles({

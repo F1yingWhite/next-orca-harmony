@@ -301,14 +301,18 @@ export struct OrcaInlineBanner {
         .alignItems(HorizontalAlign.Start)
 
         if (this.actionLabel) {
-          Button(this.actionLabel, { type: ButtonType.Capsule })
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Text(this.actionLabel)
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_button_secondary_fg'))
+              .maxLines(1)
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
             .height(32)
             .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-            .fontSize($r('app.float.orca_badge_size'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.orca_button_secondary_fg'))
+            .flexShrink(0)
             .backgroundColor($r('app.color.orca_button_secondary_bg'))
-            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
             .responseRegion({ x: -4, y: -6, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({

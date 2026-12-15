@@ -670,6 +670,7 @@ export struct UsageTabView {
   @Event onOpenPairSheet: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  private refreshInFlight: boolean = false;
   @Local private nowMs: number = Date.now();
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
@@ -788,16 +789,25 @@ export struct UsageTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
     if (!this.activeHostId || !this.isHostConnected(this.activeHostId)) {
       this.refreshing = false;
       return;
     }
+    this.refreshInFlight = true;
+    this.refreshing = true;
     this.store.kits?.haptics.impact('light');
     const now = Date.now();
     this.nowMs = now;
     this.projection.nowMs = now;
-    await this.store.usageStore.refreshUsage(this.activeHostId);
-    this.refreshing = this.storeRefreshing;
+    try {
+      await this.store.usageStore.refreshUsage(this.activeHostId);
+    } finally {
+      this.refreshInFlight = false;
+      this.refreshing = false;
+    }
   }
 
   private async handleReconnectActiveHost(): Promise<void> {

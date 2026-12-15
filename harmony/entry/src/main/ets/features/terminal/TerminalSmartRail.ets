@@ -19,15 +19,19 @@ export struct TerminalSmartRail {
       Scroll() {
         Row({ space: OrcaSpacing.XSM }) {
           ForEach(this.keys, (key: SmartKey) => {
-            Button(this.keyLabel(key), { type: ButtonType.Normal })
+            Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL }) {
+              Text(this.keyLabel(key))
+                .fontSize($r('app.float.orca_code_size'))
+                .fontWeight(key.primary ? FontWeight.Bold : FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .maxLines(1)
+                .maxFontScale(1.25)
+            }
               .height(OrcaTouch.MIN_TARGET)
               .constraintSize({ minWidth: OrcaTouch.MIN_TARGET })
               .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM })
               .borderRadius($r('app.float.orca_radius_control'))
-              .fontSize($r('app.float.orca_code_size'))
-              .fontWeight(key.primary ? FontWeight.Bold : FontWeight.Medium)
               .backgroundColor($r('app.color.orca_composer_control'))
-              .fontColor($r('app.color.orca_foreground'))
               .border({
                 width: key.primary ? 1 : 0.5,
                 color: key.primary ? $r('app.color.orca_foreground') : $r('app.color.orca_border')

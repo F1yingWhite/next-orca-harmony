@@ -127,7 +127,7 @@ export struct CodeBlockCard {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-        Button({ type: ButtonType.Capsule }) {
+        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
           Row({ space: OrcaSpacing.XS }) {
             SymbolGlyph($r(this.copied ? 'sys.symbol.checkmark' : 'sys.symbol.doc_text_on_doc_text'))
               .fontSize(OrcaIconSize.SM)
@@ -158,7 +158,7 @@ export struct CodeBlockCard {
         .onClick(() => this.handleCopy())
 
         if (this.showShare) {
-          Button({ type: ButtonType.Capsule }) {
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
             Row({ space: OrcaSpacing.XS }) {
               SymbolGlyph($r('sys.symbol.share'))
                 .fontSize(OrcaIconSize.SM)

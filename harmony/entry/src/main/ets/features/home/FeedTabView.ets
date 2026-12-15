@@ -80,6 +80,7 @@ export struct FeedTabView {
   @Param inSplitPane: boolean = false;
 
   @Local private refreshing: boolean = false;
+  private refreshInFlight: boolean = false;
   @Local private customReplyOpen: boolean = false;
   @Local private customReplyItem: FeedItemModel | null = null;
   @Local private customReplyText: string = '';
@@ -223,10 +224,15 @@ export struct FeedTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshFeed(true);
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
     }
   }

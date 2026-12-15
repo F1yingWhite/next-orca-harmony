@@ -377,7 +377,7 @@ struct AgentRowItem {
       })
     }
     if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-      Button({ type: ButtonType.Capsule }) {
+      Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Text(t('home.harmony.markRead'))
           .fontSize($r('app.float.orca_badge_size'))
           .fontWeight(FontWeight.Medium)
@@ -626,6 +626,7 @@ export struct AgentsTabView {
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
   @Local private idleToggleHovered: boolean = false;
 
@@ -637,10 +638,15 @@ export struct AgentsTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
     }
   }
