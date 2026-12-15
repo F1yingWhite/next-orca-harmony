@@ -1,7 +1,7 @@
 import { AgentHostCounts } from '../application/feed-activity';
 import { WorkspaceCardItem, WorkspaceHostGroup } from '../application/workspace-projection';
 import { common } from '@kit.AbilityKit';
-import { SessionTab, Workspace } from '../application/agent-catalog-service';
+import { loadSessions, SessionTab, Workspace } from '../application/agent-catalog-service';
 import { FeedItemModel } from '../application/feed-action-service';
 import {
   BotAutomationEntry,
@@ -40,7 +40,7 @@ import {
   TaskItemEntry,
   TaskSectionGroup
 } from '../mobile/orca-mobile';
-import { ChatRow } from '../application/chat-transcript';
+import { cancelChatTurn, ChatRow, readChat } from '../application/chat-transcript';
 import { AppRouteCommand, legacyRouteNameForCommand } from '../navigation/Routes';
 import { NotificationSubjectMeta } from '../notifications/notification-avatar-composer';
 import { NotificationRoute, notificationRoutes } from '../notifications/notification-route';
@@ -109,6 +109,19 @@ export { StoreNotifyScope };
 
 const LIVE_SYNC_ACTIVE_MS = 4000;
 const LIVE_SYNC_IDLE_MS = 15000;
+
+let activeWidgetActionStore: AppStore | null = null;
+
+export async function cancelAgentTurnFromWidget(
+  hostId: string,
+  worktreeId: string,
+  paneKey: string
+): Promise<boolean> {
+  if (!activeWidgetActionStore) {
+    return false;
+  }
+  return await activeWidgetActionStore.cancelAgentTurnForWidget(hostId, worktreeId, paneKey);
+}
 
 class AppStoreBridge implements StoreBridge {
   private readonly owner: AppStore;
@@ -1468,6 +1481,7 @@ export class AppStore {
       }
     );
 
+    activeWidgetActionStore = this;
     if (kits) {
       this.service.attachPushController(kits.push);
       kits.setWidgetRefreshHandler(async () => {
@@ -2063,6 +2077,9 @@ export class AppStore {
     if (this.unsubscribeLocaleChange) {
       this.unsubscribeLocaleChange();
       this.unsubscribeLocaleChange = null;
+    }
+    if (activeWidgetActionStore === this) {
+      activeWidgetActionStore = null;
     }
     this.kits?.setWidgetRefreshHandler(null);
     this.service?.closeAll();
@@ -3100,6 +3117,68 @@ export class AppStore {
     } else if (route.replyText) {
       this.setBanner(t('home.feed.replyFailed'), true);
     }
+  }
+
+  async cancelAgentTurnForWidget(hostId: string, worktreeId: string, paneKey: string): Promise<boolean> {
+    const cleanHostId = hostId.trim();
+    const cleanWorktreeId = worktreeId.trim();
+    const cleanPaneKey = paneKey.trim();
+    if (!cleanHostId || (!cleanWorktreeId && !cleanPaneKey)) {
+      return false;
+    }
+
+    let cancelled = false;
+    try {
+      if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(cleanHostId)) {
+        cancelled = true;
+      } else if (
+        this.catalogStore.currentHost?.id === cleanHostId &&
+        this.sessionStore.currentSession &&
+        ((cleanPaneKey && this.sessionStore.currentSession.paneKey === cleanPaneKey) ||
+          (cleanWorktreeId && this.catalogStore.selectedWorkspace === cleanWorktreeId && !cleanPaneKey))
+      ) {
+        cancelled = await this.sessionStore.cancelActiveTurn();
+      } else if (this.service && cleanWorktreeId) {
+        const client = this.service.client(cleanHostId);
+        if (client.isAuthenticated()) {
+          const tabs = await loadSessions(client, cleanWorktreeId);
+          const matched = tabs.find((tab: SessionTab) =>
+            cleanPaneKey ? (tab.paneKey === cleanPaneKey || tab.id === cleanPaneKey) : !tab.terminal
+          );
+          if (matched) {
+            if (matched.terminal) {
+              const result = await this.commands.sendApproval(
+                client,
+                matched.terminal,
+                '\x1b',
+                this.commands.getClientId(cleanHostId)
+              );
+              cancelled = result === 'accepted';
+            } else if (matched.providerId) {
+              const page = await readChat(client, matched);
+              const supportsConversationStop = this.hostSupportsConversationStop(cleanHostId);
+              if (page.fence >= 0 && (supportsConversationStop || page.runningTurnId)) {
+                const outcome = await cancelChatTurn(
+                  client,
+                  matched.providerId,
+                  page.fence,
+                  supportsConversationStop ? undefined : page.runningTurnId
+                );
+                cancelled = outcome === 'accepted';
+              }
+            }
+          }
+        }
+      }
+      if (cancelled) {
+        void this.feedStore.refreshActiveFeed();
+      }
+    } catch (error) {
+      appLog.warn('OrcaWidget', `cancelAgentTurnForWidget failed: ${(error as Error).message}`);
+    } finally {
+      await this.feedStore.syncFormWidgetStatus(true);
+    }
+    return cancelled;
   }
 
   async handleDeepLink(target: DeepLinkTarget): Promise<void> {

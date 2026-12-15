@@ -42,7 +42,16 @@ export interface RepoHooksSummary {
   command: string;
 }
 
+export interface AdmittedRepoSummary {
+  id: string;
+  path: string;
+  displayName: string;
+}
+
 const AGENT_LAUNCH_FOLDER_CAPABILITY = 'agent.launch.create-folder-workspace.v1';
+const REPO_ADD_TIMEOUT_MS = 15000;
+const REPO_CLONE_CANCEL_TIMEOUT_MS = 30000;
+const REPO_CLONE_TIMEOUT_MS = 600000;
 
 export async function loadReposForHost(client: DirectTransport): Promise<RepoCatalogOption[]> {
   const repoResult = readResult(await client.request('repo.list'));
@@ -91,6 +100,107 @@ export async function loadReposForHost(client: DirectTransport): Promise<RepoCat
   }
 
   return repos;
+}
+
+function parseAdmittedRepo(result: Record<string, Object>): AdmittedRepoSummary {
+  const repoObj = result['repo'] as Record<string, Object> | undefined;
+  const id = repoObj && typeof repoObj['id'] === 'string' ? (repoObj['id'] as string) : '';
+  const path = repoObj && typeof repoObj['path'] === 'string' ? (repoObj['path'] as string) : '';
+  const displayName = repoObj && typeof repoObj['displayName'] === 'string'
+    ? (repoObj['displayName'] as string)
+    : '';
+  if (!id) {
+    throw new Error(t('home.createWorkspace.repoAdmissionFailed'));
+  }
+  return {
+    id,
+    path,
+    displayName: displayName || path || id
+  };
+}
+
+export async function loadDefaultCreateParent(client: DirectTransport): Promise<string> {
+  try {
+    const res = readResult(await client.request('repo.defaultCreateParent'));
+    return typeof res['parentPath'] === 'string' ? (res['parentPath'] as string).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function addRepoOnHost(
+  client: DirectTransport,
+  repoPath: string,
+  kind: 'git' | 'folder' = 'git'
+): Promise<AdmittedRepoSummary> {
+  const params: Record<string, Object> = {
+    'path': repoPath.trim(),
+    'kind': kind
+  };
+  const res = readResult(await client.request('repo.add', params, undefined, REPO_ADD_TIMEOUT_MS));
+  return parseAdmittedRepo(res);
+}
+
+export async function cloneRepoOnHost(
+  client: DirectTransport,
+  url: string,
+  destination: string,
+  folderName?: string,
+  operationId?: string
+): Promise<AdmittedRepoSummary | null> {
+  const baseParams: Record<string, Object> = {
+    'url': url.trim(),
+    'destination': destination.trim()
+  };
+  const trimmedFolder = (folderName ?? '').trim();
+  if (trimmedFolder.length > 0) {
+    baseParams['folderName'] = trimmedFolder;
+  }
+
+  if (operationId && operationId.trim().length > 0) {
+    const cancellableParams: Record<string, Object> = {
+      'url': url.trim(),
+      'destination': destination.trim(),
+      'operationId': operationId.trim()
+    };
+    if (trimmedFolder.length > 0) {
+      cancellableParams['folderName'] = trimmedFolder;
+    }
+    try {
+      const res = readResult(
+        await client.request('repo.cloneCancellable', cancellableParams, undefined, REPO_CLONE_TIMEOUT_MS)
+      );
+      if (res['cancelled'] === true) {
+        return null;
+      }
+      return parseAdmittedRepo(res);
+    } catch (err) {
+      if (!isUnsupportedLaunchRefusal(err as Object)) {
+        throw err as Error;
+      }
+      // Fall back to legacy repo.clone on older hosts
+    }
+  }
+
+  const res = readResult(await client.request('repo.clone', baseParams, undefined, REPO_CLONE_TIMEOUT_MS));
+  return parseAdmittedRepo(res);
+}
+
+export async function cancelRepoCloneOnHost(
+  client: DirectTransport,
+  operationId: string
+): Promise<void> {
+  if (!operationId.trim()) {
+    return;
+  }
+  const params: Record<string, Object> = {
+    'operationId': operationId.trim()
+  };
+  try {
+    await client.request('repo.cloneCancel', params, undefined, REPO_CLONE_CANCEL_TIMEOUT_MS);
+  } catch {
+    // Best-effort cancellation on older hosts
+  }
 }
 
 export function suggestWorkspaceNameForHost(workspaces: Workspace[], retiredNames: string[] = []): string {

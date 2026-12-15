@@ -1,0 +1,30 @@
+{
+  "insightIntents": [
+    {
+      "intentName": "CheckAgentStatus",
+      "domain": "ProductivityDomain",
+      "intentVersion": "1.0.0",
+      "srcEntry": "./ets/intents/OrcaInsightIntentExecutor.ets",
+      "displayName": "Check Agent Status",
+      "displayDescription": "Check pending approvals, running Agents, and online devices in Orca.",
+      "keywords": ["Orca", "Agent", "审批", "状态", "设备"],
+      "uiAbility": {
+        "ability": "EntryAbility",
+        "executeMode": ["foreground", "background"]
+      }
+    },
+    {
+      "intentName": "OpenAgentTask",
+      "domain": "ProductivityDomain",
+      "intentVersion": "1.0.0",
+      "srcEntry": "./ets/intents/OrcaInsightIntentExecutor.ets",
+      "displayName": "Open Agent Task",
+      "displayDescription": "Open the highest-priority pending approval or running Agent session in Orca.",
+      "keywords": ["Orca", "Agent", "打开任务", "审批", "对话"],
+      "uiAbility": {
+        "ability": "EntryAbility",
+        "executeMode": ["foreground"]
+      }
+    }
+  ]
+}

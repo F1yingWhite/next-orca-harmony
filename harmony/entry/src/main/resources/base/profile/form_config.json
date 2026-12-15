@@ -17,7 +17,7 @@
       "scheduledUpdateTime": "09:00",
       "updateDuration": 1,
       "defaultDimension": "2*4",
-      "supportDimensions": ["2*2", "2*4"],
+      "supportDimensions": ["2*2", "2*4", "4*4"],
       "enableBlurBackground": true,
       "renderingMode": "autoColor",
       "supportDeviceTypes": ["phone", "tablet"]

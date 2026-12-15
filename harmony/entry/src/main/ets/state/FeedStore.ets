@@ -400,6 +400,7 @@ export class FeedStore {
   }
 
   private collectWidgetFocusItems(): OrcaWidgetFocusItem[] {
+    const maxItems = 4;
     const items: OrcaWidgetFocusItem[] = [];
     const seenKeys: Set<string> = new Set();
 
@@ -411,9 +412,10 @@ export class FeedStore {
       hostId: string,
       worktreeId: string,
       paneKey: string,
-      targetTab: string
+      targetTab: string,
+      canCancel: boolean
     ): void => {
-      if (items.length >= 2) {
+      if (items.length >= maxItems) {
         return;
       }
       const cleanTitle = title.trim();
@@ -433,11 +435,12 @@ export class FeedStore {
         hostId,
         worktreeId,
         paneKey,
-        targetTab
+        targetTab,
+        canCancel: tone === 'running' && canCancel && Boolean(hostId && (worktreeId || paneKey))
       });
     };
 
-    for (let i = 0; i < this.feedItems.length && items.length < 2; i++) {
+    for (let i = 0; i < this.feedItems.length && items.length < maxItems; i++) {
       const item = this.feedItems[i];
       if (item.offline) {
         continue;
@@ -449,6 +452,7 @@ export class FeedStore {
       const targetTab = item.sourceKind === 'agent' ? 'agents' : 'bots';
       const worktreeId = item.row.workspace || item.workspace || '';
       const paneKey = item.row.pane || item.pane || '';
+      const canCancel = tone === 'running' && item.sourceKind === 'agent';
       pushCandidate(
         item.title,
         subtitle,
@@ -457,14 +461,15 @@ export class FeedStore {
         item.hostId,
         worktreeId,
         paneKey,
-        targetTab
+        targetTab,
+        canCancel
       );
     }
 
-    if (items.length < 2) {
+    if (items.length < maxItems) {
       const hostNames = this.catalogStore.hostNameMap();
       const appendFromRows = (rows: HomeRow[], targetTab: string): void => {
-        for (let i = 0; i < rows.length && items.length < 2; i++) {
+        for (let i = 0; i < rows.length && items.length < maxItems; i++) {
           const row = rows[i];
           if (row.offline || row.paused) {
             continue;
@@ -477,6 +482,7 @@ export class FeedStore {
           const subtitle = hostName && row.detail && !row.detail.includes(hostName)
             ? `${hostName} · ${row.detail}`
             : (row.detail || hostName);
+          const canCancel = tone === 'running' && targetTab === 'agents';
           pushCandidate(
             row.title || row.agentType || 'Agent',
             subtitle,
@@ -485,7 +491,8 @@ export class FeedStore {
             row.hostId ?? '',
             row.workspace || '',
             row.pane || '',
-            targetTab
+            targetTab,
+            canCancel
           );
         }
       };
@@ -507,7 +514,9 @@ export class FeedStore {
     const items = this.collectWidgetFocusItems();
 
     const itemSig = items
-      .map((item: OrcaWidgetFocusItem) => `${item.title}|${item.subtitle}|${item.tone}|${item.badge}|${item.hostId}|${item.worktreeId}|${item.paneKey}`)
+      .map((item: OrcaWidgetFocusItem) =>
+        `${item.title}|${item.subtitle}|${item.tone}|${item.badge}|${item.hostId}|${item.worktreeId}|${item.paneKey}|${item.canCancel ? '1' : '0'}`
+      )
       .join(';');
     const signature = [
       String(hostCount),

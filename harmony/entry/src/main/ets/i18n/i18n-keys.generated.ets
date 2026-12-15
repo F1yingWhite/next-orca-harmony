@@ -617,16 +617,30 @@ export type HarmonyI18nKey =
   | "connection.connectionPathLabel.directViaLan"
   | "connection.connectionPathLabel.directViaTailscale"
   | "files.harmony.copiedContent"
+  | "files.harmony.downloadProgress"
+  | "files.harmony.downloading"
+  | "files.harmony.emptyBinaryFile"
   | "files.harmony.emptyOrBinary"
   | "files.harmony.emptySubtitle"
   | "files.harmony.emptyTitle"
+  | "files.harmony.fileTooLarge"
   | "files.harmony.filterPlaceholder"
+  | "files.harmony.hostOutdatedForMedia"
+  | "files.harmony.htmlSandboxedHint"
   | "files.harmony.invalidReply"
   | "files.harmony.missingWorkspace"
+  | "files.harmony.openOrSharePdf"
   | "files.harmony.parentDirectory"
+  | "files.harmony.pdfFallbackHint"
+  | "files.harmony.pdfPreviewHint"
   | "files.harmony.previewMode"
   | "files.harmony.readFailed"
+  | "files.harmony.resetZoom"
+  | "files.harmony.retryPreview"
+  | "files.harmony.saveCancelled"
   | "files.harmony.saveFailed"
+  | "files.harmony.saveFile"
+  | "files.harmony.savedFile"
   | "files.harmony.screenTitle"
   | "files.harmony.shareFile"
   | "files.harmony.sourceMode"
@@ -685,6 +699,7 @@ export type HarmonyI18nKey =
   | "home.createSession.emptyTitle"
   | "home.createSession.initialPrompt"
   | "home.createSession.initialPromptPlaceholder"
+  | "home.createSession.modeChat"
   | "home.createSession.newWorkspaceEllipsis"
   | "home.createSession.noWorkspacesHint"
   | "home.createSession.offline"
@@ -702,8 +717,26 @@ export type HarmonyI18nKey =
   | "home.createSession.title"
   | "home.createSession.tuiOnlyHint"
   | "home.createSession.workspace"
+  | "home.createWorkspace.addOrCloneRepo"
+  | "home.createWorkspace.addPathTab"
+  | "home.createWorkspace.addRepoAction"
+  | "home.createWorkspace.addRepoPathLabel"
+  | "home.createWorkspace.addRepoPathPlaceholder"
+  | "home.createWorkspace.addingRepoAction"
   | "home.createWorkspace.baseBranch"
   | "home.createWorkspace.baseBranchPlaceholder"
+  | "home.createWorkspace.cancelClone"
+  | "home.createWorkspace.cloneAction"
+  | "home.createWorkspace.cloneCancelled"
+  | "home.createWorkspace.cloneDestinationLabel"
+  | "home.createWorkspace.cloneDestinationPlaceholder"
+  | "home.createWorkspace.cloneFolderNameLabel"
+  | "home.createWorkspace.cloneFolderNamePlaceholder"
+  | "home.createWorkspace.cloneTab"
+  | "home.createWorkspace.cloneUrlLabel"
+  | "home.createWorkspace.cloneUrlPlaceholder"
+  | "home.createWorkspace.cloningAction"
+  | "home.createWorkspace.closeRepoAdmission"
   | "home.createWorkspace.create"
   | "home.createWorkspace.createFailed"
   | "home.createWorkspace.createdToast"
@@ -723,6 +756,9 @@ export type HarmonyI18nKey =
   | "home.createWorkspace.noSetupHook"
   | "home.createWorkspace.noneBlank"
   | "home.createWorkspace.offlineReconnect"
+  | "home.createWorkspace.repoAdmissionFailed"
+  | "home.createWorkspace.repoAdmissionOffline"
+  | "home.createWorkspace.repoAdmittedToast"
   | "home.createWorkspace.setupHooks"
   | "home.createWorkspace.startupAgent"
   | "home.createWorkspace.suggest"
@@ -992,6 +1028,10 @@ export type HarmonyI18nKey =
   | "hosts.networkSheet.verifySave"
   | "hosts.networkSheet.vpnUnreachable"
   | "hosts.networkSheet.vpnVerified"
+  | "hosts.relay.desktopRelayUnsupported"
+  | "hosts.relay.serverStopped"
+  | "hosts.relay.serverUnavailable"
+  | "hosts.relay.serverUpdateNeeded"
   | "hosts.tab.activePath"
   | "hosts.tab.addDevice"
   | "hosts.tab.authFailedDiag"
@@ -1214,6 +1254,11 @@ export type HarmonyI18nKey =
   | "platform.widget.pendingApprovalsStatus"
   | "platform.widget.pendingItems"
   | "platform.widget.readyHostsStatus"
+  | "platform.widget.stopAction"
+  | "platform.widget.summaryApprovals"
+  | "platform.widget.summaryDevices"
+  | "platform.widget.summaryDevicesOffline"
+  | "platform.widget.summaryRunning"
   | "platform.widget.tabAgents"
   | "platform.widget.tabBots"
   | "platform.widget.tabFeed"
@@ -1262,6 +1307,7 @@ export type HarmonyI18nKey =
   | "session.composer.fetchingCatalog"
   | "session.composer.files"
   | "session.composer.filterMentions"
+  | "session.composer.listeningDesktopPlaceholder"
   | "session.composer.listeningPlaceholder"
   | "session.composer.loadingModels"
   | "session.composer.loadingPermissions"
@@ -1282,9 +1328,18 @@ export type HarmonyI18nKey =
   | "session.composer.sendMessage"
   | "session.composer.sending"
   | "session.composer.skillsAndCommands"
+  | "session.composer.startDesktopDictation"
   | "session.composer.startDictation"
   | "session.composer.stopDictation"
+  | "session.composer.transcribingPlaceholder"
   | "session.composer.workspaceFile"
+  | "session.dictation.desktopDisabled"
+  | "session.dictation.desktopDisconnected"
+  | "session.dictation.desktopError"
+  | "session.dictation.desktopNoReadyModel"
+  | "session.dictation.fallbackToDesktop"
+  | "session.dictation.switchedToDesktop"
+  | "session.dictation.switchedToLocal"
   | "session.errors.chatCreatedRefresh"
   | "session.errors.closeRefused"
   | "session.errors.editQuickCommandFirst"
@@ -1439,6 +1494,9 @@ export type HarmonyI18nKey =
   | "session.failure.waitForBackgroundTasks"
   | "session.failure.waitForStart"
   | "session.failure.writeFailed"
+  | "session.intents.openedAgentsTab"
+  | "session.intents.openedTask"
+  | "session.intents.statusSummary"
   | "session.leaveDraft.continueEditing"
   | "session.leaveDraft.discardDraft"
   | "session.leaveDraft.keepDraft"
@@ -2906,16 +2964,30 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "connection.connectionPathLabel.directViaLan": "Direct via LAN",
   "connection.connectionPathLabel.directViaTailscale": "Direct via Tailscale",
   "files.harmony.copiedContent": "Copied file content",
+  "files.harmony.downloadProgress": "Downloading {{loaded}} / {{total}}",
+  "files.harmony.downloading": "Downloading…",
+  "files.harmony.emptyBinaryFile": "File is empty",
   "files.harmony.emptyOrBinary": "(Empty or binary file)",
   "files.harmony.emptySubtitle": "Pull to refresh or clear filter",
   "files.harmony.emptyTitle": "No files found",
+  "files.harmony.fileTooLarge": "File is too large for mobile preview (max {{limitMb}} MB)",
   "files.harmony.filterPlaceholder": "Filter files in directory",
+  "files.harmony.hostOutdatedForMedia": "Update Orca Desktop to preview this file on mobile",
+  "files.harmony.htmlSandboxedHint": "Sandboxed preview (scripts disabled)",
   "files.harmony.invalidReply": "Invalid file listing reply",
   "files.harmony.missingWorkspace": "Missing workspace identifier",
+  "files.harmony.openOrSharePdf": "Share / Open",
   "files.harmony.parentDirectory": "Parent directory",
+  "files.harmony.pdfFallbackHint": "Inline PDF preview is unavailable. Use Share / Open or Save to view externally.",
+  "files.harmony.pdfPreviewHint": "Previewing locally cached PDF",
   "files.harmony.previewMode": "Preview",
   "files.harmony.readFailed": "Failed to read file",
+  "files.harmony.resetZoom": "Reset zoom",
+  "files.harmony.retryPreview": "Retry",
+  "files.harmony.saveCancelled": "Save cancelled",
   "files.harmony.saveFailed": "Failed to save file",
+  "files.harmony.saveFile": "Save",
+  "files.harmony.savedFile": "File saved",
   "files.harmony.screenTitle": "Files",
   "files.harmony.shareFile": "Share file",
   "files.harmony.sourceMode": "Source",
@@ -2974,6 +3046,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.createSession.emptyTitle": "New session",
   "home.createSession.initialPrompt": "Initial Prompt (optional)",
   "home.createSession.initialPromptPlaceholder": "Optional opening prompt; leave blank to open an empty session…",
+  "home.createSession.modeChat": "Chat",
   "home.createSession.newWorkspaceEllipsis": "New Workspace...",
   "home.createSession.noWorkspacesHint": "No workspaces on this device yet. Tap \"New Workspace...\" above.",
   "home.createSession.offline": "Offline",
@@ -2991,8 +3064,26 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.createSession.title": "New Agent Session",
   "home.createSession.tuiOnlyHint": "Selected agent supports TUI only",
   "home.createSession.workspace": "Workspace",
+  "home.createWorkspace.addOrCloneRepo": "Clone / Add",
+  "home.createWorkspace.addPathTab": "Add Desktop Path",
+  "home.createWorkspace.addRepoAction": "Add Repository",
+  "home.createWorkspace.addRepoPathLabel": "Existing Git repository path on device",
+  "home.createWorkspace.addRepoPathPlaceholder": "/Users/name/code/my-repo",
+  "home.createWorkspace.addingRepoAction": "Adding…",
   "home.createWorkspace.baseBranch": "Base branch (optional)",
   "home.createWorkspace.baseBranchPlaceholder": "Leave blank for repository default branch",
+  "home.createWorkspace.cancelClone": "Cancel Clone",
+  "home.createWorkspace.cloneAction": "Clone Repository",
+  "home.createWorkspace.cloneCancelled": "Clone cancelled",
+  "home.createWorkspace.cloneDestinationLabel": "Destination folder on device",
+  "home.createWorkspace.cloneDestinationPlaceholder": "~/orca/projects",
+  "home.createWorkspace.cloneFolderNameLabel": "Folder name (optional)",
+  "home.createWorkspace.cloneFolderNamePlaceholder": "Leave blank to derive from repository URL",
+  "home.createWorkspace.cloneTab": "Clone Git URL",
+  "home.createWorkspace.cloneUrlLabel": "Git repository URL",
+  "home.createWorkspace.cloneUrlPlaceholder": "https://github.com/org/repo.git or git@github.com:org/repo.git",
+  "home.createWorkspace.cloningAction": "Cloning…",
+  "home.createWorkspace.closeRepoAdmission": "Close",
   "home.createWorkspace.create": "Create",
   "home.createWorkspace.createFailed": "Failed to create workspace. Check settings and connection.",
   "home.createWorkspace.createdToast": "Workspace created",
@@ -3012,6 +3103,9 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.createWorkspace.noSetupHook": "No custom setup script detected; using device default policy",
   "home.createWorkspace.noneBlank": "None / Blank",
   "home.createWorkspace.offlineReconnect": "Offline (will reconnect on create)",
+  "home.createWorkspace.repoAdmissionFailed": "Failed to add repository. Check URL, path, and permissions.",
+  "home.createWorkspace.repoAdmissionOffline": "Connect this device first to clone or add a repository",
+  "home.createWorkspace.repoAdmittedToast": "Repository added: {{name}}",
   "home.createWorkspace.setupHooks": "Setup Hooks",
   "home.createWorkspace.startupAgent": "Startup Agent (optional)",
   "home.createWorkspace.suggest": "Suggest",
@@ -3281,6 +3375,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "hosts.networkSheet.verifySave": "Verify & Save",
   "hosts.networkSheet.vpnUnreachable": "Unable to reach endpoint; verify Tailscale is active",
   "hosts.networkSheet.vpnVerified": "Verified and saved Private Mesh / Tailscale endpoint",
+  "hosts.relay.desktopRelayUnsupported": "This desktop does not support relayed execution servers yet. Update Orca Desktop and try again.",
+  "hosts.relay.serverStopped": "{{name}} is stopped on the desktop. Start it on the desktop first.",
+  "hosts.relay.serverUnavailable": "{{name}} is currently unreachable through this desktop.",
+  "hosts.relay.serverUpdateNeeded": "{{name}} needs an Orca update before mobile can connect through this desktop.",
   "hosts.tab.activePath": "Active path",
   "hosts.tab.addDevice": "Add Device",
   "hosts.tab.authFailedDiag": "Device authorization failed or was revoked. Remove and re-pair this device.",
@@ -3503,6 +3601,11 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "platform.widget.pendingApprovalsStatus": "{{count}} pending approvals · Tap to open Bots",
   "platform.widget.pendingItems": "{{count}} pending",
   "platform.widget.readyHostsStatus": "No blocked tasks",
+  "platform.widget.stopAction": "Stop",
+  "platform.widget.summaryApprovals": "{{count}} pending",
+  "platform.widget.summaryDevices": "{{online}} online",
+  "platform.widget.summaryDevicesOffline": "{{paired}} paired",
+  "platform.widget.summaryRunning": "{{count}} running",
   "platform.widget.tabAgents": "Agents",
   "platform.widget.tabBots": "Bots",
   "platform.widget.tabFeed": "Feed",
@@ -3551,6 +3654,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.composer.fetchingCatalog": "Fetching full model catalog…",
   "session.composer.files": "Files",
   "session.composer.filterMentions": "Filter files or skills…",
+  "session.composer.listeningDesktopPlaceholder": "Listening via desktop Whisper…",
   "session.composer.listeningPlaceholder": "Listening…",
   "session.composer.loadingModels": "Loading available models…",
   "session.composer.loadingPermissions": "Loading permission modes…",
@@ -3571,9 +3675,18 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.composer.sendMessage": "Send message",
   "session.composer.sending": "Sending",
   "session.composer.skillsAndCommands": "Skills & Commands (/)",
+  "session.composer.startDesktopDictation": "Desktop Whisper dictation",
   "session.composer.startDictation": "Voice dictation",
   "session.composer.stopDictation": "Stop dictation",
+  "session.composer.transcribingPlaceholder": "Transcribing…",
   "session.composer.workspaceFile": "Workspace file (@)",
+  "session.dictation.desktopDisabled": "Desktop voice dictation is disabled",
+  "session.dictation.desktopDisconnected": "Desktop device is not connected",
+  "session.dictation.desktopError": "Desktop speech transcription failed",
+  "session.dictation.desktopNoReadyModel": "No desktop speech model ready. You can optionally enable a local Whisper model in Orca desktop speech settings (requires sufficient hardware); using on-device dictation by default.",
+  "session.dictation.fallbackToDesktop": "Switched to desktop Whisper dictation",
+  "session.dictation.switchedToDesktop": "Voice dictation set to desktop Whisper (long-press mic to switch)",
+  "session.dictation.switchedToLocal": "Voice dictation set to on-device CoreSpeechKit",
   "session.errors.chatCreatedRefresh": "Chat created; refresh the workspace to open it",
   "session.errors.closeRefused": "Close refused",
   "session.errors.editQuickCommandFirst": "Edit this quick command before running it",
@@ -3728,6 +3841,9 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.failure.waitForBackgroundTasks": "Wait for the background tasks to finish.",
   "session.failure.waitForStart": "Wait for the agent to finish starting.",
   "session.failure.writeFailed": "Orca couldn't hand this message to the agent, so it was not sent.",
+  "session.intents.openedAgentsTab": "Opened Agents tab",
+  "session.intents.openedTask": "Opened priority Agent task",
+  "session.intents.statusSummary": "{{approvals}} pending approvals · {{agents}} running Agents · {{devices}} online devices",
   "session.leaveDraft.continueEditing": "Continue editing",
   "session.leaveDraft.discardDraft": "Discard & leave",
   "session.leaveDraft.keepDraft": "Keep draft & leave",

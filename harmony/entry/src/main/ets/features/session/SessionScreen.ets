@@ -1,6 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { loadSessions, SessionTab, Workspace } from '../../application/agent-catalog-service';
+import { DesktopSpeechService } from '../../application/desktop-speech-service';
 import {
   ChatRow,
   clearCachedSessionQuestions,
@@ -188,6 +189,12 @@ export struct SessionScreen {
   @Local private firstUnreadRowId: string = '';
   private lastOptionsSessionKey: string = '';
   @Local private isDictating: boolean = false;
+  @Local private isDictationTranscribing: boolean = false;
+  @Local private dictationEngine: 'local' | 'desktop' = 'local';
+  @Local private activeDictationEngine: 'local' | 'desktop' = 'local';
+  @Local private desktopDictationAvailable: boolean = false;
+  private desktopDictationModelId: string = '';
+  private readonly desktopSpeech: DesktopSpeechService = new DesktopSpeechService();
   @Local private leaveSheetOpen: boolean = false;
   @Local private moreKeysOpen: boolean = false;
   @Local private newAgentSheetOpen: boolean = false;
@@ -344,12 +351,17 @@ export struct SessionScreen {
     );
     this.tryConsumePendingContinuation();
     this.syncRichContinuationState();
+    void this.probeDesktopSpeechAvailability();
   }
 
   @Monitor('isAppForeground')
   private onAppForegroundChanged(): void {
-    if (!this.isAppForeground && this.isDictating) {
+    if (!this.isAppForeground && (this.isDictating || this.desktopSpeech.isBusy())) {
       this.isDictating = false;
+      this.isDictationTranscribing = false;
+      if (this.desktopSpeech.isBusy()) {
+        void this.desktopSpeech.cancel();
+      }
       void this.store.kits?.dictation.stopListening();
       if (!this.store.keepScreenOn) {
         void this.store.kits?.keepAwake.setKeepScreenOn(false);
@@ -368,7 +380,12 @@ export struct SessionScreen {
       this.unsubscribeContinuationRestore();
       this.unsubscribeContinuationRestore = null;
     }
-    if (this.isDictating) {
+    if (this.isDictating || this.desktopSpeech.isBusy()) {
+      this.isDictating = false;
+      this.isDictationTranscribing = false;
+      if (this.desktopSpeech.isBusy()) {
+        void this.desktopSpeech.cancel();
+      }
       void this.store.kits?.dictation.stopListening();
       if (!this.store.keepScreenOn) {
         void this.store.kits?.keepAwake.setKeepScreenOn(false);
@@ -2031,15 +2048,130 @@ export struct SessionScreen {
     }
   }
 
-  private async handleToggleDictation(): Promise<void> {
+  private async probeDesktopSpeechAvailability(): Promise<boolean> {
+    const hostId = this.store.currentHost?.id ?? '';
+    const client = hostId ? this.transportClient(hostId) : null;
+    const probe = await this.desktopSpeech.probeAvailability(
+      client,
+      this.store.selectedWorkspace || undefined,
+      t('session.screen.dictationLocale')
+    );
+    this.desktopDictationAvailable = probe.available;
+    this.desktopDictationModelId = probe.modelId;
+    return probe.available;
+  }
+
+  private async handleToggleDictationEngine(): Promise<void> {
+    if (this.isDictating || this.isDictationTranscribing) {
+      return;
+    }
+    if (this.dictationEngine === 'local') {
+      const available = await this.probeDesktopSpeechAvailability();
+      if (!available) {
+        this.store.setBanner(t('session.dictation.desktopNoReadyModel'), false);
+        return;
+      }
+      this.dictationEngine = 'desktop';
+      this.store.setBanner(t('session.dictation.switchedToDesktop'), false);
+    } else {
+      this.dictationEngine = 'local';
+      this.store.setBanner(t('session.dictation.switchedToLocal'), false);
+    }
+  }
+
+  private releaseDictationKeepAwake(): void {
+    if (!this.store.keepScreenOn) {
+      void this.store.kits?.keepAwake.setKeepScreenOn(false);
+    }
+  }
+
+  private async startDesktopDictation(
+    baseDraft: string,
+    anchor: MobileDictationAnchor | null
+  ): Promise<boolean> {
     if (!this.store.kits) {
+      return false;
+    }
+    const hostId = this.store.currentHost?.id ?? '';
+    const client = hostId ? this.transportClient(hostId) : null;
+    if (!client) {
+      this.store.setBanner(t('session.dictation.desktopDisconnected'), true);
+      return false;
+    }
+    const granted = await systemKits.dictation.ensureMicrophonePermission();
+    if (!granted) {
+      this.store.setBanner(t('platform.dictation.micPermissionDenied'), true);
+      return false;
+    }
+    if (!this.desktopDictationAvailable) {
+      const ready = await this.probeDesktopSpeechAvailability();
+      if (!ready) {
+        this.store.setBanner(t('session.dictation.desktopNoReadyModel'), true);
+        return false;
+      }
+    }
+    this.activeDictationEngine = 'desktop';
+    const started = await this.desktopSpeech.start(
+      client,
+      {
+        worktreeId: this.store.selectedWorkspace || undefined,
+        modelId: this.desktopDictationModelId || undefined
+      },
+      {
+        onPartialResult: (text: string) => {
+          const next = insertDictationText(baseDraft, text, anchor);
+          this.store.updateDraft(next.text);
+        },
+        onFinalResult: (text: string) => {
+          if (text) {
+            const next = insertDictationText(baseDraft, text, anchor);
+            this.store.updateDraft(next.text);
+            this.composerSelStart = next.caret;
+            this.composerSelEnd = next.caret;
+          }
+          this.isDictating = false;
+          this.isDictationTranscribing = false;
+          this.releaseDictationKeepAwake();
+        },
+        onError: (message: string) => {
+          this.isDictating = false;
+          this.isDictationTranscribing = false;
+          this.releaseDictationKeepAwake();
+          this.store.setBanner(message, true);
+        },
+        onStateChange: (recording: boolean) => {
+          this.isDictating = recording;
+          if (!recording && !this.isDictationTranscribing) {
+            this.releaseDictationKeepAwake();
+          }
+        },
+        onTranscribingChange: (transcribing: boolean) => {
+          this.isDictationTranscribing = transcribing;
+          if (!transcribing && !this.isDictating) {
+            this.releaseDictationKeepAwake();
+          }
+        }
+      }
+    );
+    if (!started) {
+      this.isDictating = false;
+      this.isDictationTranscribing = false;
+      this.releaseDictationKeepAwake();
+    }
+    return started;
+  }
+
+  private async handleToggleDictation(): Promise<void> {
+    if (!this.store.kits || this.isDictationTranscribing) {
       return;
     }
     if (this.isDictating) {
-      await this.store.kits.dictation.stopListening();
-      this.isDictating = false;
-      if (!this.store.keepScreenOn) {
-        void this.store.kits.keepAwake.setKeepScreenOn(false);
+      if (this.activeDictationEngine === 'desktop' || this.desktopSpeech.isRecording()) {
+        await this.desktopSpeech.stopAndFinish();
+      } else {
+        await this.store.kits.dictation.stopListening();
+        this.isDictating = false;
+        this.releaseDictationKeepAwake();
       }
       return;
     }
@@ -2054,14 +2186,43 @@ export struct SessionScreen {
           text: baseDraft
         }
       : null;
+
+    if (this.dictationEngine === 'desktop') {
+      await this.startDesktopDictation(baseDraft, anchor);
+      return;
+    }
+
+    this.activeDictationEngine = 'local';
+    let startingLocal = true;
+    let receivedLocalResult = false;
+    let fallbackTriggered = false;
+    const tryDesktopFallback = async (localErrorMessage: string): Promise<boolean> => {
+      if (fallbackTriggered || receivedLocalResult) {
+        return false;
+      }
+      fallbackTriggered = true;
+      const available = await this.probeDesktopSpeechAvailability();
+      if (!available) {
+        return false;
+      }
+      this.store.setBanner(t('session.dictation.fallbackToDesktop'), false);
+      const started = await this.startDesktopDictation(baseDraft, anchor);
+      if (!started && localErrorMessage) {
+        this.store.setBanner(localErrorMessage, true);
+      }
+      return started;
+    };
+
     const res = await this.store.kits.dictation.startListening(
       { language: t('session.screen.dictationLocale') },
       {
         onPartialResult: (text: string) => {
+          receivedLocalResult = true;
           const next = insertDictationText(baseDraft, text, anchor);
           this.store.updateDraft(next.text);
         },
         onFinalResult: (text: string) => {
+          receivedLocalResult = true;
           if (text) {
             const next = insertDictationText(baseDraft, text, anchor);
             this.store.updateDraft(next.text);
@@ -2069,30 +2230,47 @@ export struct SessionScreen {
             this.composerSelEnd = next.caret;
           }
           this.isDictating = false;
-          if (!this.store.keepScreenOn) {
-            void this.store.kits?.keepAwake.setKeepScreenOn(false);
-          }
+          this.releaseDictationKeepAwake();
         },
-        onError: (_code: number, message: string) => {
-          this.isDictating = false;
-          if (!this.store.keepScreenOn) {
-            void this.store.kits?.keepAwake.setKeepScreenOn(false);
+        onError: (code: number, message: string) => {
+          if (startingLocal) {
+            return;
           }
+          if (code !== 201 && !receivedLocalResult && !fallbackTriggered) {
+            void tryDesktopFallback(message).then((switched: boolean) => {
+              if (!switched) {
+                this.isDictating = false;
+                this.releaseDictationKeepAwake();
+                this.store.setBanner(message, true);
+              }
+            });
+            return;
+          }
+          this.isDictating = false;
+          this.releaseDictationKeepAwake();
           this.store.setBanner(message, true);
         },
         onStateChange: (listening: boolean) => {
+          if (this.activeDictationEngine !== 'local') {
+            return;
+          }
           this.isDictating = listening;
-          if (!listening && !this.store.keepScreenOn) {
-            void this.store.kits?.keepAwake.setKeepScreenOn(false);
+          if (!listening) {
+            this.releaseDictationKeepAwake();
           }
         }
       }
     );
+    startingLocal = false;
     if (!res.ok) {
-      this.isDictating = false;
-      if (!this.store.keepScreenOn) {
-        void this.store.kits.keepAwake.setKeepScreenOn(false);
+      if (res.code !== 201) {
+        const switched = await tryDesktopFallback(res.message);
+        if (switched) {
+          return;
+        }
       }
+      this.isDictating = false;
+      this.releaseDictationKeepAwake();
       this.store.setBanner(res.message, true);
     }
   }
@@ -2990,7 +3168,10 @@ export struct SessionScreen {
                   stopping: this.store.stoppingTurn,
                   composerEnabled: !!this.store.currentSession?.terminal || this.store.chatFence >= 0,
                   isDictating: this.isDictating,
-                  supportsDictation: this.store.kits?.dictation.isAvailable() ?? false,
+                  supportsDictation: (this.store.kits?.dictation.isAvailable() ?? false) || this.desktopDictationAvailable,
+                  dictationEngine: this.isDictating || this.isDictationTranscribing ? this.activeDictationEngine : this.dictationEngine,
+                  desktopDictationAvailable: this.desktopDictationAvailable,
+                  isDictationTranscribing: this.isDictationTranscribing,
                   supportsAttachments: !!this.store.kits,
                   showRawSend: !!this.store.currentSession?.terminal,
                   quickCommands: this.slashCommands,
@@ -3115,6 +3296,7 @@ export struct SessionScreen {
                     void this.restoreAttachmentThumbnail(item);
                   },
                   onToggleDictation: () => void this.handleToggleDictation(),
+                  onToggleDictationEngine: () => void this.handleToggleDictationEngine(),
                   onSelectionChange: (start: number, end: number) => {
                     this.composerSelStart = start;
                     this.composerSelEnd = end;

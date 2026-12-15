@@ -23,6 +23,10 @@ export class HarmonyDictationService implements DictationService {
     this.context = context;
   }
 
+  getContext(): common.UIAbilityContext | null {
+    return this.context;
+  }
+
   isAvailable(): boolean {
     return this.context !== null;
   }
@@ -187,10 +191,14 @@ export class HarmonyDictationService implements DictationService {
     }
   }
 
-  private async ensureMicrophonePermission(context: common.UIAbilityContext): Promise<boolean> {
+  async ensureMicrophonePermission(contextOverride?: common.UIAbilityContext): Promise<boolean> {
+    const targetContext = contextOverride ?? this.context;
+    if (!targetContext) {
+      return false;
+    }
     try {
       const atManager = abilityAccessCtrl.createAtManager();
-      const result = await atManager.requestPermissionsFromUser(context, [MIC_PERMISSION]);
+      const result = await atManager.requestPermissionsFromUser(targetContext, [MIC_PERMISSION]);
       return result.authResults.length > 0 && result.authResults[0] === 0;
     } catch {
       return false;

@@ -2,7 +2,7 @@ import { AdapterRpcClient, markRpcDeliveryUnknown } from '../mobile/orca-mobile'
 import { RpcRefusal } from '../protocol/reply-readers';
 import { DirectTransport } from './direct-transport';
 import { LogicalRpcTransport } from './logical-transport';
-import { ConnectionState } from './transport-types';
+import { ConnectionState, isRuntimeExecutionHostId, RpcEnvelopeFields } from './transport-types';
 import { t } from '../i18n/harmony-i18n';
 
 export interface TerminalViewportSize {
@@ -14,6 +14,23 @@ export interface RpcClientPortOptions {
   getReconnectAttempt?: () => number;
   notifyForeground?: (reason?: string) => void;
   onStateChange?: (listener: (state: string) => void) => () => void;
+}
+
+function extractEnvelope(options?: object): RpcEnvelopeFields | undefined {
+  if (!options || typeof options !== 'object') {
+    return undefined;
+  }
+  const optRec = options as Record<string, Object>;
+  const rawEnvelope = optRec['envelope'];
+  if (!rawEnvelope || typeof rawEnvelope !== 'object' || Array.isArray(rawEnvelope)) {
+    return undefined;
+  }
+  const envRec = rawEnvelope as Record<string, Object>;
+  const execHost = envRec['executionHost'];
+  if (typeof execHost === 'string' && isRuntimeExecutionHostId(execHost)) {
+    return { executionHost: execHost };
+  }
+  return undefined;
 }
 
 export class RpcClientPortAdapter implements AdapterRpcClient {
@@ -46,8 +63,9 @@ export class RpcClientPortAdapter implements AdapterRpcClient {
         (beforeSend as () => void)();
       }
     }
+    const envelope = extractEnvelope(options);
     try {
-      const resp = await this.transport.request(method, params as Object | undefined);
+      const resp = await this.transport.request(method, params as Object | undefined, undefined, undefined, envelope);
       if (resp.ok) {
         const out: Record<string, Object> = {
           'id': resp.id,
@@ -77,13 +95,18 @@ export class RpcClientPortAdapter implements AdapterRpcClient {
     }
   }
 
-  subscribe(method: string, params: object, onData: (result: object) => void): () => void {
+  subscribe(method: string, params: object, onData: (result: object) => void, options?: object): () => void {
+    const envelope = extractEnvelope(options);
     const id = this.transport.subscribe(method, params as Object, (ev: Record<string, Object>) => {
       onData(ev);
-    });
+    }, envelope);
     return () => {
       void this.transport.unsubscribe(id);
     };
+  }
+
+  carriesRpcEnvelope(): boolean {
+    return true;
   }
 
   updateTerminalSubscriptionViewport(terminal: string, viewport: TerminalViewportSize): void {

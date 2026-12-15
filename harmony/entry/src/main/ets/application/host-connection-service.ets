@@ -7,6 +7,7 @@ import { evaluateCompat } from '../protocol/protocol-version';
 import { readStatus } from '../protocol/reply-readers';
 import { PairingOffer } from '../security/pairing-codec';
 import { ConnectionState, DirectTransport } from '../transport/direct-transport';
+import { ExecutionHostScopedTransport } from '../transport/execution-host-router';
 import { DECISIVE_PROBE_TIMEOUT_MS, LAN_RESUME_PROBE_TIMEOUT_MS } from '../transport/liveness-watchdog';
 import { LogicalRpcTransport } from '../transport/logical-transport';
 import { DialCancelToken, MultipathDialer } from '../transport/multipath-dialer';
@@ -17,6 +18,7 @@ import { onTailscaleStatusChange, TailscaleStatus } from '../transport/tailscale
 import {
   ConnectionPath,
   ConnectionPreference,
+  isRuntimeExecutionHostId,
   NetworkSnapshot,
   PathHealthSnapshot
 } from '../transport/transport-types';
@@ -32,9 +34,15 @@ import {
 } from './host-paired-server-asks-service';
 import { HostRelayLeaseService } from './host-relay-lease-service';
 import {
+  extractRelayedRouteEntries,
   HostRelayServersService,
-  RelayedServerTooLargeEntry
+  MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY,
+  RelayedServerInfo,
+  RelayedServerTooLargeEntry,
+  RelayedServerWorktreesSnapshot
 } from './host-relay-servers-service';
+
+const RELAY_EVENT_COALESCE_MS = 250;
 
 export class HostConnectionService {
   readonly hosts: HostStore;
@@ -43,6 +51,10 @@ export class HostConnectionService {
   readonly relayServers: HostRelayServersService = new HostRelayServersService();
   readonly pairedServerAsks: HostPairedServerAsksService = new HostPairedServerAsksService();
   private readonly clients: Map<string, LogicalRpcTransport> = new Map();
+  private readonly scopedClients: Map<string, Map<string, ExecutionHostScopedTransport>> = new Map();
+  private readonly relayClientEventUnsubs: Map<string, () => void> = new Map();
+  private readonly relayHostsChangedTimers: Map<string, number> = new Map();
+  private readonly relayHostRowsChangedTimers: Map<string, number> = new Map();
   private readonly removed: Set<string> = new Set();
   private shuttingDown: boolean = false;
   private foreground: boolean = true;
@@ -67,6 +79,7 @@ export class HostConnectionService {
   onCapabilities: (hostId: string, capabilities: string[]) => void = () => {};
   onWorkspaces: (hostId: string, workspaces: Workspace[]) => void = () => {};
   onRelayedServers: (hostId: string, workspaces: Workspace[], tooLarge: RelayedServerTooLargeEntry[]) => void = () => {};
+  onRelayedHosts: (hostId: string, hosts: RelayedServerInfo[]) => void = () => {};
   onAgentTaskCompleted: (hostId: string, workspace: string, pane: string) => void = () => {};
   onActivitySignal: (hostId: string) => void = () => {};
   onClientEventsReplay: (hostId: string) => void = () => {};
@@ -169,6 +182,12 @@ export class HostConnectionService {
       onHostsChanged: (): void => this.onHostsChanged(),
       onCapabilities: (hostId: string, capabilities: string[]): void => {
         this.capabilities.set(hostId, capabilities);
+        const logical = this.clients.get(hostId);
+        if (logical) {
+          logical.getExecutionHostRouter().setDesktopRelayCapable(
+            capabilities.includes(MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY)
+          );
+        }
         this.onCapabilities(hostId, capabilities);
       },
       onStateChange: (hostId: string, state: ConnectionState): void => this.onStateChange(hostId, state),
@@ -252,6 +271,37 @@ export class HostConnectionService {
     return client;
   }
 
+  scopedClient(hostId: string, executionHostId?: string): DirectTransport {
+    const logical = this.logicalClient(hostId);
+    if (!executionHostId || !isRuntimeExecutionHostId(executionHostId)) {
+      return logical;
+    }
+    let byExecHost = this.scopedClients.get(hostId);
+    if (!byExecHost) {
+      byExecHost = new Map<string, ExecutionHostScopedTransport>();
+      this.scopedClients.set(hostId, byExecHost);
+    }
+    let scoped = byExecHost.get(executionHostId);
+    if (!scoped) {
+      scoped = new ExecutionHostScopedTransport(logical, executionHostId, logical.getExecutionHostRouter());
+      byExecHost.set(executionHostId, scoped);
+    }
+    return scoped;
+  }
+
+  executionHostForWorkspace(hostId: string, workspaceId: string): string | undefined {
+    const logical = this.clients.get(hostId);
+    if (!logical || !workspaceId) {
+      return undefined;
+    }
+    return logical.getExecutionHostRouter().resolveExecutionHostForWorktree(workspaceId);
+  }
+
+  clientForWorkspace(hostId: string, workspaceId: string): DirectTransport {
+    const execHost = this.executionHostForWorkspace(hostId, workspaceId);
+    return this.scopedClient(hostId, execHost);
+  }
+
   async suggestedVpn(host: PairedHost): Promise<string[]> {
     return this.directProbe.suggestedVpn(this.clients.get(host.id));
   }
@@ -295,23 +345,61 @@ export class HostConnectionService {
     return this.dialService.openHost(host, forceFresh, silent);
   }
 
+  private applyRelayedSnapshot(hostId: string, snapshot: RelayedServerWorktreesSnapshot): void {
+    if (this.shuttingDown || this.removed.has(hostId)) {
+      return;
+    }
+    const logical = this.clients.get(hostId);
+    if (logical) {
+      logical.getExecutionHostRouter().replaceRelayedCatalog(
+        snapshot.hosts,
+        extractRelayedRouteEntries(snapshot.workspaces)
+      );
+    }
+    this.onRelayedHosts(hostId, snapshot.hosts);
+    this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
+  }
+
+  async refreshRelayedServers(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !client.isAuthenticated() || this.shuttingDown || this.removed.has(hostId)) {
+      return;
+    }
+    const caps = this.capabilities.get(hostId) ?? [];
+    client.getExecutionHostRouter().setDesktopRelayCapable(caps.includes(MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY));
+    const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
+    this.applyRelayedSnapshot(hostId, snapshot);
+  }
+
+  async refreshRelayedServerRows(hostId: string, serverHostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !client.isAuthenticated() || this.shuttingDown || this.removed.has(hostId)) {
+      return;
+    }
+    const caps = this.capabilities.get(hostId) ?? [];
+    const snapshot = await this.relayServers.refreshSingleServerWorktrees(hostId, serverHostId, client, caps);
+    if (snapshot) {
+      this.applyRelayedSnapshot(hostId, snapshot);
+    }
+  }
+
   async refresh(hostId: string): Promise<void> {
-    const client = this.client(hostId);
-    const status = readStatus(await client.request('status.get'));
+    const logical = this.logicalClient(hostId);
+    const status = readStatus(await logical.request('status.get'));
     const caps = stringArrayField(status, 'capabilities');
     this.capabilities.set(hostId, caps);
+    logical.getExecutionHostRouter().setDesktopRelayCapable(caps.includes(MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY));
     this.onCapabilities(hostId, caps);
     const compat = evaluateCompat(numberField(status, 'protocolVersion'),
       numberField(status, 'minCompatibleMobileVersion'));
     if (!compat.compatible) {
       throw new Error(t('application.hostConnection.protocolIncompatible'));
     }
-    const workspaces = await loadWorkspaces(client);
+    const workspaces = await loadWorkspaces(logical);
+    logical.getExecutionHostRouter().replaceLocalWorktrees(workspaces.map((w: Workspace) => w.id));
     this.onWorkspaces(hostId, workspaces);
-    void this.relayServers.loadRelayedServerWorktrees(hostId, client, caps).then((snapshot) => {
-      if (!this.shuttingDown && !this.removed.has(hostId)) {
-        this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
-      }
+    void this.relayServers.loadRelayedServerWorktrees(hostId, logical, caps).then((snapshot) => {
+      this.applyRelayedSnapshot(hostId, snapshot);
     }).catch(() => {});
   }
 
@@ -323,9 +411,7 @@ export class HostConnectionService {
     }
     const caps = this.capabilities.get(hostId) ?? [];
     const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
-    if (!this.shuttingDown && !this.removed.has(hostId)) {
-      this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
-    }
+    this.applyRelayedSnapshot(hostId, snapshot);
   }
 
   async listPairedServerAsks(hostId: string, botId?: string): Promise<PairedServerAskCard[]> {
@@ -355,6 +441,13 @@ export class HostConnectionService {
     this.directProbe.clearHostDiscovery(host.id);
     this.relayLease.clearHost(host.id);
     this.relayServers.clearHost(host.id);
+    this.clearRelayEventTimersForHost(host.id);
+    const unsubRelayEvents = this.relayClientEventUnsubs.get(host.id);
+    if (unsubRelayEvents) {
+      unsubRelayEvents();
+      this.relayClientEventUnsubs.delete(host.id);
+    }
+    this.scopedClients.delete(host.id);
     this.pairedServerAsks.clearHost(host.id);
     this.notificationSync.clearHost(host.id);
     this.clientEventsSync.clearHost(host.id);
@@ -362,6 +455,7 @@ export class HostConnectionService {
 
     const client = this.clients.get(host.id);
     if (client) {
+      client.getExecutionHostRouter().clear();
       client.onStateChange = () => {};
       client.close();
     }
@@ -385,10 +479,15 @@ export class HostConnectionService {
     this.directProbe.stopAllProbes(true);
     this.relayLease.clearAll();
     this.relayServers.clearAll();
+    this.clearAllRelayEventTimers();
+    this.relayClientEventUnsubs.forEach((unsub: () => void) => unsub());
+    this.relayClientEventUnsubs.clear();
+    this.scopedClients.clear();
     this.pairedServerAsks.clearAll();
     this.notificationSync.clearAll();
     this.clientEventsSync.clearAll();
     this.clients.forEach((client: LogicalRpcTransport) => {
+      client.getExecutionHostRouter().clear();
       client.onStateChange = () => {};
       client.close();
     });
@@ -474,6 +573,7 @@ export class HostConnectionService {
     this.dialService.clearBackgroundTimers();
     this.notificationSync.clearBackgroundTimers();
     this.clientEventsSync.clearBackgroundTimers();
+    this.clearAllRelayEventTimers();
     this.relayLease.armBackgroundGraceTimers((): boolean => !this.foreground && !this.shuttingDown);
   }
 
@@ -523,10 +623,82 @@ export class HostConnectionService {
     }
   }
 
+  private clearRelayEventTimersForHost(hostId: string): void {
+    const hostsTimer = this.relayHostsChangedTimers.get(hostId);
+    if (hostsTimer !== undefined) {
+      clearTimeout(hostsTimer);
+      this.relayHostsChangedTimers.delete(hostId);
+    }
+    const prefix = hostId + '\0';
+    const staleRowKeys: string[] = [];
+    this.relayHostRowsChangedTimers.forEach((timer: number, key: string) => {
+      if (key.startsWith(prefix)) {
+        clearTimeout(timer);
+        staleRowKeys.push(key);
+      }
+    });
+    for (let i = 0; i < staleRowKeys.length; i++) {
+      this.relayHostRowsChangedTimers.delete(staleRowKeys[i]);
+    }
+  }
+
+  private clearAllRelayEventTimers(): void {
+    this.relayHostsChangedTimers.forEach((timer: number) => clearTimeout(timer));
+    this.relayHostsChangedTimers.clear();
+    this.relayHostRowsChangedTimers.forEach((timer: number) => clearTimeout(timer));
+    this.relayHostRowsChangedTimers.clear();
+  }
+
+  private scheduleRelayHostsChanged(hostId: string): void {
+    const existing = this.relayHostsChangedTimers.get(hostId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+    }
+    const timer = setTimeout(() => {
+      this.relayHostsChangedTimers.delete(hostId);
+      if (!this.shuttingDown && this.foreground && !this.removed.has(hostId)) {
+        void this.refreshRelayedServers(hostId).catch(() => {});
+      }
+    }, RELAY_EVENT_COALESCE_MS);
+    this.relayHostsChangedTimers.set(hostId, timer);
+  }
+
+  private scheduleRelayHostRowsChanged(hostId: string, serverHostId: string): void {
+    if (!isRuntimeExecutionHostId(serverHostId)) {
+      this.scheduleRelayHostsChanged(hostId);
+      return;
+    }
+    const key = hostId + '\0' + serverHostId;
+    const existing = this.relayHostRowsChangedTimers.get(key);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+    }
+    const timer = setTimeout(() => {
+      this.relayHostRowsChangedTimers.delete(key);
+      if (!this.shuttingDown && this.foreground && !this.removed.has(hostId)) {
+        void this.refreshRelayedServerRows(hostId, serverHostId).catch(() => {});
+      }
+    }, RELAY_EVENT_COALESCE_MS);
+    this.relayHostRowsChangedTimers.set(key, timer);
+  }
+
   private getOrCreateLogical(hostId: string): LogicalRpcTransport {
     let logical = this.clients.get(hostId);
     if (!logical) {
       logical = new LogicalRpcTransport();
+      const unsubEvents = logical.addClientEventListener((event: Record<string, Object>) => {
+        if (this.shuttingDown || !this.foreground || this.removed.has(hostId)) {
+          return;
+        }
+        const type = typeof event['type'] === 'string' ? (event['type'] as string) : '';
+        if (type === 'relayHostsChanged') {
+          this.scheduleRelayHostsChanged(hostId);
+        } else if (type === 'relayHostRowsChanged') {
+          const serverHostId = typeof event['hostId'] === 'string' ? (event['hostId'] as string) : '';
+          this.scheduleRelayHostRowsChanged(hostId, serverHostId);
+        }
+      });
+      this.relayClientEventUnsubs.set(hostId, unsubEvents);
       logical.onStateChange = (state: ConnectionState) => {
         if (this.clients.get(hostId) !== logical) {
           return;

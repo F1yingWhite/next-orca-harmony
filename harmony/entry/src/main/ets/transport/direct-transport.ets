@@ -12,7 +12,15 @@ import { concat } from '../security/byte-codec';
 import { PairingOffer } from '../security/pairing-codec';
 import { E2eeV2Codec } from '../security/e2ee-v2-codec';
 import { RpcRefusal, RpcResponse } from '../protocol/reply-readers';
-import { classifyDirectPath, ConnectionPath, ConnectionState, PhysicalTransport, StreamListener } from './transport-types';
+import {
+  classifyDirectPath,
+  ConnectionPath,
+  ConnectionState,
+  isRuntimeExecutionHostId,
+  PhysicalTransport,
+  RpcEnvelopeFields,
+  StreamListener
+} from './transport-types';
 import { LivenessWatchdog } from './liveness-watchdog';
 import { appLifecycleBus } from './network-monitor';
 import { t } from '../i18n/harmony-i18n';
@@ -36,6 +44,21 @@ const CAPABILITY_ADVERT_RETRY_DELAY_MS = 600;
 const DEFAULT_RPC_TIMEOUT_MS = 30000;
 const STREAM_OPEN_TIMEOUT_MS = 15000;
 const DIRECT_ERROR_CLOSE_GRACE_MS = 250;
+const RELAY_HOST_ROWS_CHANGED_CAPABILITY = 'mobile.relay-host-rows-changed-event.v1';
+const BINARY_CHANNEL_KIND = 0x6d;
+const BINARY_CHANNEL_VERSION = 1;
+const BINARY_CHANNEL_OPCODE_DATA = 1;
+const BINARY_CHANNEL_HEADER_BYTES = 8;
+
+function buildAdvertisedClientCapabilities(): string[] {
+  const out: string[] = chatCapabilities.slice();
+  if (!out.includes(RELAY_HOST_ROWS_CHANGED_CAPABILITY)) {
+    out.push(RELAY_HOST_ROWS_CHANGED_CAPABILITY);
+  }
+  return out;
+}
+
+const CLIENT_ADVERTISED_CAPABILITIES: string[] = buildAdvertisedClientCapabilities();
 
 function shouldBypassSystemProxy(endpoint: string, pathHint?: ConnectionPath): boolean {
   if (pathHint === 'lan' || pathHint === 'tailscale') {
@@ -87,6 +110,7 @@ interface PendingRequest {
 interface ActiveStream {
   method: string;
   params: Object;
+  envelope?: RpcEnvelopeFields;
   listener: StreamListener | null;
   timeout: number;
   subscriptionId: string | null;
@@ -517,7 +541,7 @@ export class DirectTransport implements PhysicalTransport {
   }
 
   protected async finishCapabilityAdvertisement(): Promise<void> {
-    const capabilityParams: Record<string, Object> = { 'clientCapabilities': chatCapabilities };
+    const capabilityParams: Record<string, Object> = { 'clientCapabilities': CLIENT_ADVERTISED_CAPABILITIES };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const resp = await this.requestWithTimeout(
@@ -579,7 +603,12 @@ export class DirectTransport implements PhysicalTransport {
     }
   }
 
-  subscribe(method: string, params: Object, listener: StreamListener): string {
+  subscribe(
+    method: string,
+    params: Object,
+    listener: StreamListener,
+    envelope?: RpcEnvelopeFields
+  ): string {
     if (!this.authenticated || !this.socket || !this.codec) {
       throw new RpcRefusal(t('transport.connection.desktopDisconnected'), 'disconnected', false);
     }
@@ -590,6 +619,9 @@ export class DirectTransport implements PhysicalTransport {
       'method': method,
       'params': params
     };
+    if (envelope && isRuntimeExecutionHostId(envelope.executionHost)) {
+      request['executionHost'] = envelope.executionHost as string;
+    }
     const paramsRec = params as Record<string, Object>;
     const terminal = method === 'terminal.subscribe' && typeof paramsRec['terminal'] === 'string'
       ? paramsRec['terminal'] as string : null;
@@ -616,6 +648,7 @@ export class DirectTransport implements PhysicalTransport {
     const stream: ActiveStream = {
       method,
       params,
+      envelope,
       listener,
       timeout,
       subscriptionId: null,
@@ -650,9 +683,15 @@ export class DirectTransport implements PhysicalTransport {
     return id;
   }
 
-  request(method: string, params?: Object, listener?: StreamListener, timeoutMs?: number): Promise<RpcResponse> {
+  request(
+    method: string,
+    params?: Object,
+    listener?: StreamListener,
+    timeoutMs?: number,
+    envelope?: RpcEnvelopeFields
+  ): Promise<RpcResponse> {
     const resolvedTimeout = timeoutMs !== undefined && timeoutMs > 0 ? timeoutMs : DEFAULT_RPC_TIMEOUT_MS;
-    return this.requestWithTimeout(method, params, resolvedTimeout, listener, false);
+    return this.requestWithTimeout(method, params, resolvedTimeout, listener, false, envelope);
   }
 
   protected requestWithTimeout(
@@ -660,7 +699,8 @@ export class DirectTransport implements PhysicalTransport {
     params: Object | undefined,
     timeoutMs: number,
     listener?: StreamListener,
-    isProbe: boolean = false
+    isProbe: boolean = false,
+    envelope?: RpcEnvelopeFields
   ): Promise<RpcResponse> {
     if (!this.authenticated || !this.socket || !this.codec) {
       return Promise.reject(new RpcRefusal(t('transport.connection.desktopDisconnected'), 'disconnected', false));
@@ -671,6 +711,9 @@ export class DirectTransport implements PhysicalTransport {
       'deviceToken': this.offer!.deviceToken,
       'method': method
     };
+    if (envelope && isRuntimeExecutionHostId(envelope.executionHost)) {
+      request['executionHost'] = envelope.executionHost as string;
+    }
     if (method === 'orchestration.approvalAnswer') {
       request['orchestrationContractVersion'] = workerContract;
     }
@@ -734,10 +777,10 @@ export class DirectTransport implements PhysicalTransport {
       }
       const unsubReq = buildRequestStreamUnsubscribe(stream.method, stream.params, requestId);
       if (unsubReq) {
-        await this.request(unsubReq.method, unsubReq.params as Object);
+        await this.request(unsubReq.method, unsubReq.params as Object, undefined, undefined, stream.envelope);
       } else if (stream.subscriptionId && !stream.terminal) {
         const params: NotificationUnsubscribeParams = { subscriptionId: stream.subscriptionId };
-        await this.request('notifications.unsubscribe', params);
+        await this.request('notifications.unsubscribe', params, undefined, undefined, stream.envelope);
       }
       return;
     }
@@ -894,7 +937,7 @@ export class DirectTransport implements PhysicalTransport {
               v: 2,
               transcriptHashB64: this.codec.transcriptHashB64(),
               deviceToken: this.offer!.deviceToken,
-              clientCapabilities: chatCapabilities
+              clientCapabilities: CLIENT_ADVERTISED_CAPABILITIES
             }
           : {
               type: 'e2ee_auth',
@@ -1033,17 +1076,29 @@ export class DirectTransport implements PhysicalTransport {
     }
     this.decryptFailures = 0;
     this.noteInboundFrame();
-    if (plaintext.length < 16 || plaintext[0] !== 0x74 || plaintext[1] !== 1) {
+    let terminalBytes = plaintext;
+    if (
+      terminalBytes.length >= BINARY_CHANNEL_HEADER_BYTES &&
+      terminalBytes[0] === BINARY_CHANNEL_KIND &&
+      terminalBytes[1] === BINARY_CHANNEL_VERSION &&
+      terminalBytes[3] === 0
+    ) {
+      if (terminalBytes[2] !== BINARY_CHANNEL_OPCODE_DATA) {
+        return;
+      }
+      terminalBytes = terminalBytes.subarray(BINARY_CHANNEL_HEADER_BYTES);
+    }
+    if (terminalBytes.length < 16 || terminalBytes[0] !== 0x74 || terminalBytes[1] !== 1) {
       return;
     }
-    const view = new DataView(plaintext.buffer, plaintext.byteOffset, plaintext.byteLength);
+    const view = new DataView(terminalBytes.buffer, terminalBytes.byteOffset, terminalBytes.byteLength);
     const opcode = view.getUint8(2);
     const streamId = view.getUint32(4, true);
     const listener = this.terminalListeners.get(streamId);
     if (!listener) {
       return;
     }
-    const payload = plaintext.subarray(16);
+    const payload = terminalBytes.subarray(16);
     if (opcode === 1) {
       let decoder = this.outputDecoders.get(streamId);
       if (!decoder) {

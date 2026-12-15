@@ -94,6 +94,9 @@ export struct RichComposer {
   @Param composerEnabled: boolean = true;
   @Param isDictating: boolean = false;
   @Param supportsDictation: boolean = true;
+  @Param dictationEngine: 'local' | 'desktop' = 'local';
+  @Param desktopDictationAvailable: boolean = false;
+  @Param isDictationTranscribing: boolean = false;
   @Param supportsAttachments: boolean = true;
   @Param showRawSend: boolean = false;
   @Param quickCommands: QuickSlashCommand[] = [];
@@ -118,6 +121,7 @@ export struct RichComposer {
   @Event onRemoveAttachment: (uri: string) => void = () => {};
   @Event onRequestThumbnailRestore: (item: PickedAttachment) => void = () => {};
   @Event onToggleDictation: () => void = () => {};
+  @Event onToggleDictationEngine: () => void = () => {};
   @Event onTriggerQuickCommand: (command: QuickSlashCommand) => void = () => {};
   @Event onOpenQuickCommandsSheet: () => void = () => {};
   @Event onSelectionChange: (start: number, end: number) => void = () => {};
@@ -178,8 +182,13 @@ export struct RichComposer {
     if (this.placeholder) {
       return this.placeholder;
     }
+    if (this.isDictationTranscribing) {
+      return t('session.composer.transcribingPlaceholder');
+    }
     if (this.isDictating) {
-      return t('session.composer.listeningPlaceholder');
+      return this.dictationEngine === 'desktop'
+        ? t('session.composer.listeningDesktopPlaceholder')
+        : t('session.composer.listeningPlaceholder');
     }
     return t('session.composer.askPlaceholder');
   }
@@ -1070,14 +1079,22 @@ export struct RichComposer {
           if (this.supportsDictation) {
             Button({ type: ButtonType.Circle }) {
               Stack({ alignContent: Alignment.Center }) {
-                SymbolGlyph(this.isDictating ? OrcaIcons.VOICE_STOP : OrcaIcons.VOICE)
-                  .fontSize(this.isDictating ? OrcaIconSize.SM : OrcaIconSize.LG)
-                  .fontColor([
-                    this.isDictating
-                      ? $r('app.color.orca_on_destructive')
-                      : $r('app.color.orca_foreground')
-                  ])
-                  .symbolEffect(new PulseSymbolEffect(), this.isDictating)
+                if (this.isDictationTranscribing) {
+                  OrcaActivityGlyph({
+                    state: 'working',
+                    glyphSize: OrcaIconSize.SM,
+                    accentColor: $r('app.color.orca_foreground')
+                  })
+                } else {
+                  SymbolGlyph(this.isDictating ? OrcaIcons.VOICE_STOP : OrcaIcons.VOICE)
+                    .fontSize(this.isDictating ? OrcaIconSize.SM : OrcaIconSize.LG)
+                    .fontColor([
+                      this.isDictating
+                        ? $r('app.color.orca_on_destructive')
+                        : $r('app.color.orca_foreground')
+                    ])
+                    .symbolEffect(new PulseSymbolEffect(), this.isDictating)
+                }
               }
               .width('100%')
               .height('100%')
@@ -1092,8 +1109,8 @@ export struct RichComposer {
                 : $r('app.color.orca_composer_control')
             )
             .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-            .enabled(this.composerEnabled && !this.sending)
-            .opacity(this.composerEnabled && !this.sending ? 1 : OrcaFeedback.DISABLED_OPACITY)
+            .enabled(this.composerEnabled && !this.sending && !this.isDictationTranscribing)
+            .opacity(this.composerEnabled && !this.sending && !this.isDictationTranscribing ? 1 : OrcaFeedback.DISABLED_OPACITY)
             .responseRegion({ x: -3, y: -3, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({
@@ -1109,9 +1126,21 @@ export struct RichComposer {
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
             .hoverEffect(HoverEffect.Scale)
             .accessibilityText(
-              this.isDictating
-                ? t('session.composer.stopDictation')
-                : t('session.composer.startDictation')
+              this.isDictationTranscribing
+                ? t('session.composer.transcribingPlaceholder')
+                : (this.isDictating
+                  ? t('session.composer.stopDictation')
+                  : (this.dictationEngine === 'desktop'
+                    ? t('session.composer.startDesktopDictation')
+                    : t('session.composer.startDictation')))
+            )
+            .gesture(
+              LongPressGesture({ repeat: false }).onAction(() => {
+                if (!this.isDictating && !this.isDictationTranscribing) {
+                  systemKits.haptics.impact('selection');
+                  this.onToggleDictationEngine();
+                }
+              })
             )
             .onClick(() => {
               systemKits.haptics.impact('light');
