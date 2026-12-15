@@ -672,6 +672,10 @@
       "waitForStart": "Espere a que el agente termine de iniciarse.",
       "writeFailed": "Orca no pudo entregar este mensaje al agente, así que no se envió."
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "Comando rápido",
+      "inserted": "{{label}} insertado"
+    },
     "smartKeys": {
       "always": "Siempre",
       "answer": "Responder",

@@ -102,6 +102,8 @@ export function draftToQuickCommand(
 
 export function supportsTerminalAgentQuickCommand(id: string): boolean
 
+export function canForkChatToTerminal(agent: string, hostCapabilities: string[]): boolean
+
 export function terminalChatAction(row: object, capabilities: string[], readable: boolean): string
 
 export function terminalTranscriptReadable(
@@ -134,7 +136,7 @@ export const phoneKeyRows: {
   functionKeys: string[]
 }
 
-export function phoneKey(id: string, ctrl?: boolean, alt?: boolean): KeyEntry
+export function phoneKey(id: string, ctrl?: boolean, alt?: boolean, shift?: boolean): KeyEntry
 
 export function createTerminalOutputAck(args: {
   client: { sendRequest(method: string, params?: object): Promise<object> }
@@ -185,6 +187,7 @@ export function createTerminalWebViewPendingMessages(
   queue(msg: Record<string, object>): void
 }
 
+export const AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY: string
 export const TERMINAL_ORDERED_INPUT_CAPABILITY: string
 
 export const TERMINAL_ORDERED_INPUT_MAX_BYTES: number

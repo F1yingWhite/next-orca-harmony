@@ -660,6 +660,10 @@
       "waitForStart": "에이전트가 시작을 마칠 때까지 기다리세요.",
       "writeFailed": "Orca가 이 메시지를 에이전트에 전달하지 못해 전송되지 않았습니다."
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "빠른 명령어",
+      "inserted": "{{label}} 삽입됨"
+    },
     "smartKeys": {
       "always": "항상",
       "answer": "답변",

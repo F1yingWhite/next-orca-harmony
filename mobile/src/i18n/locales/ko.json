@@ -3706,6 +3706,7 @@
       "longerPromptsNeedNewerOrca": "이 컴퓨터에는 너무 깁니다. 더 긴 프롬프트에는 더 최신 버전이 필요합니다."
     },
     "quickCommandLaunch": {
+      "inserted": "{{label}} 삽입됨",
       "defaultLabel": "빠른 명령어",
       "editBeforeRunning": "실행하기 전에 이 빠른 명령어를 편집하세요.",
       "runFailed": "{{label}}을(를) 실행하지 못했습니다."

@@ -8,7 +8,6 @@ import { reflow } from '../viewport/reflow'
 import { resumeTerminalDataReplyAuthority } from '../engine/query-reply'
 import { applyChromeColors, repositionOverlay } from '../selection/selection-overlay'
 import { cancelSelect } from '../selection/selection-mode'
-import { resetEvictionCounter } from '../selection/selection-state-and-eviction'
 import { applyTerminalTheme } from '../engine/terminal-theme'
 import { applyTerminalHostSettings } from '../engine/terminal-host-settings'
 import { init, resize, write } from '../engine/terminal-init'
@@ -138,7 +137,6 @@ export function handleMsg(scope: TerminalDocumentScope, msg: TerminalHostMessage
     }
     emitModesIfChanged(scope)
     emitKeyboardAvoidanceMetrics(scope)
-    resetEvictionCounter(scope)
     if (scope.selMode === 'select') {
       notify(scope, { type: 'selection-evicted' })
       cancelSelect(scope)

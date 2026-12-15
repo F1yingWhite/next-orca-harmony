@@ -37,6 +37,7 @@ export {
   botAccessRequestsFromReply
 } from './bot-rows'
 export {
+  canForkChatToTerminal,
   terminalChatAction,
   terminalTranscriptReadable,
   continueTerminalChat

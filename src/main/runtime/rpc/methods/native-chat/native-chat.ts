@@ -63,12 +63,10 @@ function pageForClient(
   agent?: string
 ): NativeChatTranscriptPage {
   const isOpenCode = resolveNativeChatTranscriptAgent(agent) === 'opencode'
-  const sanitized = (isOpenCode ? messages : windowTranscript(messages, limit)).map((message) =>
-    sanitizeMessage(message, clientKind)
-  )
+  const sanitize = (message: NativeChatMessage) => sanitizeMessage(message, clientKind)
   return isOpenCode
-    ? boundNativeChatRpcPageByBytes(sanitized, hasMore, beforeOffset)
-    : { messages: sanitized, hasMore, beforeOffset }
+    ? boundNativeChatRpcPageByBytes(messages, hasMore, beforeOffset, sanitize)
+    : { messages: windowTranscript(messages, limit).map(sanitize), hasMore, beforeOffset }
 }
 
 /** Where the first page starts for a client holding `resumeAfter`; its offset and timestamp catch a rewritten file. */

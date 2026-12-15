@@ -3686,6 +3686,7 @@
       "longerPromptsNeedNewerOrca": "このコンピューターには長すぎます。長いプロンプトには新しいバージョンが必要です。"
     },
     "quickCommandLaunch": {
+      "inserted": "{{label}} を挿入しました",
       "defaultLabel": "クイックコマンド",
       "editBeforeRunning": "実行前にこのクイックコマンドを編集してください。",
       "runFailed": "「{{label}}」を実行できませんでした。"

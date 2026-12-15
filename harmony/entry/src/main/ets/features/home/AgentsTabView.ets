@@ -158,6 +158,7 @@ struct AgentBucketSectionHeader {
 
 @ComponentV2
 struct AgentBucketCardList {
+  @Param compact: boolean = false;
   @Param store: AppStore = new AppStore();
   @Param bucketKey: string = '';
   @Param fallbackBreakpoint: BreakpointType = 'sm';
@@ -190,6 +191,7 @@ struct AgentBucketCardList {
                 Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 44 })
               }
               AgentRowItem({
+                compact: this.compact,
                 store: this.store,
                 row: row,
                 isChild: false,
@@ -230,6 +232,7 @@ function agentRowId(row: HomeRow): string {
 
 @ComponentV2
 struct AgentRowItem {
+  @Param compact: boolean = false;
   @Param store: AppStore = new AppStore();
   @Param row: HomeRow = EMPTY_AGENT_ROW;
   @Param isChild: boolean = false;
@@ -348,6 +351,59 @@ struct AgentRowItem {
     }
   }
 
+  @Builder
+  private rowActions() {
+    if (this.row.forked) {
+      Text(t('home.harmony.fork'))
+        .fontSize($r('app.float.orca_badge_size'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.orca_muted'))
+        .backgroundColor($r('app.color.orca_accent'))
+        .borderRadius(OrcaRadius.PILL)
+        .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
+    }
+    if ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) {
+      OrcaActivityPill({
+        state: 'needs_you',
+        label: String(this.row.needsYou),
+        solid: true,
+        compact: true
+      })
+    } else if (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) {
+      OrcaActivityPill({
+        state: normalizeOrcaLiveState(this.row.state),
+        label: this.row.stateWord || '',
+        compact: true
+      })
+    }
+    if (this.row.unread && this.row.hostId && !this.rowOffline()) {
+      Button({ type: ButtonType.Capsule }) {
+        Text(t('home.harmony.markRead'))
+          .fontSize($r('app.float.orca_badge_size'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.orca_blue'))
+          .maxLines(1)
+          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+      }
+        .height(32)
+        .padding({ left: 10, right: 10 })
+        .flexShrink(0)
+        .stateEffect(false)
+        .backgroundColor($r('app.color.orca_button_secondary_bg'))
+        .responseRegion({ x: -4, y: -6, width: '108%', height: OrcaTouch.ICON_BUTTON })
+        .hoverEffect(HoverEffect.Highlight)
+        .stateStyles({
+          normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
+          pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+        })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+        .onClick(() => {
+          this.store.kits?.haptics.impact('light');
+          void this.store.markAgentRead(this.row.hostId!, agentRowId(this.row), false);
+        })
+    }
+  }
+
   build() {
     Column() {
       Row({ space: 10 }) {
@@ -383,71 +439,23 @@ struct AgentRowItem {
               .fontSize(this.isChild ? $r('app.float.orca_code_size') : $r('app.float.orca_rowtitle_size'))
               .fontWeight((this.row.unread && !this.rowOffline()) ? FontWeight.Bold : FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
-              .maxLines(1)
+              .maxLines(this.compact ? 2 : 1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            if (getWindowMetrics().windowBreakpoint !== 'sm' && this.row.forked) {
-              Text(t('home.harmony.fork'))
-                .fontSize($r('app.float.orca_badge_size'))
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.orca_muted'))
-                .backgroundColor($r('app.color.orca_accent'))
-                .borderRadius(OrcaRadius.PILL)
-                .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
-            }
             if (this.row.age) {
               Text(this.row.age)
                 .fontSize($r('app.float.orca_meta_size'))
                 .fontColor($r('app.color.orca_muted'))
             }
-            if (getWindowMetrics().windowBreakpoint !== 'sm') {
-              if ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) {
-                OrcaActivityPill({
-                  state: 'needs_you',
-                  label: String(this.row.needsYou),
-                  solid: true,
-                  compact: true
-                })
-              } else if (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) {
-                OrcaActivityPill({
-                  state: normalizeOrcaLiveState(this.row.state),
-                  label: this.row.stateWord || '',
-                  compact: true
-                })
-              }
-              if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-                Button({ type: ButtonType.Capsule }) {
-                  Text(t('home.harmony.markRead'))
-                    .fontSize($r('app.float.orca_badge_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_blue'))
-                    .maxLines(1)
-                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                }
-                  .height(32)
-                  .padding({ left: 10, right: 10 })
-                  .flexShrink(0)
-                  .stateEffect(false)
-                  .backgroundColor($r('app.color.orca_button_secondary_bg'))
-                  .responseRegion({ x: -4, y: -6, width: '108%', height: OrcaTouch.ICON_BUTTON })
-                  .hoverEffect(HoverEffect.Highlight)
-                  .stateStyles({
-                    normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
-                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-                  })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-                  .onClick(() => {
-                    this.store.kits?.haptics.impact('light');
-                    void this.store.markAgentRead(this.row.hostId!, agentRowId(this.row), false);
-                  })
-              }
+            if (!this.compact) {
+              this.rowActions()
             }
           }
           .width('100%')
-          .constraintSize({ minHeight: (this.row.unread && this.row.hostId && !this.rowOffline() && getWindowMetrics().windowBreakpoint !== 'sm') ? 32 : 22 })
+          .constraintSize({ minHeight: (this.row.unread && this.row.hostId && !this.rowOffline() && !this.compact) ? 32 : 22 })
           .alignItems(VerticalAlign.Center)
 
           if (
-            getWindowMetrics().windowBreakpoint === 'sm' &&
+            this.compact &&
             (
               this.row.forked ||
               ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) ||
@@ -460,55 +468,7 @@ struct AgentRowItem {
               alignItems: ItemAlign.Center,
               space: { main: LengthMetrics.vp(OrcaSpacing.XSM), cross: LengthMetrics.vp(OrcaSpacing.XS) }
             }) {
-              if (this.row.forked) {
-                Text(t('home.harmony.fork'))
-                  .fontSize($r('app.float.orca_badge_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.orca_muted'))
-                  .backgroundColor($r('app.color.orca_accent'))
-                  .borderRadius(OrcaRadius.PILL)
-                  .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
-              }
-              if ((this.row.needsYou ?? 0) > 0 && !this.rowOffline()) {
-                OrcaActivityPill({
-                  state: 'needs_you',
-                  label: String(this.row.needsYou),
-                  solid: true,
-                  compact: true
-                })
-              } else if (!this.rowOffline() && (this.row.state === 'working' || this.row.state === 'monitoring' || this.row.state === 'running')) {
-                OrcaActivityPill({
-                  state: normalizeOrcaLiveState(this.row.state),
-                  label: this.row.stateWord || '',
-                  compact: true
-                })
-              }
-              if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-                Button({ type: ButtonType.Capsule }) {
-                  Text(t('home.harmony.markRead'))
-                    .fontSize($r('app.float.orca_badge_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_blue'))
-                    .maxLines(1)
-                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                }
-                  .height(30)
-                  .padding({ left: 10, right: 10 })
-                  .flexShrink(0)
-                  .stateEffect(false)
-                  .backgroundColor($r('app.color.orca_button_secondary_bg'))
-                  .responseRegion({ x: -4, y: -7, width: '108%', height: OrcaTouch.ICON_BUTTON })
-                  .hoverEffect(HoverEffect.Highlight)
-                  .stateStyles({
-                    normal: { .backgroundColor($r('app.color.orca_button_secondary_bg')) },
-                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-                  })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-                  .onClick(() => {
-                    this.store.kits?.haptics.impact('light');
-                    void this.store.markAgentRead(this.row.hostId!, agentRowId(this.row), false);
-                  })
-              }
+              this.rowActions()
             }
             .width('100%')
           }
@@ -636,6 +596,7 @@ struct AgentRowItem {
               Column() {
                 Divider().color($r('app.color.orca_border')).strokeWidth(0.5).margin({ left: 42 })
                 AgentRowItem({
+                  compact: this.compact,
                   store: this.store,
                   row: worker,
                   isChild: true,
@@ -914,6 +875,7 @@ export struct AgentsTabView {
                   }) {
                     ListItem() {
                       AgentBucketCardList({
+                        compact: this.inSplitPane,
                         store: this.store,
                         bucketKey: bucketItem.item.key,
                         fallbackBreakpoint: this.breakpoint,
@@ -967,6 +929,7 @@ export struct AgentsTabView {
                             Column() {
                               Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 44 })
                               AgentRowItem({
+                                compact: this.inSplitPane,
                                 store: this.store,
                                 row: row,
                                 isChild: false,

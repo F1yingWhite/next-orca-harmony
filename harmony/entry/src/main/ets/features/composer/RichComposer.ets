@@ -689,7 +689,10 @@ export struct RichComposer {
         })
           .id(this.composerId)
           .width('100%')
-          .constraintSize({ minHeight: 44, maxHeight: 140 })
+          .constraintSize({
+            minHeight: OrcaTouch.ICON_BUTTON,
+            maxHeight: this.paneCompact && this.keyboardHeightVp > 0 ? 96 : 140
+          })
           .fontSize($r('app.float.orca_field_size'))
           .fontColor($r('app.color.orca_foreground'))
           .placeholderColor($r('app.color.orca_text_tertiary'))
@@ -861,7 +864,7 @@ export struct RichComposer {
                   .maxLines(1)
                   .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .constraintSize({ minWidth: 0, maxWidth: 150 })
+                  .constraintSize({ minWidth: 0, maxWidth: this.paneCompact ? 96 : 150 })
                   .flexShrink(1)
               }
               .width('auto')
@@ -1140,7 +1143,12 @@ export struct RichComposer {
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .padding({ left: 10, right: 10, top: OrcaSpacing.XSM, bottom: OrcaSpacing.SM })
+      .padding({
+        left: this.paneCompact ? OrcaSpacing.XSM : 10,
+        right: this.paneCompact ? OrcaSpacing.XSM : 10,
+        top: OrcaSpacing.XSM,
+        bottom: OrcaSpacing.SM
+      })
       .borderRadius(OrcaRadius.FLOATING)
       .backgroundColor($r('app.color.orca_composer_surface'))
       .border({

@@ -3814,6 +3814,7 @@
       "longerPromptsNeedNewerOrca": "Demasiado largo para este equipo. Los prompts más largos requieren una versión más reciente."
     },
     "quickCommandLaunch": {
+      "inserted": "{{label}} insertado",
       "defaultLabel": "Comando rápido",
       "editBeforeRunning": "Edita este comando rápido antes de ejecutarlo",
       "runFailed": "No se pudo ejecutar {{label}}"

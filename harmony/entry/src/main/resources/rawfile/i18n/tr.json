@@ -672,6 +672,10 @@
       "waitForStart": "Ajanın başlatılmasının tamamlanmasını bekleyin.",
       "writeFailed": "Orca bu mesajı ajana iletemediği için mesaj gönderilmedi."
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "Hızlı komut",
+      "inserted": "{{label}} eklendi"
+    },
     "smartKeys": {
       "always": "Her zaman",
       "answer": "Yanıt",

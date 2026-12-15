@@ -36,11 +36,13 @@ import { I18nParams, t } from '../../i18n/harmony-i18n';
 import {
   activeSessionTabOf,
   BotChatEntry,
+  canForkChatToTerminal,
   chatAgents,
   ChatStreamingRowSummary,
   deriveChatStreamingPreview,
   HomeRow,
   insertDictationText,
+  AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY,
   isMarkdownFilePath,
   MobileDictationAnchor,
   QuestionAnswer,
@@ -116,6 +118,15 @@ import { NewAgentChatSheetView, UnifiedPanelSheetView } from './SessionPanelShee
 // NavPathStack.replacePathByName never tears down the newly mounted session's chat stream.
 let latestSessionScreenMountToken: number = 0;
 
+interface ChatTerminalPair {
+  hostId: string;
+  workspace: string;
+  chatId: string;
+  providerId: string;
+  terminalId: string;
+  handle: string;
+}
+
 @ComponentV2
 export struct SessionScreen {
   @Param store: AppStore = new AppStore();
@@ -139,6 +150,7 @@ export struct SessionScreen {
 
   @Local private terminalMode: string = 'auto';
   @Local private chatAction: string = '';
+  @Local private chatTerminalPair: ChatTerminalPair | null = null;
   @Local private workerKept: boolean = false;
   @Local private splitHandle: string = '';
   @Local private paneWidth: number = 360;
@@ -1187,7 +1199,8 @@ export struct SessionScreen {
     const caps = this.store.service?.capabilities.get(host.id) ?? [];
     try {
       const state = await readTerminalDisplayState(client, tab, this.store.selectedWorkspace, caps);
-      if (revision !== this.terminalRevision) {
+      if (revision !== this.terminalRevision || this.store.currentSession?.terminal !== tab.terminal ||
+        this.store.currentHost?.id !== host.id) {
         return;
       }
       if (state.terminalMode) {
@@ -1214,11 +1227,49 @@ export struct SessionScreen {
     if (!session || session.terminal || !session.providerId || !this.workspaceMenuAllowed()) {
       return false;
     }
-    if (session.agent !== 'claude' && session.agent !== 'codex') {
-      return false;
+    return canForkChatToTerminal(session.agent, this.store.service?.capabilities.get(hostId) ?? []);
+  }
+
+  private pairedTab(): SessionTab | undefined {
+    const pair = this.chatTerminalPair;
+    const tab = this.store.currentSession;
+    if (!pair || !tab || pair.hostId !== this.store.currentHost?.id || pair.workspace !== this.store.selectedWorkspace) {
+      return undefined;
     }
-    const caps = this.store.service?.capabilities.get(hostId) ?? [];
-    return caps.includes('session.tabs.chatForkCli.v1');
+    if (tab.id === pair.chatId && tab.providerId === pair.providerId && !tab.terminal) {
+      return this.store.sessions.find((item: SessionTab) => item.id === pair.terminalId && item.terminal === pair.handle);
+    }
+    if (tab.id === pair.terminalId && tab.terminal === pair.handle) {
+      return this.store.sessions.find((item: SessionTab) => item.id === pair.chatId && item.providerId === pair.providerId && !item.terminal);
+    }
+    return undefined;
+  }
+
+  private switchChatSurface(): void {
+    const tab = this.store.currentSession;
+    if (!tab || this.terminalPanelBusy || !this.store.connectedIds.includes(this.store.currentHost?.id ?? '')) {
+      return;
+    }
+    const paired = this.pairedTab();
+    if (paired) {
+      this.splitHandle = '';
+      this.chatAction = '';
+      this.store.prepareSession(paired);
+      if (paired.terminal) {
+        void this.readTerminalState(paired);
+      }
+    } else if (this.canContinueInTerminal()) {
+      void this.runTerminalAction('continueInTerminal');
+    } else if (tab.terminal && tab.providerId && this.chatAction === 'toggle') {
+      if (this.store.chatMode) {
+        this.store.stopChat();
+      } else {
+        this.store.startChat();
+      }
+    } else {
+      return;
+    }
+    systemKits.haptics.impact('selection');
   }
 
   private canRenameChatSession(): boolean {
@@ -1228,7 +1279,7 @@ export struct SessionScreen {
       return false;
     }
     const caps = this.store.service?.capabilities.get(hostId) ?? [];
-    return caps.includes('agentSession.phoneRename.v1') || caps.includes('agentSession.rename.v1');
+    return caps.includes(AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY);
   }
 
   private canCloseCurrentTab(): boolean {
@@ -1397,7 +1448,9 @@ export struct SessionScreen {
     const workspace = this.store.selectedWorkspace;
     const ws = this.store.workspaces.find((item: Workspace) => item.id === workspace);
     const caps = this.store.service?.capabilities.get(host.id) ?? [];
-    const isCurrent = (): boolean => revision === this.terminalRevision && this.store.currentSession !== null;
+    const sourceKey = this.trackedSessionKey;
+    const isCurrent = (): boolean => revision === this.terminalRevision && this.store.currentSession !== null &&
+      ((action !== 'continueInTerminal' && action !== 'rename') || sourceKey === this.trackedSessionKey);
     if (isHistoryAction) {
       this.historyBusy = true;
       this.historyError = '';
@@ -1496,32 +1549,22 @@ export struct SessionScreen {
           return;
         }
         const created = await createTerminalTabOnClient(client, workspace, tab.id, tab.providerId);
-        if (created.tabId) {
-          nextId = created.tabId;
+        if (!created.tabId) {
+          throw new Error(t('application.workspaceCreate.terminalListPending'));
         }
+        nextId = created.tabId;
       } else if (action === 'rename') {
         const trimmed = renameText.trim();
         await renameSessionOnClient(client, tab, trimmed);
         if (!tab.terminal && tab.providerId) {
-          if (isCurrent()) {
-            this.store.currentSession = new SessionTab(
-              tab.id,
-              trimmed,
-              tab.terminal,
-              tab.status,
-              tab.agent,
-              tab.providerId,
-              tab.transcriptPath,
-              tab.paneKey,
-              tab.keys,
-              tab.isActive,
-              tab.terminalTheme,
-              tab.raw
-            );
-            this.terminalPanelVisible = false;
-            this.store.notify();
+          if (!isCurrent()) {
+            return;
           }
+          this.store.sessionStore.updateChatTitle(trimmed);
+          this.terminalPanelVisible = false;
+          this.store.notify();
           if (this.resolvedActiveBot()) {
+            this.store.botDetailStore.refreshActiveBotDetailIfMatching(host.id);
             return;
           }
         }
@@ -1571,6 +1614,21 @@ export struct SessionScreen {
       }
       this.store.sessions = tabs;
       this.terminalPanelVisible = false;
+      if (action === 'continueInTerminal') {
+        const fork = tabs.find((item: SessionTab) => item.id === nextId && !!item.terminal);
+        if (!fork) {
+          throw new Error(t('application.workspaceCreate.terminalListPending'));
+        }
+        this.chatTerminalPair = {
+          hostId: host.id, workspace, chatId: tab.id, providerId: tab.providerId,
+          terminalId: fork.id, handle: fork.terminal
+        };
+        this.splitHandle = '';
+        this.chatAction = '';
+        this.store.prepareSession(fork);
+        void this.readTerminalState(fork);
+        return;
+      }
       const next = nextSession
         ? tabs.find((item: SessionTab) => item.providerId === nextSession)
         : (tabs.find((item: SessionTab) => item.id === nextId) ?? activeSessionTabOf(tabs));
@@ -1601,7 +1659,7 @@ export struct SessionScreen {
         }
       }
     } finally {
-      if (isCurrent()) {
+      if (revision === this.terminalRevision) {
         if (isHistoryAction) {
           this.historyBusy = false;
         } else if (isQuickAction) {
@@ -1948,6 +2006,9 @@ export struct SessionScreen {
         this.historyScope = scope;
         void this.runTerminalAction('history');
       },
+      onRenameCancel: () => {
+        this.terminalPanelVisible = false;
+      },
       onRenameSave: (newName: string) => void this.runTerminalAction('rename', [], undefined, newName),
       onSelectLayout: (layout: string) => {
         this.store.setSplitLayout(layout);
@@ -2273,6 +2334,8 @@ export struct SessionScreen {
           terminalMode: this.terminalMode,
           workerKept: this.workerKept,
           canContinueInTerminal: this.canContinueInTerminal(),
+          hasPairedTab: !!this.pairedTab(),
+          onSwitchSurface: () => this.switchChatSurface(),
           canRenameChatSession: this.canRenameChatSession(),
           workspaceMenuAllowed: this.workspaceMenuAllowed(),
           supportsAiVault: Boolean(
@@ -2563,7 +2626,7 @@ export struct SessionScreen {
                           hideInlineWorkParts: entry.hideInlineWorkParts,
                           suppressInlineWorkSummary: entry.suppressInlineWorkSummary,
                           showReplyActions: this.replyActionRowIds.has(entry.row.id),
-                          compactWidth: this.screenWidthVp > 0 && this.screenWidthVp < 360,
+                          compactWidth: this.paneCompact,
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
                           maskText: (text: string) => this.store.maskText(text),
@@ -2586,7 +2649,7 @@ export struct SessionScreen {
                       entry.row && this.replyActionRowIds.has(entry.row.id)
                         ? 1
                         : 0;
-                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.screenWidthVp > 0 && this.screenWidthVp < 360 ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
+                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.paneCompact ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                   })
                 }
                 .width('100%')
@@ -2922,20 +2985,7 @@ export struct SessionScreen {
       this.leaveDraftSheetBuilder(),
       orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
     )
-    .keyboardShortcut('t', [ModifierKey.CTRL], () => {
-      if (
-        this.store.currentSession?.terminal &&
-        this.chatAction === 'toggle' &&
-        Boolean(this.store.currentSession?.providerId)
-      ) {
-        systemKits.haptics.impact('selection');
-        if (this.store.chatMode) {
-          this.store.stopChat();
-        } else {
-          this.store.startChat();
-        }
-      }
-    })
+    .keyboardShortcut('t', [ModifierKey.CTRL], () => this.switchChatSurface())
     .keyboardShortcut(FunctionKey.ESC, [], () => {
       this.handleSessionEscapeKey();
     })

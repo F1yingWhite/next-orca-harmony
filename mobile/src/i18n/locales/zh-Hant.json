@@ -3686,6 +3686,7 @@
       "longerPromptsNeedNewerOrca": "對這台電腦來說太長。更長的提示詞需要更新的版本。"
     },
     "quickCommandLaunch": {
+      "inserted": "已插入「{{label}}」",
       "defaultLabel": "快速命令",
       "editBeforeRunning": "執行前請先編輯此快速命令",
       "runFailed": "無法執行 {{label}}"

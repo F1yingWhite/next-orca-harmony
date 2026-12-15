@@ -665,6 +665,10 @@
       "waitForStart": "Warten, bis der Agent vollständig gestartet ist.",
       "writeFailed": "Orca konnte diese Nachricht nicht an den Agenten übergeben, daher wurde sie nicht gesendet."
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "Schnellbefehl",
+      "inserted": "{{label}} eingefügt"
+    },
     "smartKeys": {
       "always": "Immer",
       "answer": "Antworten",

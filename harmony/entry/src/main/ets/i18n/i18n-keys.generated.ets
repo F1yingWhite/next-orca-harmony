@@ -1413,6 +1413,8 @@ export type HarmonyI18nKey =
   | "session.markdown.share"
   | "session.markdown.shareCode"
   | "session.markdown.shareMessage"
+  | "session.quickCommandLaunch.defaultLabel"
+  | "session.quickCommandLaunch.inserted"
   | "session.screen.agentHistory"
   | "session.screen.allowAutoClose"
   | "session.screen.alwaysShowFullMessages"
@@ -3603,6 +3605,8 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.markdown.share": "Share",
   "session.markdown.shareCode": "Share code",
   "session.markdown.shareMessage": "Share message",
+  "session.quickCommandLaunch.defaultLabel": "Quick command",
+  "session.quickCommandLaunch.inserted": "{{label}} inserted",
   "session.screen.agentHistory": "Agent history",
   "session.screen.allowAutoClose": "Allow auto-close",
   "session.screen.alwaysShowFullMessages": "Always show full messages",

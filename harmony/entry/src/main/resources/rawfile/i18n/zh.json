@@ -1692,6 +1692,10 @@
       "shareCode": "分享代码",
       "shareMessage": "分享消息"
     },
+    "quickCommandLaunch": {
+      "defaultLabel": "快捷命令",
+      "inserted": "已插入 {{label}}"
+    },
     "screen": {
       "agentHistory": "智能体历史",
       "allowAutoClose": "允许自动关闭",

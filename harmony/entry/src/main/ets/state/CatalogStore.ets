@@ -1,3 +1,10 @@
+import { AgentHostCounts } from '../application/feed-activity';
+import {
+  WorkspaceCardItem,
+  WorkspaceHostGroup,
+  WorkspaceHostInput,
+  WorkspaceProjection
+} from '../application/workspace-projection';
 import { HostConnectionService } from '../application/host-connection-service';
 import {
   mergePairedServerAskEntries,
@@ -8,17 +15,12 @@ import {
 import { RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
 import {
-  buildRecentWorkspaceItems,
-  buildWorkspaceGroups,
   createWorkspaceOnHost,
   loadRepoHooksSummary,
   loadReposForHost,
   RepoHooksSummary,
   suggestWorkspaceNameForHost,
-  WorkspaceCardItem,
-  WorkspaceCreateOutcome,
-  WorkspaceHostGroup,
-  WorkspaceHostInput
+  WorkspaceCreateOutcome
 } from '../application/workspace-create-service';
 import { t } from '../i18n/harmony-i18n';
 import {
@@ -119,7 +121,7 @@ export function connectionStateLabel(state: ConnectionState, language: string): 
 }
 
 export interface CatalogProjectionHooks {
-  getFeedAgents(): HomeRow[];
+  getAgentCounts(hostId: string): AgentHostCounts | undefined;
   getFeedBots(): HomeRow[];
   getAccessRequestCount(hostId: string): number;
   onBotHostRemoved(hostId: string): void;
@@ -185,8 +187,9 @@ export class CatalogStore {
     hideFolders: false,
     searchQuery: ''
   };
-  @Trace workspaceGroups: WorkspaceHostGroup[] = [];
-  @Trace recentWorkspaces: WorkspaceCardItem[] = [];
+  @Trace private workspaceProjection: WorkspaceProjection = new WorkspaceProjection(
+    () => this.workspaceHostInputs(), this.workspacesFilterState
+  );
   @Trace creatingWorkspace: boolean = false;
 
   // Host screen state
@@ -596,16 +599,21 @@ export class CatalogStore {
     this.catalogCache?.dispose();
   }
 
-  setPendingAgentActivity(key: string, change: PendingAgentActivity | null): void {
+  setPendingAgentActivity(keys: string[], change: PendingAgentActivity | null): void {
+    if (!keys.length) {
+      return;
+    }
+    const changed = new Set<string>(keys);
     const next: Record<string, PendingAgentActivity> = {};
-    const keys = Object.keys(this.pendingAgentActivity);
-    for (const k of keys) {
-      if (k !== key) {
+    for (const k of Object.keys(this.pendingAgentActivity)) {
+      if (!changed.has(k)) {
         next[k] = this.pendingAgentActivity[k];
       }
     }
     if (change) {
-      next[key] = change;
+      for (const key of keys) {
+        next[key] = change;
+      }
     }
     this.pendingAgentActivity = next;
   }
@@ -1006,24 +1014,17 @@ export class CatalogStore {
     return groups;
   }
 
-  private isActiveFeedAgentRow(row: HomeRow): boolean {
-    if (row.stale || row.offline) {
-      return false;
-    }
-    if ((row.needsYou ?? 0) > 0) {
-      return true;
-    }
-    return row.state === 'waiting' || row.state === 'blocked' || row.state === 'permission' ||
-      row.state === 'working' || row.state === 'monitoring';
+  private workspaceCount(hostId: string): number {
+    return this.filterWorkspacesForDemo(
+      (this.hostCatalogs.get(hostId) ?? []).filter((w: Workspace) => !w.raw['isArchived'])
+    ).length;
   }
 
   worktreeSummary(hostId: string): string {
-    const workspaces = this.filterWorkspacesForDemo(
-      (this.hostCatalogs.get(hostId) ?? []).filter((w: Workspace) => !w.raw['isArchived'])
-    );
-    const feedAgents = this.hooks ? this.hooks.getFeedAgents() : [];
-    const activeCount = feedAgents.filter((row: HomeRow) => row.hostId === hostId && this.isActiveFeedAgentRow(row)).length;
-    const total = workspaces.length;
+    return this.formatWorktreeSummary(this.workspaceCount(hostId), this.hooks?.getAgentCounts(hostId)?.active ?? 0);
+  }
+
+  private formatWorktreeSummary(total: number, activeCount: number): string {
     if (total === 0) {
       return activeCount > 0
         ? t('platform.state.worktreeEmptyActive', buildI18nParams('activeCount', activeCount))
@@ -1049,13 +1050,7 @@ export class CatalogStore {
   }
 
   hostNeedsYouCount(hostId: string): number {
-    let count = 0;
-    const feedAgents = this.hooks ? this.hooks.getFeedAgents() : [];
-    for (const row of feedAgents) {
-      if (row.hostId === hostId && !row.stale && !row.offline && (row.needsYou ?? 0) > 0) {
-        count += row.needsYou ?? 0;
-      }
-    }
+    let count = this.hooks?.getAgentCounts(hostId)?.needsYou ?? 0;
     const bots = this.filterHomeRowsForDemo(this.hostBotsByHost.get(hostId) ?? []);
     for (const bot of bots) {
       if (!bot.offline && (bot.needsYou ?? 0) > 0) {
@@ -1071,20 +1066,17 @@ export class CatalogStore {
   hostSummary(host: PairedHost): HostSummary {
     const connected = this.connectedIds.includes(host.id);
     const state: ConnectionState = this.hostStates.get(host.id) ?? (connected ? 'connected' : 'disconnected');
-    const workspaces = this.filterWorkspacesForDemo(
-      (this.hostCatalogs.get(host.id) ?? []).filter((w: Workspace) => !w.raw['isArchived'])
-    );
-    const feedAgents = this.hooks ? this.hooks.getFeedAgents() : [];
-    const activeCount = feedAgents.filter((row: HomeRow) => row.hostId === host.id && this.isActiveFeedAgentRow(row)).length;
+    const total = this.workspaceCount(host.id);
+    const activeCount = this.hooks?.getAgentCounts(host.id)?.active ?? 0;
     return {
       hostId: host.id,
       hostName: this.displayHostName(host.id, host.name),
       connected: connected,
       state: state,
       offlineSince: this.hostOfflineSince.get(host.id) ?? 0,
-      worktreeCount: workspaces.length,
+      worktreeCount: total,
       activeAgentCount: activeCount,
-      worktreeSummary: this.worktreeSummary(host.id),
+      worktreeSummary: this.formatWorktreeSummary(total, activeCount),
       machineLine: this.machineLine(host),
       needsYouCount: this.hostNeedsYouCount(host.id),
       latencyMs: this.hostLatencyMs.get(host.id)
@@ -1580,10 +1572,16 @@ export class CatalogStore {
     return inputs;
   }
 
+  get workspaceGroups(): WorkspaceHostGroup[] {
+    return this.workspaceProjection.groups;
+  }
+
+  get recentWorkspaces(): WorkspaceCardItem[] {
+    return this.workspaceProjection.recentWorkspaces;
+  }
+
   refreshWorkspacesTab(): void {
-    const inputs = this.workspaceHostInputs();
-    this.workspaceGroups = buildWorkspaceGroups(inputs, this.workspacesFilterState);
-    this.recentWorkspaces = buildRecentWorkspaceItems(inputs, this.workspacesFilterState);
+    this.workspaceProjection = new WorkspaceProjection(() => this.workspaceHostInputs(), this.workspacesFilterState);
   }
 
   async loadReposForHost(hostId: string, forceRefresh: boolean = false): Promise<RepoCatalogOption[]> {

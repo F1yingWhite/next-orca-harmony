@@ -61,6 +61,7 @@ export struct TerminalPanels {
   @Param historyScopePaths: string[] = [];
   @Param embedded: boolean = false;
 
+  @Event onRenameCancel: () => void = () => {};
   @Event onRenameSave: (newName: string) => void = () => {};
   @Event onSelectLayout: (layout: string) => void = () => {};
   @Event onClearSplit: () => void = () => {};
@@ -201,9 +202,13 @@ export struct TerminalPanels {
       if (!this.embedded || this.panelKind === 'editQuick') {
         OrcaSheetHeader({
           title: this.titleText(),
-          cancelLabel: this.panelKind === 'editQuick' ? t('terminal.panels.back') : '',
+          cancelLabel: this.panelKind === 'rename'
+            ? t('common.cancel')
+            : (this.panelKind === 'editQuick' ? t('terminal.panels.back') : ''),
           onCancel: () => {
-            if (this.panelKind === 'editQuick') {
+            if (this.panelKind === 'rename') {
+              this.onRenameCancel();
+            } else if (this.panelKind === 'editQuick') {
               this.onSwitchPanel('quick');
             }
           }

@@ -23,51 +23,69 @@ function oversizedRow(message: NativeChatMessage): NativeChatMessage {
 }
 
 function groupBytes(group: readonly NativeChatMessage[]): number {
-  return group.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)) + 1, 0)
-}
-
-function rowGroups(messages: readonly NativeChatMessage[]): NativeChatMessage[][] {
-  const groups: NativeChatMessage[][] = []
-  for (const message of messages) {
-    const last = groups.at(-1)
-    if (last && nativeChatMessagesShareTranscriptRow(last.at(-1)!, message)) {
-      last.push(message)
-    } else {
-      groups.push([message])
+  let bytes = 0
+  for (const message of group) {
+    bytes += Buffer.byteLength(JSON.stringify(message)) + 1
+    if (bytes > HISTORY_PAGE_CONTENT_BUDGET_BYTES) {
+      break
     }
   }
-  return groups
+  return bytes
+}
+
+function* rowGroups(messages: readonly NativeChatMessage[]): Generator<NativeChatMessage[]> {
+  let start = 0
+  for (let end = 1; end <= messages.length; end++) {
+    if (
+      end === messages.length ||
+      !nativeChatMessagesShareTranscriptRow(messages[end - 1], messages[end])
+    ) {
+      yield messages.slice(start, end)
+      start = end
+    }
+  }
 }
 
 export function boundNativeChatRpcPageByBytes(
   messages: readonly NativeChatMessage[],
   hasMore: boolean,
-  beforeOffset: number
+  beforeOffset: number,
+  sanitize: (message: NativeChatMessage) => NativeChatMessage
 ): { messages: NativeChatMessage[]; hasMore: boolean; beforeOffset: number } {
-  const groups = rowGroups(messages)
-  const kept: NativeChatMessage[][] = []
+  const selected: NativeChatMessage[] = []
   let bytes = 2
-  let retained = 0
-  for (const group of groups.toReversed()) {
+  let end = messages.length
+  // Walk backwards so discarded history never needs sanitizing or serializing.
+  while (end > 0) {
+    let start = end - 1
+    while (
+      start > 0 &&
+      nativeChatMessagesShareTranscriptRow(messages[start - 1], messages[start])
+    ) {
+      start--
+    }
+    const group = messages.slice(start, end).map(sanitize)
     const size = groupBytes(group)
-    if (kept.length === 0 && size > HISTORY_PAGE_CONTENT_BUDGET_BYTES) {
-      kept.push([oversizedRow(group[0])])
-      retained += group.length
+    if (!selected.length && size > HISTORY_PAGE_CONTENT_BUDGET_BYTES) {
+      selected.push(oversizedRow(group[0]))
+      end = start
       break
     }
     if (bytes + size > HISTORY_PAGE_CONTENT_BUDGET_BYTES) {
       break
     }
-    kept.push(group)
-    retained += group.length
+    for (let i = group.length - 1; i >= 0; i--) {
+      selected.push(group[i])
+    }
     bytes += size
+    end = start
   }
-  const selected = kept.toReversed().flat()
-  const dropped = retained < messages.length
+  selected.reverse()
+  const dropped = end > 0
   const cursor = selected[0]?.transcriptOffset
   // A legacy projection has no row cursor: explicitly omit the page rather than skip unseen history.
   if (dropped && cursor === undefined) {
-    return { messages: messages.length ? [oversizedRow(messages[0])] : [], hasMore, beforeOffset }
+    return { messages: [oversizedRow(messages[0])], hasMore, beforeOffset }
   }
   return {
     messages: selected,
@@ -83,9 +101,9 @@ export function nativeChatRpcAppendBatches(
   let batch: NativeChatMessage[] = []
   let bytes = 2
   for (const group of rowGroups(messages)) {
-    const bounded =
-      groupBytes(group) > HISTORY_PAGE_CONTENT_BUDGET_BYTES ? [oversizedRow(group[0])] : group
-    const size = groupBytes(bounded)
+    const groupSize = groupBytes(group)
+    const bounded = groupSize > HISTORY_PAGE_CONTENT_BUDGET_BYTES ? [oversizedRow(group[0])] : group
+    const size = bounded === group ? groupSize : groupBytes(bounded)
     if (batch.length > 0 && bytes + size > HISTORY_PAGE_CONTENT_BUDGET_BYTES) {
       batches.push(batch)
       batch = []
