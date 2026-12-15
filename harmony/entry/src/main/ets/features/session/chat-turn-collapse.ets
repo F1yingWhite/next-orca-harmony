@@ -1,12 +1,14 @@
-import { ChatRow } from '../../application/chat-transcript';
+import { ChatRow, ChatToolItem } from '../../application/chat-transcript';
 
-export type ChatTimelineEntryKind = 'row' | 'turnSummary';
+export type ChatTimelineEntryKind = 'row' | 'turnSummary' | 'toolRun';
 
 export interface ChatTimelineEntry {
   kind: ChatTimelineEntryKind;
   entryKey: string;
   turnKey: string;
   row?: ChatRow;
+  tools?: ChatToolItem[];
+  toolRunLive?: boolean;
   hideInlineWorkParts: boolean;
   suppressInlineWorkSummary: boolean;
   expanded: boolean;
@@ -38,8 +40,63 @@ interface TurnSegment {
 }
 
 const MAX_TRACKED_CHATS = 64;
+const MAX_TRACKED_TOOL_RUNS = 128;
 const fullMessageChats: Set<string> = new Set();
 const expandedTurnsByChat: Map<string, Set<string>> = new Map();
+const expandedToolRuns: Set<string> = new Set();
+const expandedToolItemsByRun: Map<string, Set<string>> = new Map();
+
+export function isToolRunExpanded(runKey: string): boolean {
+  return runKey.length > 0 && expandedToolRuns.has(runKey);
+}
+
+export function setToolRunExpanded(runKey: string, expanded: boolean): void {
+  if (!runKey) {
+    return;
+  }
+  if (expanded) {
+    if (expandedToolRuns.size >= MAX_TRACKED_TOOL_RUNS && !expandedToolRuns.has(runKey)) {
+      const oldest = expandedToolRuns.values().next().value as string | undefined;
+      if (oldest !== undefined) {
+        expandedToolRuns.delete(oldest);
+      }
+    }
+    expandedToolRuns.add(runKey);
+  } else {
+    expandedToolRuns.delete(runKey);
+  }
+}
+
+export function getExpandedToolItemKeys(runKey: string): string[] {
+  if (!runKey) {
+    return [];
+  }
+  const set = expandedToolItemsByRun.get(runKey);
+  return set ? Array.from(set) : [];
+}
+
+export function toggleExpandedToolItemKey(runKey: string, itemKey: string): string[] {
+  if (!runKey || !itemKey) {
+    return [];
+  }
+  let set = expandedToolItemsByRun.get(runKey);
+  if (!set) {
+    if (expandedToolItemsByRun.size >= MAX_TRACKED_TOOL_RUNS) {
+      const oldest = expandedToolItemsByRun.keys().next().value as string | undefined;
+      if (oldest !== undefined) {
+        expandedToolItemsByRun.delete(oldest);
+      }
+    }
+    set = new Set<string>();
+    expandedToolItemsByRun.set(runKey, set);
+  }
+  if (set.has(itemKey)) {
+    set.delete(itemKey);
+  } else {
+    set.add(itemKey);
+  }
+  return Array.from(set);
+}
 
 function touchChatSlot(chatKey: string): Set<string> {
   let existing = expandedTurnsByChat.get(chatKey);
@@ -258,6 +315,105 @@ function makeRowEntry(
   };
 }
 
+function isMergeableToolOnlyRow(row: ChatRow): boolean {
+  if (row.role !== 'assistant') {
+    return false;
+  }
+  if (row.text.trim().length > 0 || row.isQuietNothingToReport === true) {
+    return false;
+  }
+  if (isAlwaysVisibleAttentionRow(row) || row.agentSender || row.botItemNote) {
+    return false;
+  }
+  if ((row.subagents && row.subagents.length > 0) || (row.backgroundTasks && row.backgroundTasks.length > 0)) {
+    return false;
+  }
+  if (!row.tools || row.tools.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < row.tools.length; i++) {
+    if (row.tools[i].taskList !== undefined) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function appendGroupedRows(
+  entries: ChatTimelineEntry[],
+  groupRows: ChatRow[],
+  baseIndex: number,
+  turnKey: string,
+  suppressInlineWorkSummary: boolean,
+  firstUnreadRowId: string
+): void {
+  let runTools: ChatToolItem[] = [];
+  let runStartKey = '';
+  let runLive = false;
+  let runDurationMs = 0;
+  let runFirstUnread = false;
+  let runTimestampMs: number | undefined = undefined;
+
+  const flushToolRun = (): void => {
+    if (runTools.length === 0) {
+      return;
+    }
+    entries.push({
+      kind: 'toolRun',
+      entryKey: `toolRun:${turnKey}:${runStartKey}`,
+      turnKey: turnKey,
+      tools: runTools,
+      toolRunLive: runLive,
+      hideInlineWorkParts: false,
+      suppressInlineWorkSummary: suppressInlineWorkSummary,
+      expanded: false,
+      durationMs: runDurationMs,
+      toolCount: runTools.length,
+      intermediateStepCount: runTools.length,
+      isFirstUnread: runFirstUnread,
+      showSenderHeader: true,
+      isContinuation: false,
+      timestampMs: runTimestampMs
+    });
+    runTools = [];
+    runStartKey = '';
+    runLive = false;
+    runDurationMs = 0;
+    runFirstUnread = false;
+    runTimestampMs = undefined;
+  };
+
+  for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
+    const row = groupRows[rIdx];
+    if (isMergeableToolOnlyRow(row)) {
+      if (runTools.length === 0) {
+        runStartKey = row.id || `r${baseIndex + rIdx}`;
+        runTimestampMs = row.timestampMs;
+      }
+      if (firstUnreadRowId && row.id === firstUnreadRowId) {
+        runFirstUnread = true;
+      }
+      const tools = row.tools ?? [];
+      for (let tIdx = 0; tIdx < tools.length; tIdx++) {
+        const tool = tools[tIdx];
+        runTools.push(tool);
+        if (tool.state === 'running') {
+          runLive = true;
+        }
+        if (tool.durationMs > 0) {
+          runDurationMs += tool.durationMs;
+        }
+      }
+      continue;
+    }
+    flushToolRun();
+    entries.push(
+      makeRowEntry(row, baseIndex + rIdx, turnKey, false, suppressInlineWorkSummary, firstUnreadRowId)
+    );
+  }
+  flushToolRun();
+}
+
 function firstSegmentTimestampMs(groupRows: ChatRow[]): number | undefined {
   for (let i = 0; i < groupRows.length; i++) {
     const ts = groupRows[i].timestampMs;
@@ -297,7 +453,7 @@ function applySenderGrouping(
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
-    if (entry.kind === 'turnSummary') {
+    if (entry.kind === 'turnSummary' || entry.kind === 'toolRun') {
       const senderKey = 'session-bot';
       const ts = entry.timestampMs ?? 0;
       const timeGapExceeded =
@@ -324,12 +480,30 @@ function applySenderGrouping(
     }
 
     if (row.role === 'reasoning') {
-      if (entry.isFirstUnread) {
-        activeSenderKey = '';
-        lastGroupTimestampMs = 0;
+      if (isBotSession) {
+        if (entry.isFirstUnread) {
+          activeSenderKey = '';
+          lastGroupTimestampMs = 0;
+        }
+        entry.showSenderHeader = false;
+        entry.isContinuation = true;
+        continue;
       }
-      entry.showSenderHeader = false;
-      entry.isContinuation = isBotSession ? true : activeSenderKey.length > 0;
+      const senderKey = assistantSenderGroupKey(row);
+      const ts = entry.timestampMs ?? row.timestampMs ?? 0;
+      const timeGapExceeded =
+        lastGroupTimestampMs > 0 && ts > 0 && ts - lastGroupTimestampMs > groupTimeGapMs;
+      const continues =
+        !entry.isFirstUnread &&
+        activeSenderKey.length > 0 &&
+        activeSenderKey === senderKey &&
+        !timeGapExceeded;
+      entry.showSenderHeader = !continues;
+      entry.isContinuation = continues;
+      activeSenderKey = senderKey;
+      if (ts > 0) {
+        lastGroupTimestampMs = ts;
+      }
       continue;
     }
 
@@ -443,11 +617,7 @@ export function buildCollapsedChatTimeline(
     }
 
     if (options.alwaysShowFullMessages) {
-      for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
-        entries.push(
-          makeRowEntry(groupRows[rIdx], globalRowIndex + rIdx, segment.turnKey, false, true, firstUnreadRowId)
-        );
-      }
+      appendGroupedRows(entries, groupRows, globalRowIndex, segment.turnKey, true, firstUnreadRowId);
       globalRowIndex += groupRows.length;
       continue;
     }
@@ -463,11 +633,7 @@ export function buildCollapsedChatTimeline(
     const isTurnActive = hasRunningWork || (isLastSegment && options.isSessionWorking);
 
     if (isTurnActive) {
-      for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
-        entries.push(
-          makeRowEntry(groupRows[rIdx], globalRowIndex + rIdx, segment.turnKey, false, false, firstUnreadRowId)
-        );
-      }
+      appendGroupedRows(entries, groupRows, globalRowIndex, segment.turnKey, false, firstUnreadRowId);
       globalRowIndex += groupRows.length;
       continue;
     }
@@ -545,29 +711,29 @@ export function buildCollapsedChatTimeline(
       timestampMs: firstSegmentTimestampMs(groupRows)
     });
 
-    for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
-      const row = groupRows[rIdx];
-      const isConclusion = rIdx === conclusionIdx;
-      const isAttention = isAlwaysVisibleAttentionRow(row);
-      if (isExpanded) {
-        entries.push(
-          makeRowEntry(row, globalRowIndex + rIdx, segment.turnKey, false, true, firstUnreadRowId)
-        );
-      } else if (isAttention) {
-        entries.push(
-          makeRowEntry(row, globalRowIndex + rIdx, segment.turnKey, false, true, firstUnreadRowId)
-        );
-      } else if (isConclusion) {
-        entries.push(
-          makeRowEntry(
-            row,
-            globalRowIndex + rIdx,
-            segment.turnKey,
-            rowHasInlineWorkParts(row),
-            true,
-            firstUnreadRowId
-          )
-        );
+    if (isExpanded) {
+      appendGroupedRows(entries, groupRows, globalRowIndex, segment.turnKey, true, firstUnreadRowId);
+    } else {
+      for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
+        const row = groupRows[rIdx];
+        const isConclusion = rIdx === conclusionIdx;
+        const isAttention = isAlwaysVisibleAttentionRow(row);
+        if (isAttention) {
+          entries.push(
+            makeRowEntry(row, globalRowIndex + rIdx, segment.turnKey, false, true, firstUnreadRowId)
+          );
+        } else if (isConclusion) {
+          entries.push(
+            makeRowEntry(
+              row,
+              globalRowIndex + rIdx,
+              segment.turnKey,
+              rowHasInlineWorkParts(row),
+              true,
+              firstUnreadRowId
+            )
+          );
+        }
       }
     }
     globalRowIndex += groupRows.length;
@@ -610,6 +776,30 @@ export function timelineEntryEquals(
     return false;
   }
   if (a.kind === 'turnSummary') {
+    return true;
+  }
+  if (a.kind === 'toolRun') {
+    if (a.toolRunLive !== b.toolRunLive) {
+      return false;
+    }
+    const ta = a.tools ?? [];
+    const tb = b.tools ?? [];
+    if (ta.length !== tb.length) {
+      return false;
+    }
+    for (let i = 0; i < ta.length; i++) {
+      if (
+        ta[i].callId !== tb[i].callId ||
+        ta[i].name !== tb[i].name ||
+        ta[i].state !== tb[i].state ||
+        ta[i].summary !== tb[i].summary ||
+        ta[i].isError !== tb[i].isError ||
+        ta[i].output.length !== tb[i].output.length ||
+        ta[i].inputDetail.length !== tb[i].inputDetail.length
+      ) {
+        return false;
+      }
+    }
     return true;
   }
   if (!a.row || !b.row) {
