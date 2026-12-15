@@ -10,9 +10,9 @@
       "home": "主对话"
     },
     "groups": {
-      "allBots": "全部 Bots",
-      "memberAgents_one": "{{count}} 个智能体",
-      "memberAgents_other": "{{count}} 个智能体"
+      "allBots": "全部 Bot",
+      "memberAgents_one": "{{count}} 个 Agent",
+      "memberAgents_other": "{{count}} 个 Agent"
     },
     "panel": {
       "needYou_one": "{{count}} 项待你处理",
@@ -92,7 +92,7 @@
         "namePlaceholder": "Bot 名称（例如：代码审查 Bot）",
         "purposeLabel": "职责 / SOUL（可选）",
         "purposePlaceholder": "描述这个 Bot 负责什么工作、偏好和协作方式…",
-        "agent": "底层智能体",
+        "agent": "底层 Agent",
         "runsOn": "运行设备",
         "pairFirst": "请先配对并连接一台设备",
         "connected": "已连接",

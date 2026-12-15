@@ -14,7 +14,7 @@
       "customize": "展开修改",
       "targetRepo": "目标仓库",
       "noReposOnHost": "当前设备暂无可用 Git 仓库",
-      "startupAgent": "启动智能体",
+      "startupAgent": "启动 Agent",
       "setupHook": "Setup 脚本策略",
       "workspaceName": "工作区名称",
       "workspaceNamePlaceholder": "留空则按任务自动命名"

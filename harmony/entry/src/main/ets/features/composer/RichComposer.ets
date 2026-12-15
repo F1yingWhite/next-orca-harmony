@@ -1,9 +1,17 @@
 import { common } from '@kit.AbilityKit';
 import { LengthMetrics, window } from '@kit.ArkUI';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
-import { I18nParams, t } from '../../i18n/harmony-i18n';
+import {
+  CollaborationServiceStateDialog,
+  createCollaborationServiceMenuItems
+} from '@kit.ServiceCollaborationKit';
+import { getHarmonyLocale, I18nParams, t } from '../../i18n/harmony-i18n';
 import { ChatAgent } from '../../mobile/orca-mobile';
 import { PickedAttachment } from '../../platform/contracts';
+import {
+  defaultCollaborationReceiveLimit,
+  defaultCollaborationServiceFilters
+} from '../../platform/service-collaboration-service';
 import { systemKits } from '../../platform/system-kits-facade';
 import {
   MobileStructuredChatPromptSuggestion,
@@ -140,6 +148,8 @@ export struct RichComposer {
   @Event onStop: () => void = () => {};
   @Event onPickFile: () => void = () => {};
   @Event onPickImage: () => void = () => {};
+  @Event onCollaborationAttachment: (item: PickedAttachment) => void = () => {};
+  @Event onCollaborationError: (message: string) => void = () => {};
   @Event onRemoveAttachment: (uri: string) => void = () => {};
   @Event onRequestThumbnailRestore: (item: PickedAttachment) => void = () => {};
   @Event onToggleDictation: () => void = () => {};
@@ -470,6 +480,36 @@ export struct RichComposer {
     const params: I18nParams = {};
     params['percent'] = Math.round(percent);
     return t('session.composer.contextUsage', params);
+  }
+
+  private canUseServiceCollaboration(): boolean {
+    return this.supportsAttachments && systemKits.serviceCollaboration.isSupported();
+  }
+
+  private collaborationCaptureAccessibilityLabel(): string {
+    return getHarmonyLocale().toLowerCase().startsWith('zh')
+      ? '跨设备拍照或扫描文档'
+      : 'Capture photo or scan from nearby device';
+  }
+
+  private handleCollaborationState(stateCode: number, bufferType: string, buffer: ArrayBuffer): void {
+    const result = systemKits.serviceCollaboration.handleStateCallback(stateCode, bufferType, buffer);
+    if (result.kind === 'attachment' && result.attachment) {
+      systemKits.haptics.impact('selection');
+      this.onCollaborationAttachment(result.attachment);
+    } else if (result.kind === 'error' && result.message) {
+      this.onCollaborationError(result.message);
+    }
+  }
+
+  @Builder
+  private collaborationCaptureMenu() {
+    Menu() {
+      createCollaborationServiceMenuItems(
+        defaultCollaborationServiceFilters(),
+        defaultCollaborationReceiveLimit()
+      )
+    }
   }
 
   @Builder
@@ -1440,6 +1480,35 @@ export struct RichComposer {
             this.optionSheetOpen = true;
           })
 
+          if (this.canUseServiceCollaboration()) {
+            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+              Stack({ alignContent: Alignment.Center }) {
+                SymbolGlyph($r('sys.symbol.camera'))
+                  .fontSize(OrcaIconSize.MD)
+                  .fontColor([$r('app.color.orca_muted')])
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .width(32)
+            .height(32)
+            .padding(0)
+            .flexShrink(0)
+            .backgroundColor(Color.Transparent)
+            .enabled(this.composerEnabled && !this.sending)
+            .opacity(this.composerEnabled && !this.sending ? 1 : OrcaFeedback.DISABLED_OPACITY)
+            .responseRegion({ x: -6, y: -6, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .stateEffect(false)
+            .stateStyles({
+              normal: { .backgroundColor(Color.Transparent) },
+              pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+            })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .hoverEffect(HoverEffect.Scale)
+            .accessibilityText(this.collaborationCaptureAccessibilityLabel())
+            .bindMenu(this.collaborationCaptureMenu())
+          }
+
           if (this.hasOptionsPill()) {
             Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
               Row({ space: 4 }) {
@@ -1834,6 +1903,14 @@ export struct RichComposer {
       .onDrop((event: DragEvent) => {
         this.handleDropText(event);
       })
+
+      if (this.canUseServiceCollaboration()) {
+        CollaborationServiceStateDialog({
+          onState: (stateCode: number, bufferType: string, buffer: ArrayBuffer) => {
+            this.handleCollaborationState(stateCode, bufferType, buffer);
+          }
+        })
+      }
     }
     .width('100%')
     .padding({

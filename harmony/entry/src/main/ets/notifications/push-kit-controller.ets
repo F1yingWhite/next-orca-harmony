@@ -23,24 +23,34 @@ export class PushKitController implements PushKitService {
   private supported: boolean = false;
   private statusKey: HarmonyI18nKey = 'platform.push.unregistered';
   private statusCode: string = '';
+  private readonly registeredHostIds: Set<string> = new Set();
+  private readonly tokenReadyListeners: Array<(token: string) => void> = [];
+  private readonly statusChangeListeners: Array<() => void> = [];
 
   async initialize(): Promise<PushInitResult> {
     try {
       const token = await pushService.getToken();
       if (token && token.trim().length > 0) {
         this.cachedToken = token.trim();
-        this.supported = false;
-        this.statusKey = 'platform.push.tokenObtainedUnregistered';
+        this.supported = true;
+        this.statusKey = this.registeredHostIds.size > 0
+          ? 'platform.push.registered'
+          : 'platform.push.tokenObtainedUnregistered';
         this.statusCode = '';
+        this.notifyTokenReady(this.cachedToken);
+        this.notifyStatusChange();
         return {
-          supported: false,
+          supported: true,
           token: this.cachedToken,
           statusNote: this.getStatusNote()
         };
       }
       this.supported = false;
+      this.cachedToken = '';
+      this.registeredHostIds.clear();
       this.statusKey = 'platform.push.noTokenFallback';
       this.statusCode = '';
+      this.notifyStatusChange();
       return {
         supported: false,
         token: '',
@@ -50,8 +60,10 @@ export class PushKitController implements PushKitService {
       const error = err as BusinessError;
       this.supported = false;
       this.cachedToken = '';
+      this.registeredHostIds.clear();
       this.statusKey = 'platform.push.unavailableFallback';
       this.statusCode = String(error.code ?? 'debug');
+      this.notifyStatusChange();
       return {
         supported: false,
         token: '',
@@ -68,6 +80,63 @@ export class PushKitController implements PushKitService {
     return this.supported;
   }
 
+  isRegistered(): boolean {
+    return this.registeredHostIds.size > 0;
+  }
+
+  isRegisteredForHost(hostId: string): boolean {
+    return hostId.length > 0 && this.registeredHostIds.has(hostId);
+  }
+
+  markRegistered(hostId: string): void {
+    if (!hostId) {
+      return;
+    }
+    const had = this.registeredHostIds.has(hostId);
+    const prevKey = this.statusKey;
+    this.registeredHostIds.add(hostId);
+    if (this.cachedToken.length > 0) {
+      this.statusKey = 'platform.push.registered';
+    }
+    if (!had || prevKey !== this.statusKey) {
+      this.notifyStatusChange();
+    }
+  }
+
+  markUnregistered(hostId: string): void {
+    if (!hostId) {
+      return;
+    }
+    const removed = this.registeredHostIds.delete(hostId);
+    const prevKey = this.statusKey;
+    if (this.registeredHostIds.size === 0 && this.cachedToken.length > 0) {
+      this.statusKey = 'platform.push.tokenObtainedUnregistered';
+    }
+    if (removed || prevKey !== this.statusKey) {
+      this.notifyStatusChange();
+    }
+  }
+
+  subscribeTokenReady(listener: (token: string) => void): () => void {
+    this.tokenReadyListeners.push(listener);
+    return () => {
+      const idx = this.tokenReadyListeners.indexOf(listener);
+      if (idx >= 0) {
+        this.tokenReadyListeners.splice(idx, 1);
+      }
+    };
+  }
+
+  subscribeStatusChange(listener: () => void): () => void {
+    this.statusChangeListeners.push(listener);
+    return () => {
+      const idx = this.statusChangeListeners.indexOf(listener);
+      if (idx >= 0) {
+        this.statusChangeListeners.splice(idx, 1);
+      }
+    };
+  }
+
   getStatusNote(): string {
     if (this.statusKey === 'platform.push.unavailableFallback') {
       return t('platform.push.unavailableFallback', buildI18nParams('code', this.statusCode || 'debug'));
@@ -80,6 +149,26 @@ export class PushKitController implements PushKitService {
       await notificationManager.cancel(notificationId);
     } catch {
       // Ignore if notification was already dismissed
+    }
+  }
+
+  private notifyTokenReady(token: string): void {
+    for (let i = 0; i < this.tokenReadyListeners.length; i++) {
+      try {
+        this.tokenReadyListeners[i](token);
+      } catch {
+        // Isolate listener failures
+      }
+    }
+  }
+
+  private notifyStatusChange(): void {
+    for (let i = 0; i < this.statusChangeListeners.length; i++) {
+      try {
+        this.statusChangeListeners[i]();
+      } catch {
+        // Isolate listener failures
+      }
     }
   }
 }

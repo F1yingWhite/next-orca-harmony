@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { t } from '../i18n/harmony-i18n';
 import { ConnectionLogEntry } from '../mobile/orca-mobile';
 import { LocalNotificationController } from '../notifications/local-notification-controller';
+import { PushKitService } from '../platform/contracts';
 import { HostStore, PairedHost } from '../persistence/host-store';
 import { evaluateCompat } from '../protocol/protocol-version';
 import { readStatus } from '../protocol/reply-readers';
@@ -54,6 +55,8 @@ export class HostConnectionService {
   private readonly unsubNetwork: () => void;
   private readonly unsubLifecycle: () => void;
   private readonly unsubTailscale: () => void;
+  private pushController: PushKitService | null = null;
+  private unsubPushToken: (() => void) | null = null;
 
   private readonly directProbe: HostDirectProbeService;
   private readonly relayLease: HostRelayLeaseService;
@@ -136,6 +139,7 @@ export class HostConnectionService {
 
     this.notificationSync = new HostNotificationSync({
       notifications: this.notifications,
+      getPushController: (): PushKitService | null => this.pushController,
       getClient: (hostId: string): LogicalRpcTransport | undefined => this.clients.get(hostId),
       requireClient: (hostId: string): DirectTransport => this.client(hostId),
       isAlive: (hostId: string): boolean => !this.shuttingDown && this.foreground && !this.removed.has(hostId),
@@ -220,6 +224,34 @@ export class HostConnectionService {
     });
     this.unsubTailscale = onTailscaleStatusChange((status: TailscaleStatus) => {
       this.onTailscaleStatusChanged(status);
+    });
+  }
+
+  attachPushController(push: PushKitService | null): void {
+    if (this.unsubPushToken) {
+      this.unsubPushToken();
+      this.unsubPushToken = null;
+    }
+    this.pushController = push;
+    if (!push) {
+      return;
+    }
+    this.unsubPushToken = push.subscribeTokenReady(() => {
+      this.registerPushForConnectedHosts();
+    });
+    if (push.getCachedToken().trim().length > 0) {
+      this.registerPushForConnectedHosts();
+    }
+  }
+
+  registerPushForConnectedHosts(force: boolean = false): void {
+    if (this.shuttingDown || !this.pushController) {
+      return;
+    }
+    this.clients.forEach((logical: LogicalRpcTransport, hostId: string) => {
+      if (logical.isAuthenticated() && !this.removed.has(hostId)) {
+        void this.notificationSync.registerPushForHost(hostId, force);
+      }
     });
   }
 
@@ -453,6 +485,10 @@ export class HostConnectionService {
     this.unsubNetwork();
     this.unsubLifecycle();
     this.unsubTailscale();
+    if (this.unsubPushToken) {
+      this.unsubPushToken();
+      this.unsubPushToken = null;
+    }
     this.dialService.clearAll();
     this.directProbe.stopAllProbes(true);
     this.relayLease.clearAll();

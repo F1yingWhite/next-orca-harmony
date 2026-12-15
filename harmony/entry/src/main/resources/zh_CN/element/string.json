@@ -2,7 +2,7 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "适配 Orca 桌面端的鸿蒙 AI 智能体与终端客户端"
+      "value": "适配 Orca 桌面端的鸿蒙 AI Agent 与终端客户端"
     },
     {
       "name": "EntryAbility_desc",
@@ -18,11 +18,11 @@
     },
     {
       "name": "tab_bots",
-      "value": "Bots"
+      "value": "Bot"
     },
     {
       "name": "tab_agents",
-      "value": "智能体"
+      "value": "Agent"
     },
     {
       "name": "form_widget_display_name",
@@ -30,7 +30,7 @@
     },
     {
       "name": "form_widget_desc",
-      "value": "查看已配对设备、活跃智能体与待审批提醒"
+      "value": "查看已配对设备、活跃 Agent 与待审批提醒"
     }
   ]
 }

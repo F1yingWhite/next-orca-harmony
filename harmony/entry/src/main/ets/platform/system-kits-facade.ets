@@ -1,7 +1,6 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import {
-  OrcaCardSummaryInput,
   refreshOrcaWidgetLocale,
   syncOrcaWidgetSummary
 } from '../formability/OrcaFormAbility';
@@ -15,16 +14,28 @@ import {
 } from '../state/WindowStorageKeys';
 import { HarmonyAppLinkingService } from './app-linking-service';
 import { HarmonyAuthKitService } from './auth-kit-service';
-import { SystemKitsFacade } from './contracts';
+import {
+  continuationStateService,
+  HarmonyContinuationStateService
+} from './continuation-state-service';
+import { OrcaCardSummaryInput, SystemKitsFacade } from './contracts';
 import { HarmonyDictationService } from './dictation-service';
 import { HarmonyFilePickerService } from './file-picker-service';
 import { HarmonyHapticsService } from './haptics-service';
 import { HarmonyKeepAwakeService } from './keep-awake-service';
+import {
+  HarmonyKnockShareContextService,
+  knockShareContextService
+} from './knock-share-context-service';
 import { HarmonyLiveViewService } from './live-view-service';
 import { HarmonyPasteboardService } from './pasteboard-service';
 import { HarmonyPdfExportService } from './pdf-export-service';
 import { HarmonyPhotoPickerService } from './photo-picker-service';
 import { HarmonyScanKitService } from './scan-kit-service';
+import {
+  HarmonyServiceCollaborationService,
+  serviceCollaborationService
+} from './service-collaboration-service';
 import { HarmonyShareKitService } from './share-kit-service';
 
 export interface ContinuationSnapshot {
@@ -56,12 +67,16 @@ export class DefaultSystemKitsFacade implements SystemKitsFacade {
   readonly liveView: HarmonyLiveViewService = new HarmonyLiveViewService();
   readonly push: PushKitController = new PushKitController();
   readonly settings: SettingsStore = new SettingsStore();
+  readonly continuationState: HarmonyContinuationStateService = continuationStateService;
+  readonly serviceCollaboration: HarmonyServiceCollaborationService = serviceCollaborationService;
+  readonly knockShare: HarmonyKnockShareContextService = knockShareContextService;
 
   private initialized: boolean = false;
   private initInFlight: boolean = false;
   private initPromise: Promise<void> = Promise.resolve();
   private appContext: common.UIAbilityContext | null = null;
   private localeListeners: Array<(resolvedLocale: string) => void> = [];
+  private widgetRefreshHandler: (() => Promise<void>) | null = null;
   private continuation: ContinuationSnapshot = {
     activeTab: 'feed',
     hostId: '',
@@ -156,6 +171,30 @@ export class DefaultSystemKitsFacade implements SystemKitsFacade {
     }
   }
 
+  setWidgetRefreshHandler(handler: (() => Promise<void>) | null): void {
+    this.widgetRefreshHandler = handler;
+  }
+
+  async triggerSilentWidgetRefresh(context?: common.Context): Promise<void> {
+    if (this.widgetRefreshHandler) {
+      try {
+        await this.widgetRefreshHandler();
+        return;
+      } catch {
+        // Fall through to persisted state refresh
+      }
+    }
+    const targetContext = context ?? this.appContext;
+    if (!targetContext) {
+      return;
+    }
+    try {
+      await refreshOrcaWidgetLocale(targetContext);
+    } catch {
+      // Best-effort silent widget refresh
+    }
+  }
+
   /**
    * Record active tab / host / session context for cross-device Continuation.
    */
@@ -176,6 +215,12 @@ export class DefaultSystemKitsFacade implements SystemKitsFacade {
       this.continuation.paneKey = patch.paneKey;
       setWindowStorageString(WINDOW_STORAGE_KEYS.CONTINUE_PANE_KEY, patch.paneKey);
     }
+    this.continuationState.updateState({
+      activeTab: patch.activeTab,
+      hostId: patch.hostId,
+      worktreeId: patch.worktreeId,
+      paneKey: patch.paneKey
+    });
   }
 
   getContinuationState(): ContinuationSnapshot {
@@ -197,6 +242,8 @@ export class DefaultSystemKitsFacade implements SystemKitsFacade {
     this.share.setContext(context);
     this.pdf.setContext(context);
     this.liveView.setContext(context);
+    this.continuationState.setContext(context);
+    this.serviceCollaboration.setContext(context);
     this.settings.init(context);
 
     const loaded = await this.settings.load();

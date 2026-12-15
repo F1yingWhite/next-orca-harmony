@@ -5,6 +5,58 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.23] - 2026-12-15
+
+### 中文更新说明
+
+- 新增并重做 2×2 与 2×4 桌面服务卡片：采用通透毛玻璃 Agent-first 布局，支持点击焦点条目直达对应会话，并可在 2×4 卡片右上角轻触静默刷新状态。
+- 新增富状态跨设备接续、跨设备拍照入附件（API 23+ 平板端）与会话/Bot 页「碰一碰」分享研发上下文能力。
+- 新增自建离线推送服务器支持（HMS Push Kit）与端内指引：可在「设置 → 通知」查看 3 步部署说明、复制环境变量模板并查看连接状态。
+- 改进全应用中文界面文案统一（统一采用 `Agent`、`Bot`、`设备`、`对话` 与 `移动端` 术语），修复桌面卡片跨进程状态同步导致显示全 0 的问题。
+- 使用提示：当前测试版不经过开发者服务器中转通知，默认采用端到端加密直连通知；如需应用退后台离线提醒，请按「设置 → 通知」中的指引自行部署推送网关并配置桌面端。
+
+### English Release Notes
+
+- Redesigned the 2×2 and 2×4 home screen service widgets with a translucent Agent-first layout, direct tap-to-session focus rows, and silent refresh on the 2×4 card.
+- Added rich cross-device Continuation (drafts, quotes, and scroll state), cross-device camera/scan capture into attachments (API 23+ tablets), and Knock-to-Share context on session and Bot detail screens.
+- Added self-hosted offline push support (HMS Push Kit) and in-app setup guidance under Settings → Notifications, including privacy boundary details and one-tap desktop env template copy.
+- Improved Chinese UI terminology consistency across the app and fixed cross-process widget state sync so live device, Agent, and approval data stay up to date.
+- Note for users: Beta builds do not route alerts through developer servers and default to direct E2EE notifications; to enable background push alerts, follow the self-hosted gateway guide in Settings → Notifications.
+
+## [0.1.22] - 2026-12-15
+
+### 中文更新说明
+
+- 新增自定义 Tailscale 服务器（Headscale）与一次性登录密钥支持：可在「设置 → Tailscale」配置自建控制服务器地址或使用登录密钥直接接入。
+- 新增多服务器本地状态隔离与 Headscale 自定义 MagicDNS 路由匹配，切换服务器不会相互覆盖状态，也可通过自定义 MagicDNS 域名和设备列表直连宿主。
+- 改进 Tailscale 状态展示、在线设备列表、登录引导与错误提示，精简中英文界面文案，支持更清晰的服务器切换、恢复默认与退出确认。
+- 使用提示：登录密钥仅用于本次登录，不会被保存或写入日志；更换控制服务器时需先确认切换并重新登录。
+
+### English Release Notes
+
+- Added custom Tailscale control server (Headscale) and one-shot Auth Key support in Settings → Tailscale.
+- Added per-server local state isolation and custom MagicDNS routing for Headscale, keeping server state separate and matching hosts by custom MagicDNS names and peer addresses.
+- Improved Tailscale status display, online device rows, sign-in guidance, error messages, and bilingual copy, with clearer confirmation dialogs for switching servers, resetting to default, and signing out.
+- Note for users: Auth keys are used once to sign in and are never saved or logged. Switching control servers requires confirming the switch and signing in again.
+
+## [0.1.21] - 2026-12-15
+
+### 中文更新说明
+
+- 新增空工作区会话入口。点击项目后可选择 TUI 或 Chat，无需重新选择设备和项目。
+- 智能按键栏默认开启，新增 agy 旁问和 Swarm 看板快捷键。终端按键分组显示，支持自定义文本、Ctrl 和 Alt 组合键。
+- 调整手机和平板小窗的筛选卡片和按键尺寸，修复「我的」和设备页下拉刷新后无法自动收起的问题。
+- 修复长引用超出消息气泡边界，以及引用回复发送成功后输入框仍保留原文的问题。
+- 如需关闭智能按键栏，请前往「我的 → 终端」。
+
+### English Release Notes
+
+- Start a TUI or Chat session directly in an empty workspace without selecting the device or project again.
+- Smart keys are on by default. Added agy shortcuts for side questions and the Swarm board, grouped terminal keys, and custom text, Ctrl and Alt shortcuts.
+- Adjusted filters and touch targets on phones and in narrow tablet windows. Fixed pull-to-refresh getting stuck on Me and device screens.
+- Fixed long quotes overflowing message bubbles and reply text remaining in the composer after a successful send.
+- To turn off smart keys, open Me → Terminal.
+
 ## [0.1.20] - 2026-12-15
 
 ### 中文更新说明

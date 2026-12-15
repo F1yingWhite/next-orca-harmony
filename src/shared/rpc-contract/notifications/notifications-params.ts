@@ -45,19 +45,49 @@ export const NotificationPushFilterParams = lazyZodSchema(() =>
   })
 )
 
+export const NotificationPushLiveViewParams = lazyZodSchema(() =>
+  z
+    .object({
+      enabled: z.boolean(),
+      activityId: z.number().int().positive().optional()
+    })
+    .strict()
+)
+
 export const NotificationRegisterPushParams = lazyZodSchema(() =>
   z
     .object({
       platform: z.enum(MOBILE_PUSH_PLATFORMS),
       token: z.string().min(1).max(4096),
       apnsEnvironment: z.enum(MOBILE_PUSH_APNS_ENVIRONMENTS).optional(),
+      liveView: NotificationPushLiveViewParams.optional(),
       filter: NotificationPushFilterParams
     })
     // Device identity is handler-owned; reject caller-supplied deviceId instead of silently dropping it.
     .strict()
-    // APNs tokens require their minting environment; never default a missing one to production.
-    .refine((params) => params.platform !== 'ios' || params.apnsEnvironment !== undefined, {
-      message: 'apnsEnvironment is required for ios'
+    .superRefine((params, context) => {
+      // APNs tokens require their minting environment; never default a missing one to production.
+      if (params.platform === 'ios' && params.apnsEnvironment === undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['apnsEnvironment'],
+          message: 'apnsEnvironment is required for ios'
+        })
+      }
+      if (params.platform !== 'ios' && params.apnsEnvironment !== undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['apnsEnvironment'],
+          message: 'apnsEnvironment is ios only'
+        })
+      }
+      if (params.platform !== 'harmony' && params.liveView !== undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['liveView'],
+          message: 'liveView is harmony only'
+        })
+      }
     })
 )
 
