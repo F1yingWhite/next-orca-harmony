@@ -1528,10 +1528,21 @@ export class SessionStore {
             snap.questions,
             { projectionCache }
           );
-          this.workerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > Date.now());
+          if (this.workerCards.length > 0) {
+            const nowMs = Date.now();
+            const liveWorkerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > nowMs);
+            if (liveWorkerCards.length !== this.workerCards.length) {
+              this.workerCards = liveWorkerCards;
+            }
+          }
           this.chat = this.mergePendingUserRows(session.providerId, page.rows);
-          this.approvals = page.approvals;
-          this.questions = page.questions ?? [];
+          if (page.approvals.length > 0 || this.approvals.length > 0) {
+            this.approvals = page.approvals;
+          }
+          const nextQuestions = page.questions ?? [];
+          if (nextQuestions.length > 0 || this.questions.length > 0) {
+            this.questions = nextQuestions;
+          }
           this.chatFence = page.fence;
           this.runningTurnId = snap.runningTurnId ?? '';
           this.chatHasOlder = snap.hasOlder;
@@ -1686,10 +1697,21 @@ export class SessionStore {
       if (!this.workerStream && !this.currentSession.terminal) {
         this.watchWorkerCards();
       }
-      this.workerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > Date.now());
+      if (this.workerCards.length > 0) {
+        const nowMs = Date.now();
+        const liveWorkerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > nowMs);
+        if (liveWorkerCards.length !== this.workerCards.length) {
+          this.workerCards = liveWorkerCards;
+        }
+      }
       this.chat = this.mergePendingUserRows(this.currentSession.providerId, page.rows);
-      this.approvals = page.approvals;
-      this.questions = page.questions ?? [];
+      if (page.approvals.length > 0 || this.approvals.length > 0) {
+        this.approvals = page.approvals;
+      }
+      const nextQuestions = page.questions ?? [];
+      if (nextQuestions.length > 0 || this.questions.length > 0) {
+        this.questions = nextQuestions;
+      }
       this.chatFence = page.fence;
       this.runningTurnId = page.runningTurnId ?? '';
       this.syncOpenSessionLiveViewState();

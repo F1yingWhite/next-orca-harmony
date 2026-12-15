@@ -222,8 +222,13 @@ export struct SessionScreen {
   }
 
   @Computed
+  private get activeBotCached(): HomeRow | null {
+    return this.resolvedActiveBot();
+  }
+
+  @Computed
   private get trackedSessionKey(): string {
-    const activeBot = this.resolvedActiveBot();
+    const activeBot = this.activeBotCached;
     return `${this.store.currentHost?.id ?? ''}|${this.store.selectedWorkspace}|${this.store.currentSession?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}|${activeBot?.botId ?? ''}`;
   }
 
@@ -513,7 +518,9 @@ export struct SessionScreen {
     const rawIsTool = raw['lastAssistantMessageIsToolOutput'] ?? statusObj?.['lastAssistantMessageIsToolOutput'];
     const previewIsToolOutput = rawIsTool === true;
     const summaries: ChatStreamingRowSummary[] = [];
-    for (let i = 0; i < this.store.chat.length; i++) {
+    const total = this.store.chat.length;
+    const startIdx = Math.max(0, total - 12);
+    for (let i = startIdx; i < total; i++) {
       const r = this.store.chat[i];
       summaries.push({
         role: r.role,
@@ -2639,7 +2646,7 @@ export struct SessionScreen {
                           intermediateStepCount: entry.intermediateStepCount,
                           breakpoint: this.currentBreakpoint(),
                           isFirstUnread: entry.isFirstUnread,
-                          activeBot: this.resolvedActiveBot(),
+                          activeBot: this.activeBotCached,
                           sessionAgent: this.store.currentSession?.agent ?? '',
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
@@ -2649,7 +2656,7 @@ export struct SessionScreen {
                         ChatTimelineRowView({
                           row: entry.row,
                           isDark: this.isDarkTheme(),
-                          activeBot: this.resolvedActiveBot(),
+                          activeBot: this.activeBotCached,
                           sessionAgent: this.store.currentSession?.agent ?? '',
                           breakpoint: this.currentBreakpoint(),
                           isFirstUnread: entry.isFirstUnread,
