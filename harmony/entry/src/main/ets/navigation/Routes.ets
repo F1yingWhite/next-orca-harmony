@@ -6,6 +6,7 @@ export const ROUTE_SESSION: string = 'session';
 export const ROUTE_PAIR: string = 'pair';
 export const ROUTE_CONFIRM: string = 'confirm';
 export const ROUTE_TASKS: string = 'tasks';
+export const ROUTE_AUTOMATIONS: string = 'automations';
 export const ROUTE_BOT_DETAIL: string = 'bot-detail';
 export const ROUTE_SOURCE_CONTROL: string = 'source-control';
 export const ROUTE_FILES: string = 'files';
@@ -14,6 +15,9 @@ export const ROUTE_BROWSER: string = 'browser';
 export const ROUTE_SETTINGS: string = 'settings';
 export const ROUTE_SETTINGS_DEFAULT_AGENT_VIEW: string = 'settings/default-agent-view';
 export const ROUTE_SETTINGS_APPEARANCE: string = 'settings/appearance';
+export const ROUTE_SETTINGS_CHAT: string = 'settings/chat';
+export const ROUTE_SETTINGS_VOICE: string = 'settings/voice';
+export const ROUTE_SETTINGS_BROWSER: string = 'settings/browser';
 export const ROUTE_SETTINGS_NOTIFICATIONS: string = 'settings/notifications';
 export const ROUTE_SETTINGS_TERMINAL: string = 'settings/terminal';
 export const ROUTE_SETTINGS_SECURITY: string = 'settings/security';
@@ -38,7 +42,7 @@ export interface SessionRouteCommand {
 }
 
 export interface SimpleRouteCommand {
-  kind: 'pair' | 'confirm' | 'mcp';
+  kind: 'pair' | 'confirm' | 'mcp' | 'automations';
 }
 
 export interface TasksRouteCommand {

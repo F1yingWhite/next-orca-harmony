@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { SessionCommandService } from '../../application/session-command-service';
@@ -25,24 +24,6 @@ import {
 } from './terminal-bridge';
 
 export { TerminalModesState };
-
-let cachedPredictiveEchoScript: string | null = null;
-
-function loadPredictiveEchoScriptSync(context: common.Context | undefined): string | null {
-  if (cachedPredictiveEchoScript !== null) {
-    return cachedPredictiveEchoScript;
-  }
-  if (!context) {
-    return null;
-  }
-  try {
-    const bytes = context.resourceManager.getRawFileContentSync('predictive-echo.js');
-    cachedPredictiveEchoScript = util.TextDecoder.create('utf-8', { ignoreBOM: true }).decodeToString(bytes);
-    return cachedPredictiveEchoScript;
-  } catch {
-    return null;
-  }
-}
 
 class TerminalWebViewportModifier implements AttributeModifier<WebAttribute> {
   applyNormalAttribute(instance: WebAttribute): void {
@@ -117,9 +98,6 @@ export struct TerminalSurfaceView {
       },
       reloadUrl: (): void => {
         this.controller.loadUrl($rawfile('terminal.html'));
-      },
-      loadPredictiveEchoScript: (): string | null => {
-        return loadPredictiveEchoScriptSync(this.hostContext);
       },
       copyToClipboard: (text: string, cancelSelection: boolean, onCopied: () => void): void => {
         this.copyToClipboard(text, cancelSelection, onCopied);
@@ -206,6 +184,11 @@ export struct TerminalSurfaceView {
   @Monitor('appForeground')
   onForegroundChanged(): void {
     this.orchestrator.onForegroundChanged();
+  }
+
+  @Monitor('client', 'hostId')
+  onClientPropsChanged(): void {
+    this.orchestrator.onClientPropsChanged();
   }
 
   private copyToClipboard(text: string, cancelSelection: boolean, onCopied: () => void): void {

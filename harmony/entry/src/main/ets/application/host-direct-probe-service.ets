@@ -8,7 +8,7 @@ import {
   vpnCandidates
 } from '../mobile/orca-mobile';
 import { HostStore, PairedHost } from '../persistence/host-store';
-import { readResult, readStatus } from '../protocol/reply-readers';
+import { readResult, readStatus, RpcRefusal } from '../protocol/reply-readers';
 import { PairingOffer } from '../security/pairing-codec';
 import { embeddedTailscaleService } from '../tailscale/embedded-tailscale-service';
 import { TailscalePeer } from '../tailscale/tailscale-types';
@@ -16,11 +16,11 @@ import { DirectTransport } from '../transport/direct-transport';
 import { LogicalRpcTransport } from '../transport/logical-transport';
 import { networkMonitor } from '../transport/network-monitor';
 import { PathHealthStore } from '../transport/path-health';
+import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { getTailscaleBridge, TailscaleResolvedEndpoint } from '../transport/tailscale-bridge';
 import {
   classifyDirectPath,
   ConnectionPath,
-  isDirectMeaningfullyFaster,
   isUnreachableFromPhone
 } from '../transport/transport-types';
 
@@ -144,14 +144,27 @@ export function directEndpointCandidates(
   return listed || !savedIsTailscale ? sameKind.concat(otherKind) : otherKind.concat(sameKind);
 }
 
-async function sampleStatusRoundTripMs(client: DirectTransport): Promise<number | null> {
+async function sampleStatusRoundTripMs(
+  client: DirectTransport,
+  signal?: object
+): Promise<number | null> {
   if (!client.isAuthenticated()) {
     return null;
   }
   const startedAt = Date.now();
   try {
     const probeParams: StatusProbeParams = { probe: true };
-    readStatus(await client.request('status.get', probeParams, undefined, LATENCY_SAMPLE_TIMEOUT_MS));
+    const reqOptions: Record<string, Object> = {
+      'timeoutMs': LATENCY_SAMPLE_TIMEOUT_MS,
+      'failWhenDisconnected': true
+    };
+    if (signal) {
+      reqOptions['signal'] = signal as Object;
+    }
+    const resp = await toRpcClientPort(client).sendRequest('status.get', probeParams, reqOptions) as Record<string, Object>;
+    if (resp['ok'] !== true) {
+      return null;
+    }
     return Math.max(0, Date.now() - startedAt);
   } catch {
     return null;
@@ -227,6 +240,7 @@ class DirectProbeClientAdapter implements ProbeRpcClient {
   private state: string = 'connecting';
   private closed: boolean = false;
   private activeClient: DirectTransport | null = null;
+  private wonTransport: DirectTransport | null = null;
   private readonly listeners: Set<(state: string) => void> = new Set();
 
   constructor(
@@ -235,6 +249,18 @@ class DirectProbeClientAdapter implements ProbeRpcClient {
     onWinner: (client: DirectTransport, path: ConnectionPath, rttMs: number) => void
   ) {
     void this.run(host, baseOffer, onWinner);
+  }
+
+  async sendRequest(method: string, params?: object, options?: object): Promise<object> {
+    const target = this.wonTransport ?? this.activeClient;
+    if (this.closed || !target || !target.isAuthenticated()) {
+      throw new RpcRefusal(t('transport.rpc.hostDisconnected'), 'disconnected', false);
+    }
+    return await toRpcClientPort(target).sendRequest(method, params, options);
+  }
+
+  detachWinner(): void {
+    this.wonTransport = null;
   }
 
   getState(): string {
@@ -258,6 +284,12 @@ class DirectProbeClientAdapter implements ProbeRpcClient {
     if (active) {
       active.onStateChange = () => {};
       active.close();
+    }
+    const won = this.wonTransport;
+    this.wonTransport = null;
+    if (won && won !== active) {
+      won.onStateChange = () => {};
+      won.close();
     }
     this.emit('disconnected');
   }
@@ -331,6 +363,7 @@ class DirectProbeClientAdapter implements ProbeRpcClient {
           return;
         }
         this.activeClient = null;
+        this.wonTransport = probe;
         onWinner(probe, path, Math.max(1, Date.now() - startedAt));
         this.emit('connected');
         return;
@@ -375,6 +408,17 @@ class DeferredProbeClientAdapter implements ProbeRpcClient {
         this.listeners.forEach((fn: (st: string) => void) => fn('disconnected'));
       }
     });
+  }
+
+  async sendRequest(method: string, params?: object, options?: object): Promise<object> {
+    if (this.aborted || !this.inner) {
+      throw new RpcRefusal(t('transport.rpc.hostDisconnected'), 'disconnected', false);
+    }
+    return await this.inner.sendRequest(method, params, options);
+  }
+
+  detachWinner(): void {
+    this.inner?.detachWinner();
   }
 
   getState(): string {
@@ -483,6 +527,21 @@ export class HostDirectProbeService {
     this.directReturnProbes.get(hostId)?.arrive();
   }
 
+  resumeOrStartDirectReturnProbe(hostId: string): void {
+    const existing = this.directReturnProbes.get(hostId);
+    if (existing) {
+      existing.schedule();
+      return;
+    }
+    this.startDirectReturnProbe(hostId);
+  }
+
+  pauseDirectReturnProbes(): void {
+    this.directReturnProbes.forEach((probe: DirectReturnProbe) => {
+      probe.pause();
+    });
+  }
+
   startDirectReturnProbe(hostId: string): void {
     this.stopDirectReturnProbe(hostId);
     if (!this.deps.isAlive(hostId)) {
@@ -537,64 +596,40 @@ export class HostDirectProbeService {
         hysteresis: this.deps.pathHealth.getOrCreateHysteresis(hostId),
         canSchedule: (): boolean => this.deps.isAlive(hostId) &&
           this.deps.activePaths.get(hostId) === 'relay' &&
-          this.deps.pathHealth.canProbeFasterDirect(hostId) &&
           (this.deps.listHosts().find((item: PairedHost) => item.id === hostId)?.connectionPreference ?? 'auto') === 'auto',
         canAttempt: (): boolean => !this.deps.isOpening(hostId) && !this.directProbing.has(hostId),
-        adoptsAtOnce: (): boolean => false,
+        adoptsAtOnce: (): boolean => {
+          const live = this.deps.getClient(hostId);
+          return !(live && live.isAuthenticated());
+        },
+        sampleRelayRoundTripMs: async (signal: object): Promise<number | null> => {
+          const liveRelay = this.deps.getClient(hostId);
+          return liveRelay ? sampleStatusRoundTripMs(liveRelay, signal) : null;
+        },
         onProbeResult: (reachable: boolean): void => {
           if (reachable) {
             this.deps.pathHealth.recordSuccess(hostId, wonPath, wonRttMs, networkMonitor.getSnapshot().fingerprint);
-          } else {
-            this.deps.pathHealth.clearDirectReturnStreak(hostId);
           }
         },
         beginOperation: (): void => {
           this.directProbing.add(hostId);
         },
-        migrate: async (_client: ProbeRpcClient, _path: ConnectionPath, shouldAbort: () => boolean): Promise<void> => {
+        migrate: async (client: ProbeRpcClient, _path: ConnectionPath, shouldAbort: () => boolean): Promise<void> => {
           const migrated = wonClient;
           const migratedPath = wonPath;
-          const probeStartedAt = Date.now();
           wonClient = null;
           wonRttMs = null;
           if (!migrated) {
             return;
           }
+          if (client instanceof DirectProbeClientAdapter) {
+            client.detachWinner();
+          } else if (client instanceof DeferredProbeClientAdapter) {
+            client.detachWinner();
+          }
           if (shouldAbort() || !this.deps.isAlive(hostId) || this.deps.activePaths.get(hostId) !== 'relay') {
             migrated.close();
             return;
-          }
-          // Verify direct path is clearly faster than live Relay before cutting over (8528fb1e6).
-          const liveRelay = this.deps.getClient(hostId);
-          const samples = await Promise.all([
-            sampleStatusRoundTripMs(migrated),
-            liveRelay ? sampleStatusRoundTripMs(liveRelay) : Promise.resolve<number | null>(null)
-          ]);
-          const directMs = samples[0];
-          const relayMs = samples[1];
-          if (shouldAbort() || !this.deps.isAlive(hostId) || this.deps.activePaths.get(hostId) !== 'relay') {
-            migrated.close();
-            return;
-          }
-          const relayDropped = !liveRelay || !liveRelay.isAuthenticated();
-          if (!relayDropped) {
-            if (!isDirectMeaningfullyFaster(directMs, relayMs)) {
-              appLog.info(
-                'OrcaConn',
-                `direct probe not faster than relay host=${hostId} directMs=${String(directMs)} relayMs=${String(relayMs)}`
-              );
-              this.deps.pathHealth.recordDirectNotFaster(hostId);
-              migrated.close();
-              return;
-            }
-            const promoted = this.deps.pathHealth.recordFasterDirectSuccess(hostId, Date.now(), probeStartedAt);
-            if (!promoted) {
-              // Streak still confirming; schedule next confirmation probe sooner (5s) and keep Relay live.
-              migrated.close();
-              const nextDelay = this.deps.pathHealth.nextFasterProbeDelayMs(hostId, 15000);
-              this.directReturnProbes.get(hostId)?.schedule(nextDelay);
-              return;
-            }
           }
           const latestHost = this.deps.listHosts().find((item: PairedHost) => item.id === hostId) ?? hostSnapshot;
           this.deps.onAdoptDirect(latestHost, migrated, migratedPath);
@@ -630,9 +665,8 @@ export class HostDirectProbeService {
   }
 
   stopAllProbes(clearProbingFlags: boolean = false): void {
-    this.directReturnProbes.forEach((probe: DirectReturnProbe, hostId: string) => {
+    this.directReturnProbes.forEach((probe: DirectReturnProbe) => {
       probe.stop();
-      this.deps.pathHealth.clearDirectReturnStreak(hostId);
     });
     this.directReturnProbes.clear();
     if (clearProbingFlags) {

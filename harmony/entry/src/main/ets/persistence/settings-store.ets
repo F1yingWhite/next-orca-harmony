@@ -23,8 +23,376 @@ const STORE_NAME = 'orca-harmony-settings';
 const SETTINGS_KEY = 'app_settings_v1';
 const CUSTOM_KEYS_KEY = 'terminal_custom_keys_v1';
 const DEFAULT_AGENT_VIEW_KEY = 'default_agent_view_v1';
+const USAGE_DISPLAY_MODE_KEY = 'usage_display_mode_v1';
+const CHAT_TEXT_SETTINGS_KEY = 'chat_text_settings_v1';
+const VOICE_SETTINGS_KEY = 'voice_settings_v1';
+const BROWSER_LINK_MODE_KEY = 'browser_link_mode_v1';
+const TERMINAL_TYPOGRAPHY_KEY = 'terminal_typography_v1';
 
 export type DefaultAgentViewPreference = 'chat' | 'terminal';
+export type UsageDisplayModePreference = 'used' | 'remaining';
+export type ChatFontStylePreference = 'system' | 'serif' | 'mono';
+export type ChatLineSpacingPreference = 'compact' | 'default' | 'relaxed';
+export type VoiceDictationModePreference = 'auto' | 'toggle' | 'hold';
+export type VoiceTranscribeOnPreference = 'automatic' | 'phone' | 'computer';
+export type BrowserLinkModePreference = 'ask' | 'orca-browser' | 'phone-browser';
+export type TerminalFontWeightPreference = 'normal' | 'medium';
+
+export const CHAT_TEXT_SIZE_MIN: number = 11;
+export const CHAT_TEXT_SIZE_MAX: number = 28;
+export const CHAT_TEXT_SIZE_DEFAULT: number = 14;
+export const TERMINAL_LINE_HEIGHT_OPTIONS: number[] = [1.1, 1.25, 1.4];
+export const DEFAULT_TERMINAL_LINE_HEIGHT: number = 1.25;
+
+export interface TerminalTypographyPreference {
+  lineHeight: number;
+  fontWeight: TerminalFontWeightPreference;
+}
+
+export function defaultTerminalTypography(): TerminalTypographyPreference {
+  return {
+    lineHeight: DEFAULT_TERMINAL_LINE_HEIGHT,
+    fontWeight: 'normal'
+  };
+}
+
+export function normalizeTerminalLineHeight(value: Object | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_TERMINAL_LINE_HEIGHT;
+  }
+  let closest = TERMINAL_LINE_HEIGHT_OPTIONS[0];
+  let bestDiff = Math.abs(value - closest);
+  for (let i = 1; i < TERMINAL_LINE_HEIGHT_OPTIONS.length; i++) {
+    const candidate = TERMINAL_LINE_HEIGHT_OPTIONS[i];
+    const diff = Math.abs(value - candidate);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = candidate;
+    }
+  }
+  return closest;
+}
+
+export function normalizeTerminalFontWeight(value: Object | undefined): TerminalFontWeightPreference {
+  if (value === 'medium' || value === 'normal') {
+    return value as TerminalFontWeightPreference;
+  }
+  return 'normal';
+}
+
+export function normalizeTerminalTypography(value: Object | undefined): TerminalTypographyPreference {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return defaultTerminalTypography();
+  }
+  const rec = value as Record<string, Object>;
+  return {
+    lineHeight: normalizeTerminalLineHeight(rec['lineHeight']),
+    fontWeight: normalizeTerminalFontWeight(rec['fontWeight'])
+  };
+}
+
+export function loadTerminalTypography(context?: common.Context): TerminalTypographyPreference {
+  if (!context) {
+    return defaultTerminalTypography();
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const raw = store.getSync(TERMINAL_TYPOGRAPHY_KEY, '') as string;
+    if (!raw) {
+      return defaultTerminalTypography();
+    }
+    return normalizeTerminalTypography(JSON.parse(raw) as Object);
+  } catch {
+    return defaultTerminalTypography();
+  }
+}
+
+export async function saveTerminalTypography(
+  pref: TerminalTypographyPreference,
+  context?: common.Context
+): Promise<void> {
+  if (!context) {
+    return;
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    store.putSync(TERMINAL_TYPOGRAPHY_KEY, JSON.stringify(normalizeTerminalTypography(pref)));
+    await store.flush();
+  } catch {
+    // Best-effort terminal typography preference persistence
+  }
+}
+
+export interface ChatTextSettingsPreference {
+  textSize: number;
+  fontStyle: ChatFontStylePreference;
+  lineSpacing: ChatLineSpacingPreference;
+}
+
+export interface VoiceSettingsPreference {
+  enabled: boolean;
+  mode: VoiceDictationModePreference;
+  transcribeOn: VoiceTranscribeOnPreference;
+}
+
+export function defaultChatTextSettings(): ChatTextSettingsPreference {
+  return {
+    textSize: CHAT_TEXT_SIZE_DEFAULT,
+    fontStyle: 'system',
+    lineSpacing: 'default'
+  };
+}
+
+export function normalizeChatTextSize(value: Object | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return CHAT_TEXT_SIZE_DEFAULT;
+  }
+  return Math.max(CHAT_TEXT_SIZE_MIN, Math.min(CHAT_TEXT_SIZE_MAX, Math.round(value)));
+}
+
+export function normalizeChatFontStyle(value: Object | undefined): ChatFontStylePreference {
+  if (value === 'serif' || value === 'mono' || value === 'system') {
+    return value as ChatFontStylePreference;
+  }
+  return 'system';
+}
+
+export function normalizeChatLineSpacing(value: Object | undefined): ChatLineSpacingPreference {
+  if (value === 'compact' || value === 'relaxed' || value === 'default') {
+    return value as ChatLineSpacingPreference;
+  }
+  return 'default';
+}
+
+export function normalizeChatTextSettings(value: Object | undefined): ChatTextSettingsPreference {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return defaultChatTextSettings();
+  }
+  const rec = value as Record<string, Object>;
+  return {
+    textSize: normalizeChatTextSize(rec['textSize']),
+    fontStyle: normalizeChatFontStyle(rec['fontStyle']),
+    lineSpacing: normalizeChatLineSpacing(rec['lineSpacing'])
+  };
+}
+
+export function loadChatTextSettings(context?: common.Context): ChatTextSettingsPreference {
+  if (!context) {
+    return defaultChatTextSettings();
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const raw = store.getSync(CHAT_TEXT_SETTINGS_KEY, '') as string;
+    if (!raw) {
+      return defaultChatTextSettings();
+    }
+    return normalizeChatTextSettings(JSON.parse(raw) as Object);
+  } catch {
+    return defaultChatTextSettings();
+  }
+}
+
+export async function saveChatTextSettings(
+  settings: ChatTextSettingsPreference,
+  context?: common.Context
+): Promise<void> {
+  if (!context) {
+    return;
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const clean = normalizeChatTextSettings(settings as Object);
+    store.putSync(CHAT_TEXT_SETTINGS_KEY, JSON.stringify(clean));
+    await store.flush();
+  } catch {
+    // Best-effort persistence for chat text settings
+  }
+}
+
+export function defaultVoiceSettings(): VoiceSettingsPreference {
+  return {
+    enabled: true,
+    mode: 'auto',
+    transcribeOn: 'automatic'
+  };
+}
+
+export function normalizeVoiceDictationMode(value: Object | undefined): VoiceDictationModePreference {
+  if (value === 'toggle' || value === 'hold' || value === 'auto') {
+    return value as VoiceDictationModePreference;
+  }
+  return 'auto';
+}
+
+export function normalizeVoiceTranscribeOn(value: Object | undefined): VoiceTranscribeOnPreference {
+  if (value === 'phone' || value === 'computer' || value === 'automatic') {
+    return value as VoiceTranscribeOnPreference;
+  }
+  return 'automatic';
+}
+
+export function normalizeVoiceSettings(value: Object | undefined): VoiceSettingsPreference {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return defaultVoiceSettings();
+  }
+  const rec = value as Record<string, Object>;
+  return {
+    enabled: rec['enabled'] !== false,
+    mode: normalizeVoiceDictationMode(rec['mode']),
+    transcribeOn: normalizeVoiceTranscribeOn(rec['transcribeOn'])
+  };
+}
+
+export function loadVoiceSettings(context?: common.Context): VoiceSettingsPreference {
+  if (!context) {
+    return defaultVoiceSettings();
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const raw = store.getSync(VOICE_SETTINGS_KEY, '') as string;
+    if (!raw) {
+      return defaultVoiceSettings();
+    }
+    return normalizeVoiceSettings(JSON.parse(raw) as Object);
+  } catch {
+    return defaultVoiceSettings();
+  }
+}
+
+export async function saveVoiceSettings(
+  settings: VoiceSettingsPreference,
+  context?: common.Context
+): Promise<void> {
+  if (!context) {
+    return;
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const clean = normalizeVoiceSettings(settings as Object);
+    store.putSync(VOICE_SETTINGS_KEY, JSON.stringify(clean));
+    await store.flush();
+  } catch {
+    // Best-effort persistence for voice dictation settings
+  }
+}
+
+export function normalizeBrowserLinkMode(
+  value: Object | undefined,
+  fallback: BrowserLinkModePreference = 'ask'
+): BrowserLinkModePreference {
+  if (value === 'ask' || value === 'orca-browser' || value === 'phone-browser') {
+    return value as BrowserLinkModePreference;
+  }
+  return fallback;
+}
+
+export function loadBrowserLinkMode(context?: common.Context): BrowserLinkModePreference {
+  if (!context) {
+    return 'ask';
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const raw = store.getSync(BROWSER_LINK_MODE_KEY, 'ask') as Object;
+    return normalizeBrowserLinkMode(raw, 'ask');
+  } catch {
+    return 'ask';
+  }
+}
+
+export async function saveBrowserLinkMode(
+  mode: BrowserLinkModePreference,
+  context?: common.Context
+): Promise<void> {
+  if (!context) {
+    return;
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    store.putSync(BROWSER_LINK_MODE_KEY, normalizeBrowserLinkMode(mode, 'ask'));
+    await store.flush();
+  } catch {
+    // Best-effort persistence for browser link preference
+  }
+}
+
+export function normalizeUsageDisplayMode(
+  value: Object | undefined,
+  fallback: UsageDisplayModePreference = 'used'
+): UsageDisplayModePreference {
+  if (value === 'remaining') {
+    return 'remaining';
+  }
+  if (value === 'used') {
+    return 'used';
+  }
+  return fallback;
+}
+
+export function loadUsageDisplayMode(context?: common.Context): UsageDisplayModePreference {
+  if (!context) {
+    return 'used';
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    const raw = store.getSync(USAGE_DISPLAY_MODE_KEY, 'used') as Object;
+    return normalizeUsageDisplayMode(raw, 'used');
+  } catch {
+    return 'used';
+  }
+}
+
+export async function saveUsageDisplayMode(
+  mode: UsageDisplayModePreference,
+  context?: common.Context
+): Promise<void> {
+  if (!context) {
+    return;
+  }
+  try {
+    const store = preferences.getPreferencesSync(context, { name: STORE_NAME });
+    store.putSync(USAGE_DISPLAY_MODE_KEY, normalizeUsageDisplayMode(mode, 'used'));
+    await store.flush();
+  } catch {
+    // Best-effort persistence for usage display mode preference
+  }
+}
+
+export function normalizeSplitLayout(value: Object | undefined): string {
+  if (typeof value !== 'string') {
+    return 'auto';
+  }
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'side-by-side' || normalized === 'horizontal' || normalized === 'split') {
+    return 'side-by-side';
+  }
+  if (normalized === 'stacked' || normalized === 'vertical' || normalized === 'stack') {
+    return 'stacked';
+  }
+  return 'auto';
+}
+
+export function normalizeTerminalFontFamily(value: Object | undefined): string {
+  if (typeof value !== 'string') {
+    return 'system';
+  }
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'jetbrains-mono' || normalized === 'jetbrains mono') {
+    return 'jetbrains-mono';
+  }
+  if (normalized === 'fira-code' || normalized === 'fira code') {
+    return 'fira-code';
+  }
+  if (normalized === 'geist-mono' || normalized === 'geist mono') {
+    return 'geist-mono';
+  }
+  if (normalized === 'menlo') {
+    return 'menlo';
+  }
+  if (normalized === 'courier-new' || normalized === 'courier new') {
+    return 'courier-new';
+  }
+  return 'system';
+}
 
 export function normalizeDefaultAgentView(
   value: Object | undefined,
@@ -126,7 +494,7 @@ export function defaultAppSettings(): AppSettings {
     theme: 'system',
     language: 'system',
     terminalFontSize: 13,
-    terminalFontFamily: 'monospace',
+    terminalFontFamily: 'system',
     keepScreenOn: false,
     hapticsEnabled: true,
     biometricGuardEnabled: false,
@@ -324,6 +692,30 @@ export class SettingsStore implements SettingsStoreService {
       await this.store.flush();
     } catch {
       // Best-effort custom terminal key persistence
+    }
+  }
+
+  loadUsageDisplayMode(): UsageDisplayModePreference {
+    if (!this.store) {
+      return 'used';
+    }
+    try {
+      const raw = this.store.getSync(USAGE_DISPLAY_MODE_KEY, 'used') as Object;
+      return normalizeUsageDisplayMode(raw, 'used');
+    } catch {
+      return 'used';
+    }
+  }
+
+  async saveUsageDisplayMode(mode: UsageDisplayModePreference): Promise<void> {
+    if (!this.store) {
+      return;
+    }
+    try {
+      this.store.putSync(USAGE_DISPLAY_MODE_KEY, normalizeUsageDisplayMode(mode, 'used'));
+      await this.store.flush();
+    } catch {
+      // Best-effort usage display mode persistence
     }
   }
 
@@ -528,7 +920,7 @@ function sanitizeSettings(input: AppSettings): AppSettings {
     theme: input.theme,
     language: normalizeUiLanguagePreference(input.language, 'system'),
     terminalFontSize: fontSize,
-    terminalFontFamily: input.terminalFontFamily.trim() || 'monospace',
+    terminalFontFamily: normalizeTerminalFontFamily(input.terminalFontFamily),
     keepScreenOn: input.keepScreenOn,
     hapticsEnabled: input.hapticsEnabled,
     biometricGuardEnabled: input.biometricGuardEnabled,
@@ -549,7 +941,7 @@ function sanitizeSettings(input: AppSettings): AppSettings {
     workspacesOnlyActive: input.workspacesOnlyActive,
     workspacesHideFolders: input.workspacesHideFolders,
     tasksProvider: input.tasksProvider,
-    splitLayout: input.splitLayout === 'split' || input.splitLayout === 'stack' ? input.splitLayout : 'auto',
+    splitLayout: normalizeSplitLayout(input.splitLayout),
     smartRail: input.smartRail,
     hiddenTerminalKeys: input.hiddenTerminalKeys.filter((item: string) => item.length > 0),
     liveViewEnabled: input.liveViewEnabled,

@@ -185,6 +185,8 @@ export class TerminalSessionService {
       });
       if (decision.kind === 'resubscribe') {
         this.scheduleResubscribe(terminal, decision.delayMs ?? 0);
+      } else if (decision.kind === 'exhausted' && this.resubscribeBudget.shouldAnnounceExhaustion(terminal)) {
+        this.onError("Couldn't fit the terminal to this screen");
       }
       return;
     }
@@ -209,6 +211,7 @@ export class TerminalSessionService {
           'client': subscriber,
           'viewport': viewport
         };
+        const hadConflictingResize = this.resubscribeBudget.trackInFlightResize(terminal, viewport);
         const rawResponse = await this.client.request('terminal.updateViewport', params);
         if (generation !== this.generation) {
           return;
@@ -235,11 +238,15 @@ export class TerminalSessionService {
           shouldResubscribe = true;
           return;
         }
+        if (hadConflictingResize()) {
+          shouldResubscribe = true;
+          return;
+        }
         this.appliedCols = viewport.cols;
         this.appliedRows = viewport.rows;
-        this.resubscribeBudget.noteConverged(terminal);
         this.client.updateTerminalSubscriptionViewport(terminal, viewport.cols, viewport.rows);
         if (result['applied'] === true) {
+          this.resubscribeBudget.markConverged(terminal);
           const reflowCmd: Record<string, Object> = {
             'type': 'reflow',
             'cols': viewport.cols,
@@ -275,6 +282,8 @@ export class TerminalSessionService {
       });
       if (decision.kind === 'resubscribe') {
         this.scheduleResubscribe(terminal, decision.delayMs ?? 0);
+      } else if (decision.kind === 'exhausted' && this.resubscribeBudget.shouldAnnounceExhaustion(terminal)) {
+        this.onError("Couldn't fit the terminal to this screen");
       }
     }
   }
@@ -436,6 +445,13 @@ export class TerminalSessionService {
           ) {
             return;
           }
+          const desiredForResize: TerminalViewport | null =
+            this.desiredCols > 0 && this.desiredRows > 0
+              ? { cols: this.desiredCols, rows: this.desiredRows }
+              : null;
+          if (eventType === 'resized') {
+            this.resubscribeBudget.observeResize(terminal, event as Record<string, object>, desiredForResize);
+          }
           const dims = readTerminalViewportDims(event as Record<string, object>);
           const nextCols = dims.hostCols ?? Number(event['cols']);
           const nextRows = dims.hostRows ?? Number(event['rows']);
@@ -472,20 +488,21 @@ export class TerminalSessionService {
             this.onFrame(resize);
           }
 
-          if (dims.hostCols !== null && dims.hostRows !== null && this.desiredCols > 0 && this.desiredRows > 0) {
-            const desiredVp: TerminalViewport = { cols: this.desiredCols, rows: this.desiredRows };
+          if (dims.hostCols !== null && dims.hostRows !== null && desiredForResize !== null) {
             const decision = resolveTerminalViewportResubscribe({
               hostCols: dims.hostCols,
               hostRows: dims.hostRows,
               viewportMeasured: true,
-              viewport: desiredVp,
+              viewport: desiredForResize,
               attempts: this.resubscribeBudget.attempts(terminal),
               displayMode: this.currentDisplayMode
             });
             if (decision.kind === 'converged') {
-              this.resubscribeBudget.noteConverged(terminal);
+              this.resubscribeBudget.markConverged(terminal);
             } else if (decision.kind === 'resubscribe' && eventType === 'scrollback') {
               this.scheduleResubscribe(terminal, decision.delayMs ?? 0);
+            } else if (decision.kind === 'exhausted' && this.resubscribeBudget.shouldAnnounceExhaustion(terminal)) {
+              this.onError("Couldn't fit the terminal to this screen");
             }
           }
         } else if (eventType === 'data' && typeof event['chunk'] === 'string') {

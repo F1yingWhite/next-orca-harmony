@@ -1,11 +1,9 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
-import { i18n } from '@kit.LocalizationKit';
 import {
   I18nParams,
   I18nParamValue,
   initHarmonyI18n,
-  resolveHarmonyLocale,
   setHarmonyLocale,
   t
 } from '../i18n/harmony-i18n';
@@ -17,11 +15,38 @@ import {
 } from '../mobile/orca-mobile';
 import { AppRouteCommand } from '../navigation/Routes';
 import {
+  BrowserLinkModePreference,
+  CHAT_TEXT_SIZE_DEFAULT,
+  ChatFontStylePreference,
+  ChatLineSpacingPreference,
+  DEFAULT_TERMINAL_LINE_HEIGHT,
   DefaultAgentViewPreference,
+  defaultChatTextSettings,
+  loadBrowserLinkMode,
+  loadChatTextSettings,
   loadDefaultAgentView,
+  loadTerminalTypography,
+  loadVoiceSettings,
+  normalizeBrowserLinkMode,
+  normalizeChatFontStyle,
+  normalizeChatLineSpacing,
+  normalizeChatTextSize,
   normalizeDefaultAgentView,
+  normalizeSplitLayout,
+  normalizeTerminalFontFamily,
+  normalizeTerminalFontWeight,
+  normalizeTerminalLineHeight,
   normalizeUiLanguagePreference,
-  saveDefaultAgentView
+  normalizeVoiceDictationMode,
+  normalizeVoiceTranscribeOn,
+  saveBrowserLinkMode,
+  saveChatTextSettings,
+  saveDefaultAgentView,
+  saveTerminalTypography,
+  saveVoiceSettings,
+  TerminalFontWeightPreference,
+  VoiceDictationModePreference,
+  VoiceTranscribeOnPreference
 } from '../persistence/settings-store';
 import { diagnosticLogService } from '../platform/diagnostic-log-service';
 import { DEMO_MODE_AVAILABLE } from '../protocol/build-info';
@@ -66,7 +91,9 @@ export class SettingsState {
   @Trace languagePreference: UiLanguagePreference = 'system';
   @Trace themeIndex: number = 0; // 0=system, 1=light, 2=dark
   @Trace terminalFont: number = 13;
-  @Trace terminalFontFamily: string = 'monospace';
+  @Trace terminalFontFamily: string = 'system';
+  @Trace terminalLineHeight: number = DEFAULT_TERMINAL_LINE_HEIGHT;
+  @Trace terminalFontWeight: TerminalFontWeightPreference = 'normal';
   @Trace splitLayout: string = 'auto';
   @Trace smartRail: boolean = false;
   @Trace hiddenKeys: string[] = [];
@@ -88,6 +115,13 @@ export class SettingsState {
   @Trace demoModeEnabled: boolean = false;
   @Trace demoSessionFilter: string = '';
   @Trace defaultAgentView: DefaultAgentViewPreference = 'terminal';
+  @Trace chatTextSize: number = CHAT_TEXT_SIZE_DEFAULT;
+  @Trace chatFontStyle: ChatFontStylePreference = 'system';
+  @Trace chatLineSpacing: ChatLineSpacingPreference = 'default';
+  @Trace voiceDictationEnabled: boolean = true;
+  @Trace voiceDictationMode: VoiceDictationModePreference = 'auto';
+  @Trace voiceTranscribeOn: VoiceTranscribeOnPreference = 'automatic';
+  @Trace browserLinkMode: BrowserLinkModePreference = 'ask';
 
   private context: common.UIAbilityContext | null = null;
   private kits: SystemKitsFacade | null = null;
@@ -135,12 +169,24 @@ export class SettingsState {
     this.languagePreference = pref;
     this.language = resolvedLocale;
     this.defaultAgentView = loadDefaultAgentView(context);
+    const chatPrefs = loadChatTextSettings(context);
+    this.chatTextSize = chatPrefs.textSize;
+    this.chatFontStyle = chatPrefs.fontStyle;
+    this.chatLineSpacing = chatPrefs.lineSpacing;
+    const voicePrefs = loadVoiceSettings(context);
+    this.voiceDictationEnabled = voicePrefs.enabled;
+    this.voiceDictationMode = voicePrefs.mode;
+    this.voiceTranscribeOn = voicePrefs.transcribeOn;
+    this.browserLinkMode = loadBrowserLinkMode(context);
+    const termTypography = loadTerminalTypography(context);
+    this.terminalLineHeight = termTypography.lineHeight;
+    this.terminalFontWeight = termTypography.fontWeight;
 
     if (saved) {
       this.themeIndex = saved.theme === 'light' ? 1 : saved.theme === 'dark' ? 2 : 0;
       this.terminalFont = saved.terminalFontSize || this.terminalFont;
-      this.terminalFontFamily = saved.terminalFontFamily || 'monospace';
-      this.splitLayout = saved.splitLayout || 'auto';
+      this.terminalFontFamily = normalizeTerminalFontFamily(saved.terminalFontFamily);
+      this.splitLayout = normalizeSplitLayout(saved.splitLayout);
       this.smartRail = saved.smartRail;
       this.hiddenKeys = saved.hiddenTerminalKeys.slice();
       this.liveViewEnabled = saved.liveViewEnabled;
@@ -213,14 +259,7 @@ export class SettingsState {
 
   async applyLanguageChange(locale: string): Promise<string> {
     const pref = normalizeUiLanguagePreference(locale, 'system');
-    const resolved = resolveHarmonyLocale(pref);
-    await setHarmonyLocale(resolved, this.context ?? undefined);
-    try {
-      const appTag = resolved === 'zh' ? 'zh-Hans' : resolved === 'pt' ? 'pt-BR' : resolved;
-      i18n.System.setAppPreferredLanguage(appTag);
-    } catch {
-      // Previewer or restricted contexts may disallow setAppPreferredLanguage
-    }
+    const resolved = await setHarmonyLocale(pref, this.context ?? undefined);
     this.languagePreference = pref;
     this.language = resolved;
     if (this.kits) {
@@ -245,8 +284,9 @@ export class SettingsState {
   }
 
   setTerminalFontFamily(family: string): void {
-    this.terminalFontFamily = family;
-    void this.kits?.settings.patch({ terminalFontFamily: family });
+    const normalized = normalizeTerminalFontFamily(family);
+    this.terminalFontFamily = normalized;
+    void this.kits?.settings.patch({ terminalFontFamily: normalized });
     this.bridge.notify();
   }
 
@@ -257,6 +297,134 @@ export class SettingsState {
     }
     this.defaultAgentView = normalized;
     void saveDefaultAgentView(normalized, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setChatTextSize(size: number): void {
+    const normalized = normalizeChatTextSize(size);
+    if (this.chatTextSize === normalized) {
+      return;
+    }
+    this.chatTextSize = normalized;
+    void saveChatTextSettings({
+      textSize: this.chatTextSize,
+      fontStyle: this.chatFontStyle,
+      lineSpacing: this.chatLineSpacing
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setChatFontStyle(style: ChatFontStylePreference): void {
+    const normalized = normalizeChatFontStyle(style);
+    if (this.chatFontStyle === normalized) {
+      return;
+    }
+    this.chatFontStyle = normalized;
+    void saveChatTextSettings({
+      textSize: this.chatTextSize,
+      fontStyle: this.chatFontStyle,
+      lineSpacing: this.chatLineSpacing
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setChatLineSpacing(spacing: ChatLineSpacingPreference): void {
+    const normalized = normalizeChatLineSpacing(spacing);
+    if (this.chatLineSpacing === normalized) {
+      return;
+    }
+    this.chatLineSpacing = normalized;
+    void saveChatTextSettings({
+      textSize: this.chatTextSize,
+      fontStyle: this.chatFontStyle,
+      lineSpacing: this.chatLineSpacing
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  resetChatTextSettings(): void {
+    const defaults = defaultChatTextSettings();
+    this.chatTextSize = defaults.textSize;
+    this.chatFontStyle = defaults.fontStyle;
+    this.chatLineSpacing = defaults.lineSpacing;
+    void saveChatTextSettings(defaults, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setVoiceDictationEnabled(enabled: boolean): void {
+    if (this.voiceDictationEnabled === enabled) {
+      return;
+    }
+    this.voiceDictationEnabled = enabled;
+    void saveVoiceSettings({
+      enabled: this.voiceDictationEnabled,
+      mode: this.voiceDictationMode,
+      transcribeOn: this.voiceTranscribeOn
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setVoiceDictationMode(mode: VoiceDictationModePreference): void {
+    const normalized = normalizeVoiceDictationMode(mode);
+    if (this.voiceDictationMode === normalized) {
+      return;
+    }
+    this.voiceDictationMode = normalized;
+    void saveVoiceSettings({
+      enabled: this.voiceDictationEnabled,
+      mode: this.voiceDictationMode,
+      transcribeOn: this.voiceTranscribeOn
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setVoiceTranscribeOn(target: VoiceTranscribeOnPreference): void {
+    const normalized = normalizeVoiceTranscribeOn(target);
+    if (this.voiceTranscribeOn === normalized) {
+      return;
+    }
+    this.voiceTranscribeOn = normalized;
+    void saveVoiceSettings({
+      enabled: this.voiceDictationEnabled,
+      mode: this.voiceDictationMode,
+      transcribeOn: this.voiceTranscribeOn
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setBrowserLinkMode(mode: BrowserLinkModePreference): void {
+    const normalized = normalizeBrowserLinkMode(mode, 'ask');
+    if (this.browserLinkMode === normalized) {
+      return;
+    }
+    this.browserLinkMode = normalized;
+    void saveBrowserLinkMode(normalized, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setTerminalLineHeight(lineHeight: number): void {
+    const normalized = normalizeTerminalLineHeight(lineHeight);
+    if (this.terminalLineHeight === normalized) {
+      return;
+    }
+    this.terminalLineHeight = normalized;
+    void saveTerminalTypography({
+      lineHeight: this.terminalLineHeight,
+      fontWeight: this.terminalFontWeight
+    }, this.context ?? undefined);
+    this.bridge.notify();
+  }
+
+  setTerminalFontWeight(weight: TerminalFontWeightPreference): void {
+    const normalized = normalizeTerminalFontWeight(weight);
+    if (this.terminalFontWeight === normalized) {
+      return;
+    }
+    this.terminalFontWeight = normalized;
+    void saveTerminalTypography({
+      lineHeight: this.terminalLineHeight,
+      fontWeight: this.terminalFontWeight
+    }, this.context ?? undefined);
     this.bridge.notify();
   }
 
@@ -302,8 +470,9 @@ export class SettingsState {
   }
 
   setSplitLayout(layout: string): void {
-    this.splitLayout = layout;
-    void this.kits?.settings.patch({ splitLayout: layout });
+    const normalized = normalizeSplitLayout(layout);
+    this.splitLayout = normalized;
+    void this.kits?.settings.patch({ splitLayout: normalized });
     this.bridge.notify();
   }
 

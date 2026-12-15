@@ -1,7 +1,10 @@
-import { t } from '../../i18n/harmony-i18n';
+import { t, tDynamic } from '../../i18n/harmony-i18n';
 import {
+  ROUTE_AUTOMATIONS,
   ROUTE_SETTINGS_ABOUT,
   ROUTE_SETTINGS_APPEARANCE,
+  ROUTE_SETTINGS_BROWSER,
+  ROUTE_SETTINGS_CHAT,
   ROUTE_SETTINGS_DEFAULT_AGENT_VIEW,
   ROUTE_SETTINGS_DEMO_MODE,
   ROUTE_SETTINGS_DEVICES,
@@ -10,6 +13,7 @@ import {
   ROUTE_SETTINGS_SECURITY,
   ROUTE_SETTINGS_TAILSCALE,
   ROUTE_SETTINGS_TERMINAL,
+  ROUTE_SETTINGS_VOICE,
   ROUTE_SETTINGS_WORKSPACES
 } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
@@ -23,6 +27,7 @@ import {
   tailscaleStatusLabel
 } from '../../tailscale/tailscale-types';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import {
   OrcaSettingsDivider,
   OrcaSettingsSection,
@@ -65,6 +70,7 @@ struct SettingsDestinationRow {
       bottom: 0
     })
     .borderColor(this.selected ? $r('app.color.orca_blue') : Color.Transparent)
+    .attributeModifier(orcaPointLight('row'))
   }
 }
 
@@ -112,10 +118,6 @@ export struct SettingsMenuSections {
   @Computed
   get connectedCount(): number {
     return countConnectedHosts(this.store.hosts, this.store.connectedIds);
-  }
-
-  private isZh(): boolean {
-    return this.store.language.toLowerCase().startsWith('zh');
   }
 
   private isRouteSelected(route: string): boolean {
@@ -189,15 +191,26 @@ export struct SettingsMenuSections {
 
   private defaultAgentViewLabel(): string {
     if (this.store.settingsState.defaultAgentView === 'chat') {
-      return this.isZh() ? '聊天界面' : 'Chat';
+      return t('settings.harmony.menu.chatUi');
     }
-    return 'TUI';
+    return t('settings.harmony.defaultAgentView.tuiTitle');
+  }
+
+  private browserLinkModeShortLabel(): string {
+    const mode = this.store.settingsState.browserLinkMode;
+    if (mode === 'orca-browser') {
+      return tDynamic('settings.browserSettingsScreen.desktopBrowser', undefined, 'Desktop');
+    }
+    if (mode === 'phone-browser') {
+      return tDynamic('settings.browserSettingsScreen.phoneBrowser', undefined, 'Phone');
+    }
+    return tDynamic('settings.browserSettingsScreen.askEachTime', undefined, 'Ask');
   }
 
   build() {
     Column({ space: this.sectionGap }) {
       if (this.showDevicesAndWorkspaces) {
-        OrcaSettingsSection({ title: this.isZh() ? '设备与工作区' : 'Devices & Workspaces' }) {
+        OrcaSettingsSection({ title: t('settings.harmony.menu.devicesAndWorkspaces') }) {
           SettingsDestinationRow({
             title: t('hosts.tab.myDevices'),
             subtitle: this.hostsPreviewLine(),
@@ -215,9 +228,17 @@ export struct SettingsMenuSections {
             title: t('home.tabs.workspaces'),
             trailingValue: this.store.hosts.length > 0 ? String(this.workspaceCount) : '',
             leadingSymbol: $r('sys.symbol.folder'),
-            leadingSymbolColor: $r('app.color.orca_blue'),
+            leadingSymbolColor: $r('app.color.orca_question'),
             selected: this.isRouteSelected(ROUTE_SETTINGS_WORKSPACES),
             onTap: () => this.onSelectRoute(ROUTE_SETTINGS_WORKSPACES)
+          })
+          OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
+          SettingsDestinationRow({
+            title: tDynamic('bots.tabs.automations', undefined, 'Automations'),
+            leadingSymbol: OrcaIcons.AUTOMATIONS,
+            leadingSymbolColor: $r('app.color.orca_status_purple'),
+            selected: this.isRouteSelected(ROUTE_AUTOMATIONS),
+            onTap: () => this.onSelectRoute(ROUTE_AUTOMATIONS)
           })
         }
       }
@@ -229,7 +250,7 @@ export struct SettingsMenuSections {
           trailingValue: this.tailscaleTrailingText(),
           trailingDotColor: this.tailscaleStatusDotColor(),
           leadingSymbol: $r('sys.symbol.link'),
-          leadingSymbolColor: $r('app.color.orca_blue'),
+          leadingSymbolColor: $r('app.color.orca_done'),
           selected: this.isRouteSelected(ROUTE_SETTINGS_TAILSCALE),
           onTap: () => this.onSelectRoute(ROUTE_SETTINGS_TAILSCALE)
         })
@@ -237,7 +258,7 @@ export struct SettingsMenuSections {
 
       OrcaSettingsSection({ title: t('settings.harmony.menu.general') }) {
         SettingsDestinationRow({
-          title: this.isZh() ? '智能体默认视图' : 'Default Agent View',
+          title: t('settings.harmony.menu.defaultAgentView'),
           trailingValue: this.defaultAgentViewLabel(),
           leadingSymbol: $r('sys.symbol.rectangle_on_rectangle'),
           leadingSymbolColor: $r('app.color.orca_blue'),
@@ -249,9 +270,38 @@ export struct SettingsMenuSections {
           title: t('settings.menuItems.appearance'),
           trailingValue: this.store.themeName(this.store.themeIndex),
           leadingSymbol: $r('sys.symbol.paintpalette'),
-          leadingSymbolColor: $r('app.color.orca_blue'),
+          leadingSymbolColor: $r('app.color.orca_status_purple'),
           selected: this.isRouteSelected(ROUTE_SETTINGS_APPEARANCE),
           onTap: () => this.onSelectRoute(ROUTE_SETTINGS_APPEARANCE)
+        })
+        OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
+        SettingsDestinationRow({
+          title: tDynamic('settings.menuItems.chat', undefined, 'Chat'),
+          trailingValue: `${this.store.settingsState.chatTextSize}pt`,
+          leadingSymbol: OrcaIcons.CHAT,
+          leadingSymbolColor: $r('app.color.orca_blue'),
+          selected: this.isRouteSelected(ROUTE_SETTINGS_CHAT),
+          onTap: () => this.onSelectRoute(ROUTE_SETTINGS_CHAT)
+        })
+        OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
+        SettingsDestinationRow({
+          title: tDynamic('settings.voiceSettingsScreen.title', undefined, 'Voice'),
+          trailingValue: this.store.settingsState.voiceDictationEnabled
+            ? t('settings.harmony.menu.on')
+            : t('settings.harmony.menu.off'),
+          leadingSymbol: OrcaIcons.VOICE,
+          leadingSymbolColor: $r('app.color.orca_done'),
+          selected: this.isRouteSelected(ROUTE_SETTINGS_VOICE),
+          onTap: () => this.onSelectRoute(ROUTE_SETTINGS_VOICE)
+        })
+        OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
+        SettingsDestinationRow({
+          title: tDynamic('settings.browserSettingsScreen.title', undefined, 'Browser'),
+          trailingValue: this.browserLinkModeShortLabel(),
+          leadingSymbol: OrcaIcons.BROWSER,
+          leadingSymbolColor: $r('app.color.orca_blue'),
+          selected: this.isRouteSelected(ROUTE_SETTINGS_BROWSER),
+          onTap: () => this.onSelectRoute(ROUTE_SETTINGS_BROWSER)
         })
         OrcaSettingsDivider({ insetLeft: SETTINGS_DIVIDER_INSET_ICON })
         SettingsDestinationRow({
@@ -260,7 +310,7 @@ export struct SettingsMenuSections {
             ? t('settings.harmony.menu.on')
             : t('settings.harmony.menu.off'),
           leadingSymbol: $r('sys.symbol.bell_fill'),
-          leadingSymbolColor: $r('app.color.orca_blue'),
+          leadingSymbolColor: $r('app.color.orca_question'),
           selected: this.isRouteSelected(ROUTE_SETTINGS_NOTIFICATIONS),
           onTap: () => this.onSelectRoute(ROUTE_SETTINGS_NOTIFICATIONS)
         })
@@ -269,20 +319,20 @@ export struct SettingsMenuSections {
           title: t('settings.menuItems.terminal'),
           trailingValue: `${this.store.terminalFont}pt`,
           leadingSymbol: OrcaIcons.TUI,
-          leadingSymbolColor: $r('app.color.orca_blue'),
+          leadingSymbolColor: $r('app.color.orca_foreground'),
           selected: this.isRouteSelected(ROUTE_SETTINGS_TERMINAL),
           onTap: () => this.onSelectRoute(ROUTE_SETTINGS_TERMINAL)
         })
       }
 
-      OrcaSettingsSection({ title: this.isZh() ? '安全与支持' : 'Security & Support' }) {
+      OrcaSettingsSection({ title: t('settings.harmony.menu.securityAndSupport') }) {
         SettingsDestinationRow({
           title: t('settings.harmony.menu.securityTitle'),
           trailingValue: this.store.biometricGuardEnabled
             ? t('settings.harmony.menu.on')
             : t('settings.harmony.menu.off'),
           leadingSymbol: $r('sys.symbol.checkmark_shield_fill'),
-          leadingSymbolColor: $r('app.color.orca_foreground'),
+          leadingSymbolColor: $r('app.color.orca_done'),
           selected: this.isRouteSelected(ROUTE_SETTINGS_SECURITY),
           onTap: () => this.onSelectRoute(ROUTE_SETTINGS_SECURITY)
         })

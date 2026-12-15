@@ -197,4 +197,6 @@ export const workerCapability: string
 export function workerParty(id: string): string
 export type WorkerFrame = { type: string; card?: ApprovalCard }
 export function workerFrame(raw: object): WorkerFrame
+export const BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY: string
+export const BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY: string
 export const BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY: string

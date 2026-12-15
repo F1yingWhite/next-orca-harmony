@@ -1,5 +1,4 @@
-import { HarmonyI18nKey, t } from '../../i18n/harmony-i18n';
-import { WorkspacesGroupBy } from '../../platform/contracts';
+import { t, tDynamic } from '../../i18n/harmony-i18n';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaSelectRow, OrcaToggleRow } from '../../ui/OrcaFormRows';
@@ -12,22 +11,51 @@ import {
   safeBottomInset
 } from '../../ui/OrcaTheme';
 
+export type ExtendedWorkspacesGroupBy = 'desktop' | 'recent' | 'repo' | 'status';
+
+@ObservedV2
+export class WorkspacesGroupByStore {
+  @Trace mode: ExtendedWorkspacesGroupBy = 'desktop';
+}
+
+export const workspacesGroupByStore: WorkspacesGroupByStore = new WorkspacesGroupByStore();
+
 interface GroupByOption {
-  id: WorkspacesGroupBy;
-  labelKey: HarmonyI18nKey;
-  descKey: HarmonyI18nKey;
+  id: ExtendedWorkspacesGroupBy;
+  labelKey: string;
+  labelFallback: string;
+  descKey: string;
+  descFallback: string;
 }
 
 const GROUP_BY_OPTIONS: GroupByOption[] = [
   {
     id: 'desktop',
     labelKey: 'home.workspaces.byDevice',
-    descKey: 'home.workspaces.byDeviceDesc'
+    labelFallback: 'By device',
+    descKey: 'home.workspaces.byDeviceDesc',
+    descFallback: 'Group workspaces under each paired desktop'
   },
   {
     id: 'recent',
     labelKey: 'home.workspaces.recent',
-    descKey: 'home.workspaces.recentDesc'
+    labelFallback: 'Recent',
+    descKey: 'home.workspaces.recentDesc',
+    descFallback: 'Flat list sorted by latest activity'
+  },
+  {
+    id: 'repo',
+    labelKey: 'home.workspaces.byRepo',
+    labelFallback: 'By repository',
+    descKey: 'home.workspaces.byRepoDesc',
+    descFallback: 'Group workspaces by repository or folder'
+  },
+  {
+    id: 'status',
+    labelKey: 'home.workspaces.byStatus',
+    labelFallback: 'By status',
+    descKey: 'home.workspaces.byStatusDesc',
+    descFallback: 'Group by Needs you, Active, and Idle'
   }
 ];
 
@@ -39,9 +67,26 @@ export struct WorkspacesFilterSheet {
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
 
+  private activeGroupBy(): ExtendedWorkspacesGroupBy {
+    const storeGroupBy = this.store.workspacesFilterState.groupBy;
+    if (storeGroupBy === 'recent' && (workspacesGroupByStore.mode === 'repo' || workspacesGroupByStore.mode === 'status')) {
+      return workspacesGroupByStore.mode;
+    }
+    return storeGroupBy;
+  }
+
+  private selectGroupBy(mode: ExtendedWorkspacesGroupBy): void {
+    workspacesGroupByStore.mode = mode;
+    if (mode === 'desktop' || mode === 'recent') {
+      this.store.setWorkspacesGroupBy(mode);
+    } else {
+      this.store.setWorkspacesGroupBy('recent');
+    }
+  }
+
   private hasCustomFilters(): boolean {
     const state = this.store.workspacesFilterState;
-    return state.groupBy !== 'desktop' || state.onlyActive || state.hideFolders;
+    return this.activeGroupBy() !== 'desktop' || state.onlyActive || state.hideFolders;
   }
 
   build() {
@@ -51,6 +96,7 @@ export struct WorkspacesFilterSheet {
         cancelLabel: this.hasCustomFilters() ? t('home.harmony.reset') : '',
         actionLabel: t('home.harmony.done'),
         onCancel: () => {
+          workspacesGroupByStore.mode = 'desktop';
           this.store.resetWorkspacesFilters();
         },
         onAction: () => {
@@ -69,13 +115,13 @@ export struct WorkspacesFilterSheet {
           OrcaGroupedCard({ cardColor: $r('app.color.orca_sheet_group') }) {
             ForEach(GROUP_BY_OPTIONS, (opt: GroupByOption, idx: number) => {
               OrcaSelectRow({
-                title: t(opt.labelKey),
-                subtitle: t(opt.descKey),
-                selected: this.store.workspacesFilterState.groupBy === opt.id,
+                title: tDynamic(opt.labelKey, undefined, opt.labelFallback),
+                subtitle: tDynamic(opt.descKey, undefined, opt.descFallback),
+                selected: this.activeGroupBy() === opt.id,
                 grouped: true,
                 showDivider: idx < GROUP_BY_OPTIONS.length - 1,
                 onTap: () => {
-                  this.store.setWorkspacesGroupBy(opt.id);
+                  this.selectGroupBy(opt.id);
                 }
               })
             }, (opt: GroupByOption) => opt.id)

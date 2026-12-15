@@ -1,4 +1,8 @@
 import { LengthMetrics } from '@kit.ArkUI';
+import {
+  loadRetiredNamesForRepo,
+  suggestWorkspaceNameForHost
+} from '../../application/workspace-create-service';
 import { HarmonyI18nKey, t } from '../../i18n/harmony-i18n';
 import { ChatAgent, chatAgents, RepoCatalogOption } from '../../mobile/orca-mobile';
 import { PairedHost } from '../../persistence/host-store';
@@ -8,6 +12,7 @@ import { AppStore, RepoHooksSummary } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaInlineBanner, OrcaLoadingBanner, OrcaSelectRow } from '../../ui/OrcaFormRows';
+import { orcaImmersiveSurface, orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import {
   OrcaFilterChip,
   OrcaGroupedCard,
@@ -68,6 +73,8 @@ export struct NewWorkspaceSheet {
   @Local private submitting: boolean = false;
   @Local private errorText: string = '';
 
+  private retiredNames: string[] = [];
+  private retiredNamesRevision: number = 0;
   private hooksRevision: number = 0;
   private repoRevision: number = 0;
 
@@ -145,6 +152,7 @@ export struct NewWorkspaceSheet {
       if (gRepos.length > 0) {
         this.selectedGitRepoId = gRepos[0].id;
         void this.refreshHooksSummary();
+        void this.refreshRetiredNames(hostId, gRepos[0].id);
       }
       const fRepos = this.folderRepos();
       if (fRepos.length > 0) {
@@ -159,10 +167,36 @@ export struct NewWorkspaceSheet {
   }
 
   private applySuggestedName(hostId: string): void {
-    const suggested = this.store.suggestWorkspaceName(hostId);
+    const suggested = this.retiredNames.length > 0
+      ? suggestWorkspaceNameForHost(this.store.catalogStore.mergedHostWorkspaces(hostId), this.retiredNames)
+      : this.store.suggestWorkspaceName(hostId);
     if (suggested) {
       this.workspaceName = suggested;
       this.nameWasGenerated = true;
+    }
+  }
+
+  private async refreshRetiredNames(hostId: string, repoId: string): Promise<void> {
+    if (!hostId || !repoId || !this.store.service) {
+      this.retiredNames = [];
+      return;
+    }
+    const rev = ++this.retiredNamesRevision;
+    const selectedRepo = this.repos.find((r: RepoCatalogOption) => r.id === repoId);
+    try {
+      const client = this.store.service.clientForExecutionHost(hostId, selectedRepo?.executionHostId);
+      const retired = await loadRetiredNamesForRepo(client, repoId);
+      if (rev !== this.retiredNamesRevision || this.selectedHostId !== hostId || this.selectedGitRepoId !== repoId) {
+        return;
+      }
+      this.retiredNames = retired;
+      if (retired.length > 0 && (!this.workspaceName.trim() || this.nameWasGenerated)) {
+        this.applySuggestedName(hostId);
+      }
+    } catch {
+      if (rev === this.retiredNamesRevision) {
+        this.retiredNames = [];
+      }
     }
   }
 
@@ -190,15 +224,29 @@ export struct NewWorkspaceSheet {
   }
 
   private resolvedFolderRepoId(): string {
-    if (this.selectedFolderRepoId) {
+    if (this.selectedFolderRepoId && this.selectedFolderRepoId.startsWith('folder-workspace:')) {
       return this.selectedFolderRepoId;
     }
     const trimmedPath = this.folderPath.trim();
-    if (!trimmedPath) {
+    if (trimmedPath) {
+      const matched = this.folderRepos().find((repo: RepoCatalogOption) => repo.path === trimmedPath);
+      if (matched) {
+        return matched.id;
+      }
+    }
+    return this.folderRepos()[0]?.id ?? '';
+  }
+
+  private resolvedCustomFolderPath(): string {
+    const trimmed = this.folderPath.trim();
+    if (!trimmed) {
       return '';
     }
-    const matched = this.folderRepos().find((repo: RepoCatalogOption) => repo.path === trimmedPath);
-    return matched ? matched.id : trimmedPath;
+    const selected = this.folderRepos().find((repo: RepoCatalogOption) => repo.id === this.resolvedFolderRepoId());
+    if (selected && selected.path === trimmed) {
+      return '';
+    }
+    return trimmed;
   }
 
   private canSubmit(): boolean {
@@ -229,7 +277,7 @@ export struct NewWorkspaceSheet {
         isGit: this.isGitMode,
         name: this.workspaceName.trim(),
         nameWasGenerated: this.nameWasGenerated,
-        baseBranch: this.isGitMode ? this.baseBranch.trim() : '',
+        baseBranch: this.isGitMode ? this.baseBranch.trim() : this.resolvedCustomFolderPath(),
         agentId: this.selectedAgentId,
         setupDecision: this.isGitMode ? this.setupDecision : 'inherit',
         comment: this.initialPrompt.trim()
@@ -394,6 +442,7 @@ export struct NewWorkspaceSheet {
                         onTap: () => {
                           this.selectedGitRepoId = repo.id;
                           void this.refreshHooksSummary();
+                          void this.refreshRetiredNames(this.selectedHostId, repo.id);
                         }
                       })
                     }, (repo: RepoCatalogOption) => `git-repo:${repo.id}`)
@@ -429,6 +478,13 @@ export struct NewWorkspaceSheet {
                   }
                 }
 
+                if (this.folderRepos().length === 0 && !this.loadingRepos) {
+                  Text(t('application.workspaceCreate.selectFolderGroup'))
+                    .fontSize($r('app.float.orca_footnote_size'))
+                    .fontColor($r('app.color.orca_muted'))
+                    .width('100%')
+                }
+
                 OrcaTextField({
                   label: t('home.createWorkspace.folderPath'),
                   value: this.folderPath,
@@ -441,8 +497,6 @@ export struct NewWorkspaceSheet {
                     const match = this.folderRepos().find((r: RepoCatalogOption) => r.path === value.trim());
                     if (match) {
                       this.selectedFolderRepoId = match.id;
-                    } else if (this.folderRepos().length === 0) {
-                      this.selectedFolderRepoId = '';
                     }
                   }
                 })
@@ -494,6 +548,7 @@ export struct NewWorkspaceSheet {
                 .height(44)
                 .padding({ left: 14, right: 14 })
                 .backgroundColor($r('app.color.orca_accent'))
+                .attributeModifier(orcaPointLight('pill'))
                 .accessibilityText(t('home.createWorkspace.suggestA11y'))
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                 .onClick(() => {
@@ -660,10 +715,10 @@ export struct NewWorkspaceSheet {
         top: OrcaSpacing.MD,
         bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.LG)
       })
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
+      .attributeModifier(orcaImmersiveSurface('bar', false))
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.orca_sheet_surface'))
+    .backgroundColor(Color.Transparent)
   }
 }

@@ -9,6 +9,7 @@ import {
   terminalFontPxForScale,
   TerminalFrameHeightRefitState,
   terminalGrid,
+  terminalHostSettingsRead,
   terminalTextScaleForPx
 } from '../mobile/orca-mobile';
 import { DirectTransport } from '../transport/direct-transport';
@@ -88,7 +89,6 @@ export interface TerminalSurfacePropsSnapshot {
 export interface TerminalSurfaceHostCallbacks {
   runJavaScript: (script: string) => Promise<void>;
   reloadUrl: () => void;
-  loadPredictiveEchoScript?: () => string | null;
   copyToClipboard: (text: string, cancelSelection: boolean, onCopied: () => void) => void;
   onMode: (mode: string) => void;
   onModesChange: (modes: TerminalModesState) => void;
@@ -130,6 +130,33 @@ export function buildTerminalFontStylePayload(
     'weight': safeWeight
   };
   return payload;
+}
+
+export interface TerminalHostSettingsSnapshot {
+  scrollbackRows: number;
+  wordSeparator: string;
+  scrollOnUserInput: boolean;
+}
+
+export function buildTerminalChromePayload(isDark: boolean): Record<string, Object> {
+  if (isDark) {
+    const darkChrome: Record<string, Object> = {
+      'surface': '#1e1e22',
+      'text': '#f0f0f0',
+      'line': '#323238',
+      'pressed': 'rgba(255,255,255,0.12)',
+      'accent': '#3b82f6'
+    };
+    return darkChrome;
+  }
+  const lightChrome: Record<string, Object> = {
+    'surface': '#ffffff',
+    'text': '#171717',
+    'line': '#e5e7eb',
+    'pressed': 'rgba(0,0,0,0.06)',
+    'accent': '#2563eb'
+  };
+  return lightChrome;
 }
 
 export function buildTerminalThemePayload(
@@ -303,6 +330,9 @@ export class TerminalSurfaceOrchestrator {
   private predictiveEchoStyle: PredictiveEchoStyle = DEFAULT_PREDICTIVE_ECHO_STYLE;
   private predictiveDirty: boolean = false;
   private unsubPredictiveInput: (() => void) | null = null;
+  private hostSettings: TerminalHostSettingsSnapshot | null = null;
+  private hostSettingsLoadedForHost: string = '';
+  private hostSettingsRequestGen: number = 0;
 
   constructor(
     getProps: () => TerminalSurfacePropsSnapshot,
@@ -393,6 +423,7 @@ export class TerminalSurfaceOrchestrator {
         }
         const latestProps = this.getProps();
         if (connected) {
+          this.refreshHostSettings(true);
           if (!this.streamStarted || !this.stream.isOpen()) {
             this.streamStarted = false;
             this.scheduleFit(false, true);
@@ -402,8 +433,75 @@ export class TerminalSurfaceOrchestrator {
           latestProps.commands?.cancelTerminal(latestProps.handle);
         }
       });
+      if (props.client.isAuthenticated()) {
+        this.refreshHostSettings(false);
+      }
     }
     this.armWebReadyWatchdog();
+  }
+
+  onClientPropsChanged(): void {
+    if (!this.live) {
+      return;
+    }
+    const props = this.getProps();
+    if (this.hostSettingsLoadedForHost !== props.hostId) {
+      this.hostSettings = null;
+      this.hostSettingsLoadedForHost = '';
+    }
+    if (props.client && props.client.isAuthenticated()) {
+      this.refreshHostSettings(false);
+    }
+  }
+
+  private refreshHostSettings(force: boolean): void {
+    const props = this.getProps();
+    if (!this.live || !props.client || !props.client.isAuthenticated()) {
+      return;
+    }
+    const hostKey = props.hostId || '__default__';
+    if (!force && this.hostSettingsLoadedForHost === hostKey && this.hostSettings !== null) {
+      return;
+    }
+    const gen = ++this.hostSettingsRequestGen;
+    void props.client.request('settings.get').then((reply) => {
+      if (!this.live || gen !== this.hostSettingsRequestGen) {
+        return;
+      }
+      const interpreted = terminalHostSettingsRead.interpret(reply as Object);
+      if (!interpreted.accepted || !interpreted.value) {
+        return;
+      }
+      this.hostSettings = {
+        scrollbackRows: interpreted.value.scrollbackRows,
+        wordSeparator: interpreted.value.wordSeparator,
+        scrollOnUserInput: interpreted.value.scrollOnUserInput
+      };
+      this.hostSettingsLoadedForHost = hostKey;
+      if (this.webReady) {
+        this.sendHostSettingsFrame(this.hostSettings);
+      }
+    }).catch(() => {
+      // Optional host settings read; terminal uses built-in defaults if unavailable.
+    });
+  }
+
+  private sendHostSettingsFrame(settings: TerminalHostSettingsSnapshot): void {
+    const cmd: Record<string, Object> = {
+      'type': 'set-host-settings',
+      'scrollbackRows': settings.scrollbackRows,
+      'wordSeparator': settings.wordSeparator,
+      'scrollOnUserInput': settings.scrollOnUserInput
+    };
+    this.dispatchFrame(cmd);
+  }
+
+  private sendChromeFrame(isDark: boolean): void {
+    const chromeCmd: Record<string, Object> = {
+      'type': 'set-chrome',
+      'chrome': buildTerminalChromePayload(isDark)
+    };
+    this.dispatchFrame(chromeCmd);
   }
 
   scrollToBottom(): void {
@@ -552,6 +650,11 @@ export class TerminalSurfaceOrchestrator {
       'terminalTheme': buildTerminalThemePayload(props.isDark, props.terminalTheme)
     };
     this.sendFrame(themeCmd);
+    const chromeCmd: Record<string, Object> = {
+      'type': 'set-chrome',
+      'chrome': buildTerminalChromePayload(props.isDark)
+    };
+    this.sendFrame(chromeCmd);
   }
 
   onKeyboardVisibleChanged(): void {
@@ -607,7 +710,6 @@ export class TerminalSurfaceOrchestrator {
         this.webReady = true;
         this.clearWebReadyWatchdog();
         this.recoverAttempts = 0;
-        this.injectPredictiveEchoScript();
         const echoCmd: Record<string, Object> = {
           'type': 'set-predictive-echo',
           'mode': this.predictiveEchoMode,
@@ -616,6 +718,7 @@ export class TerminalSurfaceOrchestrator {
         this.dispatchFrame(echoCmd);
         const themePayload = buildTerminalThemePayload(props.isDark, props.terminalTheme);
         const fontStylePayload = buildTerminalFontStylePayload(props.fontFamily, props.lineHeight, props.fontWeight);
+        this.sendChromeFrame(props.isDark);
         if (!(this.cellWidth > 0 && this.cellHeight > 0)) {
           const measure: Record<string, Object> = {
             'type': 'init',
@@ -625,12 +728,22 @@ export class TerminalSurfaceOrchestrator {
             'terminalTheme': themePayload,
             'fontStyle': fontStylePayload
           };
+          if (this.hostSettings) {
+            measure['scrollbackRows'] = this.hostSettings.scrollbackRows;
+            measure['wordSeparator'] = this.hostSettings.wordSeparator;
+            measure['scrollOnUserInput'] = this.hostSettings.scrollOnUserInput;
+          }
           this.dispatchFrame(measure);
         } else {
           const themeCmd: Record<string, Object> = { 'type': 'set-theme', 'terminalTheme': themePayload };
           this.dispatchFrame(themeCmd);
           const styleCmd: Record<string, Object> = { 'type': 'set-font-style', 'fontStyle': fontStylePayload };
           this.dispatchFrame(styleCmd);
+        }
+        if (this.hostSettings) {
+          this.sendHostSettingsFrame(this.hostSettings);
+        } else {
+          this.refreshHostSettings(false);
         }
         this.enqueueJs(
           `(()=>{const post=()=>window.ReactNativeWebView.postMessage(JSON.stringify({type:'surface-size',width:innerWidth,height:innerHeight}));window.addEventListener('resize',post);post()})();void 0`
@@ -847,13 +960,6 @@ export class TerminalSurfaceOrchestrator {
         this.callbacks.onError(t('application.terminal.initTimeout'));
       }
     }, WEB_READY_WATCHDOG_MS);
-  }
-
-  private injectPredictiveEchoScript(): void {
-    const script = this.callbacks.loadPredictiveEchoScript?.();
-    if (script && script.length > 0) {
-      this.enqueueJs(script + '\n;void 0', false);
-    }
   }
 
   private enqueueJs(script: string, reportErrors: boolean = true): void {

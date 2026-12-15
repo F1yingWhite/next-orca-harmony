@@ -5,6 +5,8 @@ import { readResult } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 import { LogicalRpcTransport } from '../transport/logical-transport';
 
+const CATCHUP_CHUNK_SIZE = 256;
+
 interface NotificationSubscribeParams {
   includeDesktopSuppressed: boolean;
 }
@@ -103,14 +105,25 @@ export class HostNotificationSync {
   }
 
   private async catchupNotifications(host: PairedHost): Promise<void> {
-    const delivered = this.deps.notifications.deliveredPushes(host);
+    const delivered = await this.deps.notifications.deliveredPushesAsync(host);
     if (delivered.length === 0) {
       return;
     }
     try {
-      const params: NotificationCatchupParams = { lastSeenSeq: Number.MAX_SAFE_INTEGER, deliveredPushes: delivered };
-      const result = readResult(await this.deps.requireClient(host.id).request('notifications.getMissedSince', params));
-      await this.deps.notifications.reconcile(host, result);
+      for (let offset = 0; offset < delivered.length && this.deps.isAlive(host.id); offset += CATCHUP_CHUNK_SIZE) {
+        const chunk = delivered.slice(offset, offset + CATCHUP_CHUNK_SIZE);
+        const params: NotificationCatchupParams = {
+          lastSeenSeq: Number.MAX_SAFE_INTEGER,
+          deliveredPushes: chunk
+        };
+        const result = readResult(
+          await this.deps.requireClient(host.id).request('notifications.getMissedSince', params)
+        );
+        if (!this.deps.isAlive(host.id)) {
+          return;
+        }
+        await this.deps.notifications.reconcile(host, result);
+      }
     } catch {
       // Best-effort missed notification catchup
     }

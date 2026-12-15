@@ -33,6 +33,12 @@ import { activateMobileUiLocale, translate } from '../../mobile/src/i18n/mobile-
 
 export { getMobileUiLocale } from '../../mobile/src/i18n/mobile-i18n'
 export { translate }
+export {
+  registerLocaleCatalog,
+  setLocaleCatalogLoader,
+  type LocaleCatalog,
+  type LocaleCatalogLoader
+} from './locale-catalog'
 export function setLanguage(locale: string) {
   return activateMobileUiLocale(normalizeSupportedUiLocale(locale))
 }

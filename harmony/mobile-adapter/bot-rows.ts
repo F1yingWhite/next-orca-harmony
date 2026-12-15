@@ -192,7 +192,8 @@ export function botRows(
         unread,
         asking,
         offline,
-        activityAt
+        activityAt,
+        ...(typeof bot.sidebarOrder === 'number' ? { sidebarOrder: bot.sidebarOrder } : {})
       }
     })
     .sort(

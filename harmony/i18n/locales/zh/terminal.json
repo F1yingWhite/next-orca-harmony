@@ -93,7 +93,15 @@
       "edit": "编辑",
       "copy": "复制",
       "loadingHistory": "正在加载历史会话…",
-      "loadingQuickCommands": "正在加载快捷命令…"
+      "loadingQuickCommands": "正在加载快捷命令…",
+      "predictiveEchoTitle": "预测性本地回显",
+      "predictiveEchoOff": "关闭",
+      "predictiveEchoAutoHighLatency": "自动（高延迟时启用）",
+      "predictiveEchoAlways": "始终开启",
+      "predictiveEchoStyleTitle": "未确认文本样式",
+      "predictiveEchoStyleUnderline": "下划线",
+      "predictiveEchoStyleDim": "变暗",
+      "predictiveEchoStyleNone": "无样式"
     },
     "hub": {
       "chat": "对话",
@@ -115,6 +123,23 @@
       "botTabs": "Bot 标签页",
       "currentWorkspace": "当前工作区",
       "close": "关闭"
+    }
+  },
+  "app": {
+    "terminalSettings": {
+      "typingHeading": "输入",
+      "predictiveEcho": "预测性本地回显",
+      "predictiveEchoFooter": "在主机响应前显示输入内容。",
+      "predictiveEchoOff": "关闭",
+      "predictiveEchoOffDetail": "等待主机回显每一次按键。",
+      "predictiveEchoAuto": "自动",
+      "predictiveEchoAutoDetail": "在高延迟连接上自动预测输入。",
+      "predictiveEchoAlways": "始终",
+      "predictiveEchoAlwaysDetail": "在提示符确认回显后预测输入。",
+      "predictiveEchoStyle": "预测文本样式",
+      "predictiveEchoStyleUnderline": "下划线",
+      "predictiveEchoStyleDim": "变暗",
+      "predictiveEchoStyleNone": "无"
     }
   }
 }

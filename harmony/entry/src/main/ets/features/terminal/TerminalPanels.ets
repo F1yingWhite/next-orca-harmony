@@ -8,13 +8,15 @@ import {
   TerminalPredictiveEchoSettings,
   terminalPredictiveEchoStore
 } from '../../application/terminal-predictive-echo-store';
-import { I18nParams, getHarmonyLocale, t } from '../../i18n/harmony-i18n';
-import { getQuickCommandDisplayPreview, windowFitsSideBySide } from '../../mobile/orca-mobile';
+import { I18nParams, t, tDynamic } from '../../i18n/harmony-i18n';
+import { getQuickCommandDisplayPreview, searchTerminalQuickCommands, windowFitsSideBySide } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
+import { normalizeSplitLayout } from '../../persistence/settings-store';
 import { systemKits } from '../../platform/system-kits-facade';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { OrcaInlineBanner, OrcaLoadingBanner, OrcaSelectRow } from '../../ui/OrcaFormRows';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import {
   OrcaGroupedCard,
   OrcaIconButton,
@@ -60,6 +62,7 @@ export struct TerminalPanels {
   @Param currentProjectPath: string = '';
   @Param historyScopePaths: string[] = [];
   @Param embedded: boolean = false;
+  @Param agentPromptMaxLength: number | null = null;
 
   @Event onRenameCancel: () => void = () => {};
   @Event onRenameSave: (newName: string) => void = () => {};
@@ -115,8 +118,8 @@ export struct TerminalPanels {
     }
   }
 
-  private isZh(): boolean {
-    return getHarmonyLocale().toLowerCase().startsWith('zh');
+  private normalizedSplitLayout(): string {
+    return normalizeSplitLayout(this.currentSplitLayout);
   }
 
   private selectPredictiveEchoMode(mode: PredictiveEchoMode): void {
@@ -159,14 +162,150 @@ export struct TerminalPanels {
   }
 
   private filteredRows(): Record<string, Object>[] {
-    const q = this.query.trim().toLowerCase();
+    const q = this.query.trim();
     if (!q) {
       return this.rows;
     }
-    return this.rows.filter((item: Record<string, Object>) => {
-      const label = String(item['label'] ?? item['title'] ?? item['agent'] ?? '').toLowerCase();
-      return label.includes(q);
-    });
+    try {
+      return searchTerminalQuickCommands(this.rows as Record<string, object>[], q) as Record<string, Object>[];
+    } catch {
+      const lower = q.toLowerCase();
+      return this.rows.filter((item: Record<string, Object>) => {
+        const label = String(item['label'] ?? item['title'] ?? item['agent'] ?? '').toLowerCase();
+        return label.includes(lower);
+      });
+    }
+  }
+
+  private isRepoScopedCommand(row: Record<string, Object>): boolean {
+    const scope = row['scope'] as Record<string, Object> | undefined;
+    return scope?.['type'] === 'repo';
+  }
+
+  private repoQuickCommands(): Record<string, Object>[] {
+    return this.filteredRows().filter((row: Record<string, Object>) => this.isRepoScopedCommand(row));
+  }
+
+  private globalQuickCommands(): Record<string, Object>[] {
+    return this.filteredRows().filter((row: Record<string, Object>) => !this.isRepoScopedCommand(row));
+  }
+
+  private quickCommandBadgeLabel(row: Record<string, Object>): string {
+    const agent = typeof row['agent'] === 'string' ? (row['agent'] as string).trim() : '';
+    if (agent) {
+      return agent;
+    }
+    return this.isRepoScopedCommand(row)
+      ? tDynamic('terminal.panels.projectScopeBadge', undefined, 'Project')
+      : tDynamic('terminal.panels.globalScopeBadge', undefined, 'Global');
+  }
+
+  @Builder
+  private quickCommandSectionHeader(title: string) {
+    Text(title)
+      .fontSize($r('app.float.orca_sectionheader_size'))
+      .fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.orca_muted'))
+      .width('100%')
+      .padding({ left: OrcaSpacing.XS, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+      .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+  }
+
+  @Builder
+  private quickCommandRow(row: Record<string, Object>) {
+    ListItem() {
+      Row({ space: OrcaSpacing.SM }) {
+        Column({ space: OrcaSpacing.XS }) {
+          Row({ space: OrcaSpacing.XS }) {
+            Text(String(row['label'] ?? ''))
+              .fontSize($r('app.float.orca_footnote_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_foreground'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+
+            Text(this.quickCommandBadgeLabel(row))
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(row['agent'] ? $r('app.color.orca_blue') : $r('app.color.orca_muted'))
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(OrcaRadius.PILL)
+              .backgroundColor(row['agent'] ? $r('app.color.orca_selected') : $r('app.color.orca_composer_control'))
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Text(this.safeQuickCommandPreview(row))
+            .fontSize($r('app.float.orca_meta_size'))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontColor($r('app.color.orca_muted'))
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.ellipsis_circle'))
+            .fontSize(OrcaIconSize.LG)
+            .fontColor([$r('app.color.orca_muted')])
+        }
+        .width(OrcaTouch.ICON_BUTTON)
+        .height(OrcaTouch.ICON_BUTTON)
+        .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
+        .backgroundColor($r('app.color.orca_composer_control'))
+        .accessibilityText(t('terminal.panels.quickActions'))
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+        .hoverEffect(HoverEffect.Scale)
+        .bindMenu([
+          {
+            value: t('terminal.panels.edit'),
+            action: () => this.openQuickEditor(row)
+          },
+          {
+            value: t('terminal.panels.copy'),
+            action: () => {
+              const text = String(row['command'] ?? row['prompt'] ?? '');
+              pasteboard.getSystemPasteboard()
+                .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))
+                .catch((err: Error) => this.onError(err.message));
+            }
+          },
+          {
+            value: t('terminal.panels.delete'),
+            action: () => this.onDeleteQuickCommand(row)
+          }
+        ])
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 56 })
+      .padding(OrcaSpacing.MD)
+      .backgroundColor($r('app.color.orca_sheet_group'))
+      .borderRadius(OrcaRadius.SURFACE)
+      .border({ width: 0.5, color: $r('app.color.orca_border') })
+      .attributeModifier(orcaPointLight('row'))
+      .stateStyles({
+        normal: { .backgroundColor($r('app.color.orca_sheet_group')) },
+        pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+      })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+      .hoverEffect(HoverEffect.Highlight)
+      .accessibilityGroup(true)
+    }
+    .enabled(!this.busy)
+    .swipeAction({
+      end: {
+        builder: () => {
+          this.quickCommandSwipeEnd(row);
+        }
+      },
+      edgeEffect: SwipeEdgeEffect.Spring
+    })
+    .onClick(() => {
+      systemKits.haptics.impact('light');
+      this.onLaunchQuickCommand(row);
+    })
   }
 
   private safeQuickCommandPreview(row: Record<string, Object>): string {
@@ -247,6 +386,7 @@ export struct TerminalPanels {
             initialBody: this.cmdBody,
             initialAppendEnter: this.cmdEnter,
             initialProjectScope: this.cmdProject,
+            agentPromptMaxLength: this.agentPromptMaxLength,
             onSave: (draft: QuickCommandDraft) => this.onSaveQuickCommand(draft)
           })
         } else if (this.panelKind === 'layout') {
@@ -263,22 +403,22 @@ export struct TerminalPanels {
             if (windowFitsSideBySide(this.paneWidth)) {
               OrcaSelectRow({
                 title: t('terminal.panels.layoutAuto'),
-                selected: this.currentSplitLayout === 'auto',
+                selected: this.normalizedSplitLayout() === 'auto',
                 grouped: true,
                 showDivider: true,
                 leadingSymbol: OrcaIcons.WORKSPACE,
-                leadingSymbolColor: this.currentSplitLayout === 'auto'
+                leadingSymbolColor: this.normalizedSplitLayout() === 'auto'
                   ? $r('app.color.orca_blue')
                   : $r('app.color.orca_muted'),
                 onTap: () => this.onSelectLayout('auto')
               })
               OrcaSelectRow({
                 title: t('terminal.panels.layoutSideBySide'),
-                selected: this.currentSplitLayout === 'side-by-side',
+                selected: this.normalizedSplitLayout() === 'side-by-side',
                 grouped: true,
                 showDivider: true,
                 leadingSymbol: $r('sys.symbol.open_sidebar'),
-                leadingSymbolColor: this.currentSplitLayout === 'side-by-side'
+                leadingSymbolColor: this.normalizedSplitLayout() === 'side-by-side'
                   ? $r('app.color.orca_blue')
                   : $r('app.color.orca_muted'),
                 onTap: () => this.onSelectLayout('side-by-side')
@@ -286,18 +426,18 @@ export struct TerminalPanels {
             }
             OrcaSelectRow({
               title: t('terminal.panels.layoutStacked'),
-              selected: this.currentSplitLayout === 'stacked',
+              selected: this.normalizedSplitLayout() === 'stacked',
               grouped: true,
               showDivider: false,
               leadingSymbol: $r('sys.symbol.square_stack_3d'),
-              leadingSymbolColor: this.currentSplitLayout === 'stacked'
+              leadingSymbolColor: this.normalizedSplitLayout() === 'stacked'
                 ? $r('app.color.orca_blue')
                 : $r('app.color.orca_muted'),
               onTap: () => this.onSelectLayout('stacked')
             })
           }
 
-          Text(this.isZh() ? '预测性本地回显' : 'Predictive Local Echo')
+          Text(tDynamic('app.terminalSettings.predictiveEcho', undefined, 'Predictive local echo'))
             .fontSize($r('app.float.orca_sectionheader_size'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_muted'))
@@ -307,21 +447,21 @@ export struct TerminalPanels {
 
           OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group') }) {
             OrcaSelectRow({
-              title: this.isZh() ? '关闭' : 'Off',
+              title: tDynamic('app.terminalSettings.predictiveEchoOff', undefined, 'Off'),
               selected: this.predictiveEchoMode === 'off',
               grouped: true,
               showDivider: true,
               onTap: () => this.selectPredictiveEchoMode('off')
             })
             OrcaSelectRow({
-              title: this.isZh() ? '自动（高延迟时启用）' : 'Auto (High Latency)',
+              title: tDynamic('app.terminalSettings.predictiveEchoAuto', undefined, 'Auto'),
               selected: this.predictiveEchoMode === 'auto',
               grouped: true,
               showDivider: true,
               onTap: () => this.selectPredictiveEchoMode('auto')
             })
             OrcaSelectRow({
-              title: this.isZh() ? '始终开启' : 'Always',
+              title: tDynamic('app.terminalSettings.predictiveEchoAlways', undefined, 'Always'),
               selected: this.predictiveEchoMode === 'always',
               grouped: true,
               showDivider: false,
@@ -330,7 +470,7 @@ export struct TerminalPanels {
           }
 
           if (this.predictiveEchoMode !== 'off') {
-            Text(this.isZh() ? '未确认文本样式' : 'Unconfirmed Text Style')
+            Text(tDynamic('app.terminalSettings.predictiveEchoStyle', undefined, 'Predicted text style'))
               .fontSize($r('app.float.orca_sectionheader_size'))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_muted'))
@@ -340,21 +480,21 @@ export struct TerminalPanels {
 
             OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group') }) {
               OrcaSelectRow({
-                title: this.isZh() ? '下划线' : 'Underline',
+                title: tDynamic('app.terminalSettings.predictiveEchoStyleUnderline', undefined, 'Underline'),
                 selected: this.predictiveEchoStyle === 'underline',
                 grouped: true,
                 showDivider: true,
                 onTap: () => this.selectPredictiveEchoStyle('underline')
               })
               OrcaSelectRow({
-                title: this.isZh() ? '变暗' : 'Dim',
+                title: tDynamic('app.terminalSettings.predictiveEchoStyleDim', undefined, 'Dim'),
                 selected: this.predictiveEchoStyle === 'dim',
                 grouped: true,
                 showDivider: true,
                 onTap: () => this.selectPredictiveEchoStyle('dim')
               })
               OrcaSelectRow({
-                title: this.isZh() ? '无样式' : 'None',
+                title: tDynamic('app.terminalSettings.predictiveEchoStyleNone', undefined, 'None'),
                 selected: this.predictiveEchoStyle === 'none',
                 grouped: true,
                 showDivider: false,
@@ -405,6 +545,7 @@ export struct TerminalPanels {
               .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
               .accessibilityText(t('terminal.panels.newQuickAction'))
               .backgroundColor($r('app.color.orca_button_primary_bg'))
+              .attributeModifier(orcaPointLight('pill'))
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
               .hoverEffect(HoverEffect.Scale)
               .onClick(() => {
@@ -435,83 +576,33 @@ export struct TerminalPanels {
           }
 
           List({ space: OrcaSpacing.XSM, scroller: this.listScroller }) {
-            ForEach(this.filteredRows(), (row: Record<string, Object>, idx: number) => {
-              ListItem() {
-                Row({ space: OrcaSpacing.SM }) {
-                  Column({ space: OrcaSpacing.XS }) {
-                    Text(String(row['label'] ?? ''))
-                      .fontSize($r('app.float.orca_footnote_size'))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.orca_foreground'))
-                    Text(this.safeQuickCommandPreview(row))
-                      .fontSize($r('app.float.orca_meta_size'))
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .fontColor($r('app.color.orca_muted'))
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
-
-                  Button({ type: ButtonType.Circle }) {
-                    SymbolGlyph($r('sys.symbol.ellipsis_circle'))
-                      .fontSize(OrcaIconSize.LG)
-                      .fontColor([$r('app.color.orca_muted')])
-                  }
-                  .width(OrcaTouch.ICON_BUTTON)
-                  .height(OrcaTouch.ICON_BUTTON)
-                  .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
-                  .backgroundColor($r('app.color.orca_composer_control'))
-                  .accessibilityText(t('terminal.panels.quickActions'))
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-                  .hoverEffect(HoverEffect.Scale)
-                  .bindMenu([
-                    {
-                      value: t('terminal.panels.edit'),
-                      action: () => this.openQuickEditor(row)
-                    },
-                    {
-                      value: t('terminal.panels.copy'),
-                      action: () => {
-                        const text = String(row['command'] ?? row['prompt'] ?? '');
-                        pasteboard.getSystemPasteboard()
-                          .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))
-                          .catch((err: Error) => this.onError(err.message));
-                      }
-                    },
-                    {
-                      value: t('terminal.panels.delete'),
-                      action: () => this.onDeleteQuickCommand(row)
-                    }
-                  ])
-                }
-                .width('100%')
-                .constraintSize({ minHeight: 56 })
-                .padding(OrcaSpacing.MD)
-                .backgroundColor($r('app.color.orca_sheet_group'))
-                .borderRadius(OrcaRadius.SURFACE)
-                .border({ width: 0.5, color: $r('app.color.orca_border') })
-                .stateStyles({
-                  normal: { .backgroundColor($r('app.color.orca_sheet_group')) },
-                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
-                })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-                .hoverEffect(HoverEffect.Highlight)
-                .accessibilityGroup(true)
+            if (this.repoQuickCommands().length > 0 && this.globalQuickCommands().length > 0) {
+              ListItemGroup({
+                header: this.quickCommandSectionHeader(
+                  tDynamic('terminal.panels.projectSection', undefined, 'Project')
+                ),
+                space: OrcaSpacing.XSM
+              }) {
+                ForEach(this.repoQuickCommands(), (row: Record<string, Object>) => {
+                  this.quickCommandRow(row);
+                }, (row: Record<string, Object>, idx: number) => `qc:repo:${idx}:${String(row['id'] ?? row['label'] ?? '')}`)
               }
-              .enabled(!this.busy)
-              .swipeAction({
-                end: {
-                  builder: () => {
-                    this.quickCommandSwipeEnd(row);
-                  }
-                },
-                edgeEffect: SwipeEdgeEffect.Spring
-              })
-              .onClick(() => {
-                systemKits.haptics.impact('light');
-                this.onLaunchQuickCommand(row);
-              })
-            }, (row: Record<string, Object>, idx: number) => `qc:${idx}:${String(row['id'] ?? row['label'] ?? '')}`)
+
+              ListItemGroup({
+                header: this.quickCommandSectionHeader(
+                  tDynamic('terminal.panels.globalSection', undefined, 'Global')
+                ),
+                space: OrcaSpacing.XSM
+              }) {
+                ForEach(this.globalQuickCommands(), (row: Record<string, Object>) => {
+                  this.quickCommandRow(row);
+                }, (row: Record<string, Object>, idx: number) => `qc:global:${idx}:${String(row['id'] ?? row['label'] ?? '')}`)
+              }
+            } else {
+              ForEach(this.filteredRows(), (row: Record<string, Object>) => {
+                this.quickCommandRow(row);
+              }, (row: Record<string, Object>, idx: number) => `qc:${idx}:${String(row['id'] ?? row['label'] ?? '')}`)
+            }
           }
           .cachedCount(6)
           .scrollBar(orcaScrollBarState(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
@@ -542,7 +633,6 @@ export struct TerminalPanels {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.embedded ? Color.Transparent : $r('app.color.orca_sheet_surface'))
-    .backgroundBlurStyle(this.embedded ? BlurStyle.NONE : BlurStyle.COMPONENT_ULTRA_THICK)
+    .backgroundColor(Color.Transparent)
   }
 }

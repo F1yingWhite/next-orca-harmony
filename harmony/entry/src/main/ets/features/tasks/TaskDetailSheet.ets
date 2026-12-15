@@ -1,5 +1,7 @@
+import { ConfigurationConstant } from '@kit.AbilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { HarmonyI18nKey, I18nParams, t } from '../../i18n/harmony-i18n';
+import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 import {
   ChatAgent,
   RepoCatalogOption,
@@ -20,6 +22,7 @@ import {
   showToastMessage
 } from '../../ui/Feedback';
 import { OrcaInlineBanner, OrcaLoadingBanner } from '../../ui/OrcaFormRows';
+import { orcaImmersiveSurface } from '../../ui/OrcaImmersiveLight';
 import {
   OrcaFilterChip,
   OrcaGroupedCard,
@@ -269,6 +272,16 @@ export struct TaskDetailSheet {
     return $r('app.color.orca_done');
   }
 
+  private isDarkTheme(): boolean {
+    if (this.store.themeIndex === 2) {
+      return true;
+    }
+    if (this.store.themeIndex === 1) {
+      return false;
+    }
+    return this.store.context?.config?.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
+
   private openExternalUrl(url: string): void {
     if (!url) {
       return;
@@ -503,7 +516,7 @@ export struct TaskDetailSheet {
       }
       .width('100%')
       .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
+      .attributeModifier(orcaImmersiveSurface('bar', false))
 
       Divider().color($r('app.color.orca_separator')).strokeWidth(0.5)
 
@@ -637,12 +650,18 @@ export struct TaskDetailSheet {
                     .width('100%')
 
                   if (this.detail?.body && this.detail.body.trim().length > 0) {
-                    Text(this.detail.body)
-                      .fontSize($r('app.float.orca_body_size'))
-                      .lineHeight($r('app.float.orca_body_line'))
-                      .fontColor($r('app.color.orca_foreground'))
-                      .width('100%')
-                      .copyOption(CopyOptions.LocalDevice)
+                    MarkdownMessageView({
+                      content: this.detail.body,
+                      isDark: this.isDarkTheme(),
+                      fontSize: 15,
+                      role: 'assistant',
+                      showBubble: false,
+                      onCopyCode: (code: string) => {
+                        void this.store.kits?.pasteboard.copyText(code);
+                        showToastMessage(t('files.harmony.copiedContent'), 1600, this.getUIContext());
+                      },
+                      onOpenLink: (url: string) => this.openExternalUrl(url)
+                    })
                   } else {
                     Text(t('tasks.harmony.detail.noDescription'))
                       .fontSize($r('app.float.orca_rowsubtitle_size'))
@@ -696,12 +715,18 @@ export struct TaskDetailSheet {
                           }
                           .width('100%')
 
-                          Text(c.body)
-                            .fontSize($r('app.float.orca_body_size'))
-                            .lineHeight($r('app.float.orca_body_line'))
-                            .fontColor($r('app.color.orca_foreground'))
-                            .width('100%')
-                            .copyOption(CopyOptions.LocalDevice)
+                          MarkdownMessageView({
+                            content: c.body,
+                            isDark: this.isDarkTheme(),
+                            fontSize: 14,
+                            role: 'assistant',
+                            showBubble: false,
+                            onCopyCode: (code: string) => {
+                              void this.store.kits?.pasteboard.copyText(code);
+                              showToastMessage(t('files.harmony.copiedContent'), 1600, this.getUIContext());
+                            },
+                            onOpenLink: (url: string) => this.openExternalUrl(url)
+                          })
                         }
                         .width('100%')
                         .padding(OrcaSpacing.MD)
@@ -713,33 +738,35 @@ export struct TaskDetailSheet {
                     .width('100%')
                   }
 
-                  Column({ space: OrcaSpacing.SM }) {
-                    OrcaTextArea({
-                      value: this.commentDraft,
-                      placeholder: t('tasks.comments.writePlaceholder'),
-                      areaHeight: 88,
-                      fieldRadius: OrcaRadius.SURFACE,
-                      fieldBg: $r('app.color.orca_panel'),
-                      onChange: (val: string) => {
-                        this.commentDraft = val;
-                      }
-                    })
-
-                    Row() {
-                      Blank()
-                      OrcaPrimaryButton({
-                        label: this.commentBusy ? t('tasks.comments.sending') : t('tasks.comments.post'),
-                        fullWidth: false,
-                        buttonHeight: 38,
-                        loading: this.commentBusy,
-                        isEnabled: this.commentDraft.trim().length > 0 && !this.commentBusy,
-                        onTap: () => void this.submitComment()
+                  if (this.item.provider !== 'jira') {
+                    Column({ space: OrcaSpacing.SM }) {
+                      OrcaTextArea({
+                        value: this.commentDraft,
+                        placeholder: t('tasks.comments.writePlaceholder'),
+                        areaHeight: 88,
+                        fieldRadius: OrcaRadius.SURFACE,
+                        fieldBg: $r('app.color.orca_panel'),
+                        onChange: (val: string) => {
+                          this.commentDraft = val;
+                        }
                       })
+
+                      Row() {
+                        Blank()
+                        OrcaPrimaryButton({
+                          label: this.commentBusy ? t('tasks.comments.sending') : t('tasks.comments.post'),
+                          fullWidth: false,
+                          buttonHeight: 38,
+                          loading: this.commentBusy,
+                          isEnabled: this.commentDraft.trim().length > 0 && !this.commentBusy,
+                          onTap: () => void this.submitComment()
+                        })
+                      }
+                      .width('100%')
                     }
                     .width('100%')
+                    .padding({ top: OrcaSpacing.XS })
                   }
-                  .width('100%')
-                  .padding({ top: OrcaSpacing.XS })
                 }
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
@@ -915,11 +942,11 @@ export struct TaskDetailSheet {
           })
         }
         .width('100%')
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
+        .attributeModifier(orcaImmersiveSurface('bar', false))
       }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.orca_sheet_surface'))
+    .backgroundColor(Color.Transparent)
   }
 }

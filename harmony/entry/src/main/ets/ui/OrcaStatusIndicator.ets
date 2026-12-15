@@ -1,7 +1,8 @@
 import { t } from '../i18n/harmony-i18n';
+import { OrcaStatusGlowTone, orcaImmersiveSurface } from './OrcaImmersiveLight';
 import { BANNER_TRANSITION } from './OrcaMotion';
 import { OrcaPillTone, OrcaToneColors, resolveOrcaPillColors } from './OrcaPrimitives';
-import { OrcaRadius, OrcaShadow, OrcaSpacing, OrcaTypography } from './OrcaTheme';
+import { OrcaRadius, OrcaSpacing, OrcaTypography } from './OrcaTheme';
 
 export type OrcaLiveState =
   | 'working'
@@ -349,6 +350,19 @@ export struct OrcaStreamingBanner {
     return t('common.status.responding');
   }
 
+  private glowTone(): OrcaStatusGlowTone {
+    if (this.state === 'working') {
+      return 'working';
+    }
+    if (this.state === 'needs_you') {
+      return 'needs_you';
+    }
+    if (this.state === 'error') {
+      return 'destructive';
+    }
+    return 'none';
+  }
+
   build() {
     if (this.visible) {
       Row({ space: OrcaSpacing.SM }) {
@@ -383,11 +397,8 @@ export struct OrcaStreamingBanner {
         top: this.compact ? 6 : 8,
         bottom: this.compact ? 6 : 8
       })
-      .backgroundColor($r('app.color.orca_composer_surface'))
-      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-      .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
       .borderRadius(OrcaRadius.PILL)
-      .shadow(OrcaShadow.HAIRLINE)
+      .attributeModifier(orcaImmersiveSurface('banner', false, 'pill', this.glowTone()))
       .alignItems(VerticalAlign.Center)
       .transition(BANNER_TRANSITION)
       .accessibilityGroup(true)

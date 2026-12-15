@@ -16,6 +16,11 @@ import {
   UsageWindowView
 } from '../mobile/orca-mobile';
 import { PairedHost } from '../persistence/host-store';
+import {
+  normalizeUsageDisplayMode,
+  UsageDisplayModePreference
+} from '../persistence/settings-store';
+import { systemKits } from '../platform/system-kits-facade';
 import { readResult } from '../protocol/reply-readers';
 import { CatalogStore } from './CatalogStore';
 import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
@@ -24,6 +29,32 @@ import { SettingsState, StoreBridge } from './SettingsState';
 interface AccountsRefreshParams {
   refreshUsage: boolean;
   displayedAccounts: string[];
+}
+
+export interface ManagedDataAccountItem {
+  id: string;
+  label: string;
+  subtitle: string;
+  active: boolean;
+}
+
+export interface ManagedDataProviderSection {
+  provider: 'opencode' | 'devin';
+  title: string;
+  activeAccountId: string | null;
+  accounts: ManagedDataAccountItem[];
+}
+
+export interface AntigravityAccountItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  active: boolean;
+}
+
+export interface AntigravityAccountsView {
+  activeAccountId: string | null;
+  accounts: AntigravityAccountItem[];
 }
 
 interface RealUsageBackup {
@@ -194,6 +225,7 @@ export class UsageStore {
   @Trace displayMode: UsageDisplayMode = 'used';
   @Trace loadingHostId: string = '';
   @Trace refreshingHostId: string = '';
+  @Trace switchingKey: string = '';
   @Trace revision: number = 0;
 
   private readonly settingsState: SettingsState;
@@ -204,8 +236,10 @@ export class UsageStore {
   private readonly rosterRevByHost: Map<string, number> = new Map();
   @Trace private statsByHost: Map<string, HomeStatsRowView> = new Map();
   @Trace private errorsByHost: Map<string, string> = new Map();
+  @Trace private antigravityByHost: Map<string, AntigravityAccountsView> = new Map();
   private readonly subscriptionIds: Map<string, string> = new Map();
   private readonly statsInFlight: Set<string> = new Set();
+  private readonly antigravityInFlight: Set<string> = new Set();
   private demoShowcaseActive: boolean = false;
   private realBackup: RealUsageBackup | null = null;
 
@@ -276,11 +310,18 @@ export class UsageStore {
     }
     this.loadingHostId = '';
     this.refreshingHostId = '';
+    this.switchingKey = '';
+    this.antigravityByHost = new Map();
     this.bump();
   }
 
   attachRuntime(service: HostConnectionService): void {
     this.service = service;
+    const savedMode = systemKits.settings.loadUsageDisplayMode();
+    if (this.displayMode !== savedMode) {
+      this.displayMode = savedMode;
+      this.bump();
+    }
   }
 
   resolveActiveHostId(): string {
@@ -309,10 +350,12 @@ export class UsageStore {
   }
 
   setDisplayMode(mode: UsageDisplayMode): void {
-    if (this.displayMode === mode) {
+    const normalized: UsageDisplayModePreference = normalizeUsageDisplayMode(mode, 'used');
+    if (this.displayMode === normalized) {
       return;
     }
-    this.displayMode = mode;
+    this.displayMode = normalized;
+    void systemKits.settings.saveUsageDisplayMode(normalized);
     this.bump();
   }
 
@@ -338,6 +381,250 @@ export class UsageStore {
       return [];
     }
     return normalizeUsageSections(projectHomeUsageSections(snapshot, now, this.displayMode));
+  }
+
+  getManagedDataSections(hostId: string): ManagedDataProviderSection[] {
+    const snapshot = hostId ? this.snapshotsByHost.get(hostId) : undefined;
+    if (!snapshot || typeof snapshot !== 'object') {
+      return [];
+    }
+    const rec = snapshot as Record<string, Object>;
+    const providers: ('opencode' | 'devin')[] = ['opencode', 'devin'];
+    const sections: ManagedDataProviderSection[] = [];
+    for (const provider of providers) {
+      const rawState = rec[provider];
+      if (!rawState || typeof rawState !== 'object') {
+        continue;
+      }
+      const stateRec = rawState as Record<string, Object>;
+      const rawAccounts = stateRec['accounts'];
+      if (!Array.isArray(rawAccounts) || rawAccounts.length === 0) {
+        continue;
+      }
+      const activeId = typeof stateRec['activeAccountId'] === 'string'
+        ? (stateRec['activeAccountId'] as string)
+        : null;
+      const items: ManagedDataAccountItem[] = [];
+      for (const entry of rawAccounts as Object[]) {
+        if (!entry || typeof entry !== 'object') {
+          continue;
+        }
+        const entryRec = entry as Record<string, Object>;
+        const id = typeof entryRec['id'] === 'string' ? (entryRec['id'] as string) : '';
+        if (!id) {
+          continue;
+        }
+        const label = typeof entryRec['label'] === 'string' && (entryRec['label'] as string).trim().length > 0
+          ? (entryRec['label'] as string).trim()
+          : id;
+        const integrations: string[] = [];
+        if (Array.isArray(entryRec['integrations'])) {
+          for (const item of entryRec['integrations'] as Object[]) {
+            if (typeof item === 'string' && item.trim().length > 0) {
+              integrations.push(item.trim());
+            }
+          }
+        }
+        items.push({
+          id: id,
+          label: label,
+          subtitle: integrations.join(', '),
+          active: activeId === id
+        });
+      }
+      if (items.length > 0) {
+        sections.push({
+          provider: provider,
+          title: provider === 'opencode' ? 'OpenCode' : 'Devin',
+          activeAccountId: activeId,
+          accounts: items
+        });
+      }
+    }
+    return sections;
+  }
+
+  getAntigravityState(hostId: string): AntigravityAccountsView | null {
+    if (!hostId) {
+      return null;
+    }
+    return this.antigravityByHost.get(hostId) ?? null;
+  }
+
+  async selectManagedAccount(
+    hostId: string,
+    provider: 'claude' | 'codex',
+    accountId: string | null
+  ): Promise<string> {
+    if (!this.service || !hostId || !this.catalogStore.connectedIds.includes(hostId)) {
+      return t('accounts.screen.invalidSnapshot');
+    }
+    const key = `${provider}:${accountId ?? 'default'}`;
+    if (this.switchingKey) {
+      return '';
+    }
+    this.switchingKey = key;
+    this.bump();
+    try {
+      const client = this.service.client(hostId);
+      const nullVal: Object = JSON.parse('null') as Object;
+      let method = 'accounts.selectClaude';
+      const params: Record<string, Object> = {
+        'accountId': accountId !== null ? accountId : nullVal
+      };
+      if (provider === 'codex') {
+        const snapshot = this.snapshotsByHost.get(hostId) as Record<string, Object> | undefined;
+        const rateLimits = snapshot && typeof snapshot['rateLimits'] === 'object'
+          ? (snapshot['rateLimits'] as Record<string, Object>)
+          : null;
+        const codexTarget = rateLimits && typeof rateLimits['codexTarget'] === 'object'
+          ? (rateLimits['codexTarget'] as Record<string, Object>)
+          : null;
+        if (codexTarget && codexTarget['runtime'] === 'wsl') {
+          method = 'accounts.selectCodexForTarget';
+          params['target'] = codexTarget;
+        } else {
+          method = 'accounts.selectCodex';
+        }
+      }
+      readResult(await client.request(method, params));
+      await this.refreshUsage(hostId);
+      return '';
+    } catch (error) {
+      return (error as Error).message || 'Could not switch account';
+    } finally {
+      if (this.switchingKey === key) {
+        this.switchingKey = '';
+      }
+      this.bump();
+    }
+  }
+
+  async selectDataAccount(
+    hostId: string,
+    provider: 'opencode' | 'devin',
+    accountId: string | null
+  ): Promise<string> {
+    if (!this.service || !hostId || !this.catalogStore.connectedIds.includes(hostId)) {
+      return t('accounts.screen.invalidSnapshot');
+    }
+    const key = `data:${provider}:${accountId ?? 'default'}`;
+    if (this.switchingKey) {
+      return '';
+    }
+    this.switchingKey = key;
+    this.bump();
+    try {
+      const nullVal: Object = JSON.parse('null') as Object;
+      const params: Record<string, Object> = {
+        'provider': provider,
+        'accountId': accountId !== null ? accountId : nullVal
+      };
+      readResult(await this.service.client(hostId).request('accounts.selectData', params));
+      await this.refreshUsage(hostId);
+      return '';
+    } catch (error) {
+      return (error as Error).message || 'Could not switch account';
+    } finally {
+      if (this.switchingKey === key) {
+        this.switchingKey = '';
+      }
+      this.bump();
+    }
+  }
+
+  async selectAntigravityAccount(hostId: string, accountId: string): Promise<string> {
+    if (!this.service || !hostId || !accountId || !this.catalogStore.connectedIds.includes(hostId)) {
+      return t('accounts.screen.invalidSnapshot');
+    }
+    const key = `antigravity:${accountId}`;
+    if (this.switchingKey) {
+      return '';
+    }
+    this.switchingKey = key;
+    this.bump();
+    try {
+      const target: Record<string, Object> = { 'runtime': 'host' };
+      const params: Record<string, Object> = {
+        'target': target,
+        'accountId': accountId
+      };
+      const res = readResult(await this.service.client(hostId).request('accounts.antigravitySelect', params));
+      const parsed = this.parseAntigravityState(res);
+      if (parsed) {
+        this.antigravityByHost.set(hostId, parsed);
+      }
+      await this.refreshUsage(hostId);
+      return '';
+    } catch (error) {
+      return (error as Error).message || 'Antigravity account update failed';
+    } finally {
+      if (this.switchingKey === key) {
+        this.switchingKey = '';
+      }
+      this.bump();
+    }
+  }
+
+  private parseAntigravityState(raw: Record<string, Object>): AntigravityAccountsView | null {
+    const rawAccounts = raw['accounts'];
+    if (!Array.isArray(rawAccounts)) {
+      return null;
+    }
+    const activeId = typeof raw['activeAccountId'] === 'string'
+      ? (raw['activeAccountId'] as string)
+      : (typeof raw['selectedAccountId'] === 'string' ? (raw['selectedAccountId'] as string) : null);
+    const items: AntigravityAccountItem[] = [];
+    for (const entry of rawAccounts as Object[]) {
+      if (!entry || typeof entry !== 'object') {
+        continue;
+      }
+      const rec = entry as Record<string, Object>;
+      const id = typeof rec['id'] === 'string' ? (rec['id'] as string) : '';
+      if (!id) {
+        continue;
+      }
+      const displayName = typeof rec['displayName'] === 'string' ? (rec['displayName'] as string).trim() : '';
+      const email = typeof rec['email'] === 'string' ? (rec['email'] as string).trim() : '';
+      const subject = typeof rec['subject'] === 'string' ? (rec['subject'] as string).trim() : '';
+      const title = displayName || email || subject || id;
+      const subtitle = displayName && email && displayName !== email ? email : '';
+      items.push({
+        id: id,
+        title: title,
+        subtitle: subtitle,
+        active: activeId === id
+      });
+    }
+    return {
+      activeAccountId: activeId,
+      accounts: items
+    };
+  }
+
+  async loadAntigravityAccounts(hostId: string): Promise<void> {
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      return;
+    }
+    if (!this.service || !hostId || !this.catalogStore.connectedIds.includes(hostId) || this.antigravityInFlight.has(hostId)) {
+      return;
+    }
+    this.antigravityInFlight.add(hostId);
+    try {
+      const target: Record<string, Object> = { 'runtime': 'host' };
+      const res = readResult(await this.service.client(hostId).request('accounts.antigravityList', target));
+      const parsed = this.parseAntigravityState(res);
+      if (parsed && parsed.accounts.length > 0) {
+        this.antigravityByHost.set(hostId, parsed);
+        this.bump();
+      } else {
+        this.antigravityByHost.delete(hostId);
+      }
+    } catch {
+      // Optional capability on newer desktop hosts; skip quietly if unsupported.
+    } finally {
+      this.antigravityInFlight.delete(hostId);
+    }
   }
 
   getStatsSummary(): HomeStatsSummaryView | null {
@@ -375,6 +662,9 @@ export class UsageStore {
     if (!this.statsByHost.has(hostId)) {
       void this.loadHostStats(hostId);
     }
+    if (!this.antigravityByHost.has(hostId)) {
+      void this.loadAntigravityAccounts(hostId);
+    }
   }
 
   async refreshUsage(hostId?: string): Promise<void> {
@@ -411,9 +701,10 @@ export class UsageStore {
         }
         this.errorsByHost.delete(targetHostId);
       }
-      await Promise.allSettled(
-        this.catalogStore.connectedIds.map((id: string) => this.loadHostStats(id))
-      );
+      await Promise.allSettled([
+        this.loadAntigravityAccounts(targetHostId),
+        ...this.catalogStore.connectedIds.map((id: string) => this.loadHostStats(id))
+      ]);
     } catch (error) {
       hilog.warn(0x0001, 'OrcaUsage', 'refreshUsage failed host=%{public}s err=%{public}s',
         targetHostId, (error as Error).message);
@@ -457,6 +748,7 @@ export class UsageStore {
     this.rosterRevByHost.delete(hostId);
     this.statsByHost.delete(hostId);
     this.errorsByHost.delete(hostId);
+    this.antigravityByHost.delete(hostId);
     if (this.selectedHostId === hostId) {
       this.selectedHostId = '';
     }
@@ -485,9 +777,9 @@ export class UsageStore {
     }
     try {
       const client = this.service.client(hostId);
-      const emptyParams: Record<string, Object> = {};
+      const nullParams: Object = JSON.parse('null') as Object;
       let subId = '';
-      subId = client.subscribe('accounts.subscribe', emptyParams, (event: Record<string, Object>) => {
+      subId = client.subscribe('accounts.subscribe', nullParams, (event: Record<string, Object>) => {
         const currentSnapshot = this.snapshotsByHost.get(hostId) ?? null;
         const currentRev = this.rosterRevByHost.get(hostId) ?? -1;
         const result = applyAccountsUsageStreamEvent(currentSnapshot, currentRev, event);

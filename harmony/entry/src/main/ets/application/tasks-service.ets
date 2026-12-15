@@ -1,3 +1,4 @@
+import { util } from '@kit.ArkTS';
 import {
   buildTaskWorkspaceCreateParams,
   CROSS_REPO_DISPLAY_LIMIT,
@@ -35,7 +36,7 @@ import {
 import { I18nParams, t } from '../i18n/harmony-i18n';
 import { readResult } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
-import { createWorkspaceOnHost, WorkspaceCreateOutcome } from './workspace-create-service';
+import { WorkspaceCreateOutcome } from './workspace-create-service';
 
 interface RepoTaskFetchResult {
   items: TaskItemEntry[];
@@ -242,18 +243,46 @@ export async function loadTasksForHost(
       return { items: [], sections: [], hasMore: false, notice: '' };
     }
     if (filter.gitlabView === 'todos') {
-      const params: Record<string, Object> = { 'repo': 'id:' + targetRepos[0].id };
-      const raw = readResult(await client.request('gitlab.todos', params));
-      const todoItems = gitlabTodoItemsFromReply(raw);
+      const todoResults = await Promise.all(
+        targetRepos.map(async (repo: RepoCatalogOption): Promise<RepoTaskFetchResult> => {
+          try {
+            const params: Record<string, Object> = { 'repo': 'id:' + repo.id };
+            const raw = readResult(await client.request('gitlab.todos', params));
+            return { items: gitlabTodoItemsFromReply(raw), error: false };
+          } catch {
+            return { items: [], error: true };
+          }
+        })
+      );
+      const seenTodoKeys: Set<string> = new Set();
+      const allTodos: TaskItemEntry[] = [];
+      let failedTodos = 0;
+      for (const res of todoResults) {
+        if (res.error) {
+          failedTodos++;
+        }
+        for (const item of res.items) {
+          if (!seenTodoKeys.has(item.key)) {
+            seenTodoKeys.add(item.key);
+            allTodos.push(item);
+          }
+        }
+      }
+      if (failedTodos === targetRepos.length && allTodos.length === 0) {
+        throw new Error(t('application.tasks.loadGitlabFailed'));
+      }
+      const errParams: I18nParams = { 'failed': failedTodos, 'total': targetRepos.length };
       return {
-        items: sortTaskItems(todoItems, filter.sortBy),
+        items: sortTaskItems(allTodos, filter.sortBy),
         sections: [],
         hasMore: false,
-        notice: ''
+        notice: failedTodos > 0 ? t('application.tasks.reposFailed', errParams) : ''
       };
     }
 
     const queryText = filter.searchQuery.trim();
+    const perPage = 30;
+    let mayHaveMore = false;
     const results = await Promise.all(
       targetRepos.map(async (repo: RepoCatalogOption): Promise<RepoTaskFetchResult> => {
         try {
@@ -261,13 +290,16 @@ export async function loadTasksForHost(
             'repo': 'id:' + repo.id,
             'state': filter.gitlabFilter || 'opened',
             'page': page + 1,
-            'perPage': 30
+            'perPage': perPage
           };
           if (queryText) {
             params['query'] = queryText;
           }
           const raw = readResult(await client.request('gitlab.listWorkItems', params));
           const parsed = gitlabTaskItemsFromReply(repo.id, repo.value, raw);
+          if (parsed.length >= perPage) {
+            mayHaveMore = true;
+          }
           const wantedType = filter.gitlabView === 'mrs' ? 'mr' : 'issue';
           return {
             items: parsed.filter((item: TaskItemEntry) => item.itemType === wantedType),
@@ -296,7 +328,7 @@ export async function loadTasksForHost(
     return {
       items: sortTaskItems(allItems, filter.sortBy),
       sections: [],
-      hasMore: false,
+      hasMore: mayHaveMore,
       notice: failedCount > 0 ? t('application.tasks.reposFailed', errParams) : ''
     };
   }
@@ -521,14 +553,10 @@ export async function addTaskCommentOnClient(
     readResult(await client.request('linear.addIssueComment', params));
     return;
   }
-  const params: Record<string, Object> = {
-    'key': item.identifier,
-    'body': trimmed
-  };
-  if (item.workspaceId) {
-    params['siteId'] = item.workspaceId;
+  if (item.provider === 'jira') {
+    throw new Error('Commenting on Jira issues is not supported from mobile');
   }
-  readResult(await client.request('jira.addIssueComment', params));
+  throw new Error('Unsupported task provider for comments');
 }
 
 export async function createWorkspaceFromTaskOnClient(
@@ -549,6 +577,65 @@ export async function createWorkspaceFromTaskOnClient(
     workspaceName: workspaceName.trim() ? workspaceName.trim() : undefined
   }) as Record<string, Object>;
 
+  if (typeof params['clientMutationId'] !== 'string' || (params['clientMutationId'] as string).trim().length === 0) {
+    params['clientMutationId'] = util.generateRandomUUID(true);
+  }
+
+  // Best-effort resolve PR/MR base branch metadata before creating the worktree
+  if (item.provider === 'github' && item.itemType === 'pr' && item.number > 0) {
+    try {
+      const resolveParams: Record<string, Object> = {
+        'repo': 'id:' + targetRepoId,
+        'prNumber': item.number
+      };
+      if (item.branchName) {
+        resolveParams['headRefName'] = item.branchName;
+      }
+      const resolved = readResult(await client.request('worktree.resolvePrBase', resolveParams));
+      if (typeof resolved['error'] !== 'string' || (resolved['error'] as string).trim().length === 0) {
+        if (typeof resolved['baseBranch'] === 'string' && (resolved['baseBranch'] as string).trim().length > 0) {
+          params['baseBranch'] = (resolved['baseBranch'] as string).trim();
+        }
+        if (typeof resolved['compareBaseRef'] === 'string' && (resolved['compareBaseRef'] as string).trim().length > 0) {
+          params['compareBaseRef'] = (resolved['compareBaseRef'] as string).trim();
+        }
+        if (typeof resolved['branchNameOverride'] === 'string' && (resolved['branchNameOverride'] as string).trim().length > 0) {
+          params['branchNameOverride'] = (resolved['branchNameOverride'] as string).trim();
+        }
+      }
+    } catch {
+      // Older desktops may not support worktree.resolvePrBase
+    }
+  } else if (
+    (item.provider === 'gitlab' || item.provider === 'gitlabTodo') &&
+    (item.itemType === 'mr' || item.itemType === 'MergeRequest') &&
+    item.number > 0
+  ) {
+    try {
+      const resolveParams: Record<string, Object> = {
+        'repo': 'id:' + targetRepoId,
+        'mrIid': item.number
+      };
+      if (item.branchName) {
+        resolveParams['sourceBranch'] = item.branchName;
+      }
+      const resolved = readResult(await client.request('worktree.resolveMrBase', resolveParams));
+      if (typeof resolved['error'] !== 'string' || (resolved['error'] as string).trim().length === 0) {
+        if (typeof resolved['baseBranch'] === 'string' && (resolved['baseBranch'] as string).trim().length > 0) {
+          params['baseBranch'] = (resolved['baseBranch'] as string).trim();
+        }
+        if (typeof resolved['compareBaseRef'] === 'string' && (resolved['compareBaseRef'] as string).trim().length > 0) {
+          params['compareBaseRef'] = (resolved['compareBaseRef'] as string).trim();
+        }
+        if (typeof resolved['branchNameOverride'] === 'string' && (resolved['branchNameOverride'] as string).trim().length > 0) {
+          params['branchNameOverride'] = (resolved['branchNameOverride'] as string).trim();
+        }
+      }
+    } catch {
+      // Older desktops may not support worktree.resolveMrBase
+    }
+  }
+
   // Try worktree.create directly since buildTaskWorkspaceCreateParams preserves linkedIssue/linkedPR/linkedLinear/linkedWorkItem
   const wtRes = readResult(await client.request('worktree.create', params));
   const worktree = wtRes['worktree'] as Record<string, Object> | undefined;
@@ -561,9 +648,7 @@ export async function createWorkspaceFromTaskOnClient(
     item.title;
   const warning = typeof wtRes['warning'] === 'string' ? (wtRes['warning'] as string).trim() : '';
   if (!worktreeId) {
-    // Fallback check
     void capabilities;
-    void createWorkspaceOnHost;
     void language;
     throw new Error(t('application.tasks.workspaceCreateUnconfirmed'));
   }

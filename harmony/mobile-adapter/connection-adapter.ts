@@ -1,7 +1,32 @@
+export { MobileEndpointHysteresis } from '../../mobile/src/transport/connection/mobile-endpoint-hysteresis'
+export { RelayDirectorRefusalStreak } from '../../mobile/src/transport/relay/relay-director-refusal-streak'
 export {
-  ARRIVAL_OBSERVATION_MS,
-  MobileEndpointHysteresis
-} from '../../mobile/src/transport/connection/mobile-endpoint-hysteresis'
+  ConnectivityHandoffs,
+  type NetworkStateReport
+} from '../../mobile/src/transport/connection/connectivity-handoff'
+export {
+  relayOriginKind,
+  type RelayOriginKind
+} from '../../src/shared/remote-runtime/relay/client/relay-origin-kind'
+export {
+  diagnoseConnection,
+  type ConnectionDiagnosis
+} from '../../mobile/src/diagnostics/connection-diagnostics-analysis'
+import { readMobileStagedReply as readMobileStagedReplyUpstream } from '../../mobile/src/transport/rpc/rpc-staged-reply-read'
+import type { RpcResponse } from '../../mobile/src/transport/rpc/rpc-wire-types'
+import type {
+  SendRequestOptions,
+  UnvalidatedRpcRequestPort
+} from '../../mobile/src/transport/rpc/unvalidated-rpc-request-port'
+
+export async function readMobileStagedReply(
+  response: RpcResponse,
+  session: UnvalidatedRpcRequestPort,
+  options?: SendRequestOptions,
+  code?: string
+): Promise<RpcResponse> {
+  return await readMobileStagedReplyUpstream(response, session, options, code)
+}
 export {
   DirectReturnProbe,
   directProbeTimeoutMsForEndpoint

@@ -5,9 +5,12 @@ import {
   isHostAttachTimeout,
   isTailscaleEndpoint,
   MOBILE_RELAY_CLOSE_CODE,
+  RelayDirectorHttpError,
+  RelayDirectorRefusalStreak,
   relayDirectorRetryAfterMs,
   RelayHostOfflineStreak,
-  RelayResolveTimeoutBudget
+  RelayResolveTimeoutBudget,
+  RelayRetryDelays
 } from '../mobile/orca-mobile';
 import { DirectAuthRejectedError, DirectTransport, WebSocketCreateError } from './direct-transport';
 import { RelayOuterError, RelayTransport, resolveRelayEndpoint } from './relay-transport';
@@ -125,10 +128,39 @@ export class MultipathDialer {
   private readonly hostOfflineStreaks: Map<string, RelayHostOfflineStreak> = new Map();
   private readonly lastConnectedAtByHost: Map<string, number> = new Map();
   private readonly resolveTimeoutBudgetByHost: Map<string, RelayResolveTimeoutBudget> = new Map();
+  private readonly directorRefusalStreaks: Map<string, RelayDirectorRefusalStreak> = new Map();
 
   noteHostConnected(hostId: string, now: number = Date.now()): void {
     this.lastConnectedAtByHost.set(hostId, now);
     this.hostOfflineStreaks.get(hostId)?.shouldResolve(null);
+    this.directorRefusalStreaks.get(hostId)?.clear();
+  }
+
+  noteDirectorRefusal(hostId: string, error: Error | null): void {
+    this.directorRefusalStreakForHost(hostId).note(error);
+  }
+
+  clearDirectorRefusal(hostId: string): void {
+    this.directorRefusalStreaks.get(hostId)?.clear();
+  }
+
+  slowDirectorRefusalDelayMs(
+    hostId: string,
+    delays: RelayRetryDelays,
+    failureCount: number,
+    floorMs: number
+  ): number | null {
+    const streak = this.directorRefusalStreaks.get(hostId);
+    return streak ? streak.slowDelayMs(delays, failureCount, floorMs) : null;
+  }
+
+  private directorRefusalStreakForHost(hostId: string): RelayDirectorRefusalStreak {
+    let streak = this.directorRefusalStreaks.get(hostId);
+    if (!streak) {
+      streak = new RelayDirectorRefusalStreak(() => Date.now());
+      this.directorRefusalStreaks.set(hostId, streak);
+    }
+    return streak;
   }
 
   private streakForHost(hostId: string): RelayHostOfflineStreak {
@@ -415,6 +447,10 @@ export class MultipathDialer {
               options.health.markRelayAuthRejected(options.host.id);
               options.health.recordFailure(options.host.id, candidate.path, true);
               lastError = error;
+            } else if (error instanceof RelayDirectorHttpError && error.status === 401) {
+              // Transient director 401s keep normal backoff until RelayDirectorRefusalStreak matures (90s).
+              options.health.recordFailure(options.host.id, candidate.path, false);
+              lastError = error;
             } else if (!(error instanceof DialCancelledError)) {
               const hardUnreachable = isHardUnreachableError(error);
               options.health.recordFailure(options.host.id, candidate.path, hardUnreachable);
@@ -669,6 +705,7 @@ export class MultipathDialer {
         timeoutMs: RELAY_DIAL_TIMEOUT_MS
       });
       streak.shouldResolve(null);
+      this.clearDirectorRefusal(hostId);
     } catch (error) {
       if (cancel.cancelled) {
         throw new DialCancelledError();
@@ -693,6 +730,7 @@ export class MultipathDialer {
           timeoutMs: RELAY_DIAL_TIMEOUT_MS
         });
         streak.shouldResolve(null);
+        this.clearDirectorRefusal(hostId);
         return;
       }
       const persistentOffline = streak.shouldResolve(err);
@@ -702,8 +740,15 @@ export class MultipathDialer {
         try {
           resolved = await resolveRelayEndpoint(relay, resumeToken, budget.timeoutMs);
           budget.succeeded();
+          this.clearDirectorRefusal(hostId);
         } catch (resolveError) {
           budget.failed(resolveError as Object);
+          if (resolveError instanceof RelayDirectorHttpError && resolveError.status === 401) {
+            const directorErr = resolveError as Error;
+            this.noteDirectorRefusal(hostId, directorErr);
+            throw directorErr;
+          }
+          this.noteDirectorRefusal(hostId, null);
           const retryAfter = relayDirectorRetryAfterMs(resolveError as Error);
           if (retryAfter > 0) {
             throw new RelayDirectorBackoffError((resolveError as Error).message, retryAfter);
@@ -733,6 +778,7 @@ export class MultipathDialer {
           timeoutMs: RELAY_DIAL_TIMEOUT_MS
         });
         streak.shouldResolve(null);
+        this.clearDirectorRefusal(hostId);
         return;
       }
       throw err;

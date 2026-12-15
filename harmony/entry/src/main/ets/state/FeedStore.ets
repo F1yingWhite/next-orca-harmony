@@ -1,4 +1,4 @@
-import { AgentActivityBatch, AgentFeedSnapshot } from '../application/feed-activity';
+import { AgentActivityBatch, AgentActivityHostBatch, AgentFeedSnapshot } from '../application/feed-activity';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
 import { compareActivityRows } from '../application/activity-ranking';
@@ -20,6 +20,7 @@ import {
   loadHostBots
 } from '../application/home-catalog';
 import { HostConnectionService } from '../application/host-connection-service';
+import { RelayedServerInfo } from '../application/host-relay-servers-service';
 import { t } from '../i18n/harmony-i18n';
 import {
   activeFeedRows,
@@ -115,6 +116,7 @@ function cloneHomeRowWithOffline(row: HomeRow, offline: boolean): HomeRow {
     workers: row.workers,
     desktopName: row.desktopName,
     executionHost: row.executionHost,
+    executionHostId: row.executionHostId,
     asking: row.asking,
     dot: row.dot,
     stale: row.stale,
@@ -1059,8 +1061,8 @@ export class FeedStore {
               return;
             }
             try {
-              const client = this.service.client(item.hostId);
-              const workspaces = this.catalogStore.hostCatalogs.get(item.hostId) ?? [];
+              const client = this.service.clientForExecutionHost(item.hostId, item.row.executionHostId);
+              const workspaces = this.catalogStore.mergedHostWorkspaces(item.hostId);
               const hydrated = item.sourceKind === 'bot'
                 ? await hydrateBotFeedActionStrip(client, item, this.settingsState.language)
                 : await hydrateAgentFeedActionStrip(client, item, workspaces);
@@ -1170,14 +1172,15 @@ export class FeedStore {
     };
 
     try {
-      const client = this.service.client(item.hostId);
+      const client = this.service.clientForExecutionHost(item.hostId, item.row.executionHostId);
       const outcome = await executeFeedQuickActionOnClient(
         client,
         item,
         option,
         customText,
         this.settingsState.language,
-        stableRequestId
+        stableRequestId,
+        this.service.capabilities.get(item.hostId) ?? []
       );
       if (!outcome.ok) {
         const msg = outcome.errorMessage || t('platform.state.actionFailed');
@@ -1322,6 +1325,8 @@ export class FeedStore {
           botId: row.botId,
           hostId: row.hostId,
           desktopName: row.desktopName,
+          executionHost: row.executionHost,
+          executionHostId: row.executionHostId,
           title: row.title,
           detail: row.detail,
           workspace: row.workspace,
@@ -1380,11 +1385,46 @@ export class FeedStore {
       if (!this.catalogStore.hosts.some((item: PairedHost) => item.id === hostId)) {
         return;
       }
+      const readyRelayedServers: RelayedServerInfo[] = isOnline
+        ? this.service.relayServers.getReadyRelayedHosts(hostId)
+        : [];
+      const relayedWorkspaces = this.catalogStore.relayedWorkspacesByHost.get(hostId) ?? [];
+      for (let i = 0; i < readyRelayedServers.length; i++) {
+        const server = readyRelayedServers[i];
+        try {
+          const serverWorkspaces = relayedWorkspaces
+            .filter((w: Workspace) =>
+              !w.raw['isArchived'] && this.catalogStore.workspaceExecutionHost(w) === server.hostId
+            )
+            .map((w: Workspace) => w.raw);
+          const serverClient = this.service.clientForExecutionHost(hostId, server.hostId);
+          const serverBots = await loadHostBots(serverClient, serverWorkspaces, {
+            id: host.id,
+            name: server.label,
+            offline: false
+          }, force);
+          for (let j = 0; j < serverBots.length; j++) {
+            const botRow = serverBots[j];
+            botRow.executionHost = server.label;
+            botRow.executionHostId = server.hostId;
+            applyCachedBotPictures(serverClient, [botRow]);
+            rows.push(botRow);
+          }
+        } catch {
+          // Relayed server may not support bots or may be temporarily unreachable.
+        }
+      }
+      if (!this.catalogStore.hosts.some((item: PairedHost) => item.id === hostId)) {
+        return;
+      }
       const previousRows = this.catalogStore.hostBotsByHost.get(hostId) ?? [];
       const previousAvatarByKey: Map<string, string> = new Map();
       for (const prev of previousRows) {
         if (prev.uploadBotId && prev.avatarVersion && prev.avatarUri) {
-          previousAvatarByKey.set(`${prev.uploadBotId}:${prev.avatarVersion}`, prev.avatarUri);
+          previousAvatarByKey.set(
+            `${prev.executionHostId ?? ''}:${prev.uploadBotId}:${prev.avatarVersion}`,
+            prev.avatarUri
+          );
         }
       }
       const rowOnline = this.catalogStore.connectedIds.includes(hostId) || client.isAuthenticated();
@@ -1398,13 +1438,16 @@ export class FeedStore {
           }
         }
         if (!row.avatarUri && row.uploadBotId && row.avatarVersion) {
-          const prevUri = previousAvatarByKey.get(`${row.uploadBotId}:${row.avatarVersion}`);
+          const prevUri = previousAvatarByKey.get(
+            `${row.executionHostId ?? ''}:${row.uploadBotId}:${row.avatarVersion}`
+          );
           if (prevUri) {
             row.avatarUri = prevUri;
           }
         }
       }
-      applyCachedBotPictures(client, rows);
+      const localBotRows = rows.filter((row: HomeRow) => !row.executionHostId);
+      applyCachedBotPictures(client, localBotRows);
       let mascotCount = 0;
       let uploadCount = 0;
       let resolvedUriCount = 0;
@@ -1439,13 +1482,18 @@ export class FeedStore {
       } else {
         this.bridge.notify('home');
       }
-      void loadBotPictures(client, rows, (botId: string, version: string, uri: string) => {
+      const onAvatarResolved = (execHost: string, botId: string, version: string, uri: string): void => {
         const currentRows = this.catalogStore.hostBotsByHost.get(hostId);
         let updatedAny = false;
         if (currentRows) {
           const nextRows: HomeRow[] = [];
           for (const currentRow of currentRows) {
-            if (currentRow.uploadBotId === botId && currentRow.avatarVersion === version && currentRow.avatarUri !== uri) {
+            if (
+              (currentRow.executionHostId ?? '') === execHost &&
+              currentRow.uploadBotId === botId &&
+              currentRow.avatarVersion === version &&
+              currentRow.avatarUri !== uri
+            ) {
               nextRows.push(cloneHomeRowWithAvatarUri(currentRow, uri));
               updatedAny = true;
             } else {
@@ -1467,10 +1515,54 @@ export class FeedStore {
           }
           this.bridge.notify(this.catalogStore.currentHost?.id === hostId ? 'all' : 'home');
         }
+      };
+      void loadBotPictures(client, localBotRows, (botId: string, version: string, uri: string) => {
+        onAvatarResolved('', botId, version, uri);
       });
+      for (let i = 0; i < readyRelayedServers.length; i++) {
+        const server = readyRelayedServers[i];
+        const serverRows = rows.filter((row: HomeRow) => row.executionHostId === server.hostId);
+        if (serverRows.length > 0 && this.service) {
+          const serverClient = this.service.clientForExecutionHost(hostId, server.hostId);
+          void loadBotPictures(serverClient, serverRows, (botId: string, version: string, uri: string) => {
+            onAvatarResolved(server.hostId, botId, version, uri);
+          });
+        }
+      }
     } catch (err) {
       appLog.warn('OrcaAvatar', `loadFeedBots failed host=${hostId} err=${(err as Error).message}`);
     }
+  }
+
+  private resolveAgentActivityTarget(hostId: string, key: string): AgentActivityHostBatch {
+    const findInRows = (rows: HomeRow[]): HomeRow | null => {
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.key === key) {
+          return row;
+        }
+        if (row.workers && row.workers.length > 0) {
+          const nested = findInRows(row.workers);
+          if (nested) {
+            return nested;
+          }
+        }
+      }
+      return null;
+    };
+    const match = findInRows(this.feedAgents) ?? findInRows(this.catalogStore.agentCatalog(hostId));
+    if (match && match.pane) {
+      return {
+        hostId,
+        executionHost: match.executionHostId ?? '',
+        panes: [match.pane]
+      };
+    }
+    return {
+      hostId,
+      executionHost: '',
+      panes: [this.paneKeyFromRowKey(hostId, key)]
+    };
   }
 
   private paneKeyFromRowKey(hostId: string, key: string): string {
@@ -1494,13 +1586,17 @@ export class FeedStore {
     }
     const token = ++this.nextActivityToken;
     this.pendingActivityTokens.set(key, token);
-    const paneKey = this.paneKeyFromRowKey(hostId, key);
+    const target = this.resolveAgentActivityTarget(hostId, key);
     this.catalogStore.setPendingAgentActivity([key], { unread: unread });
     this.refreshActiveFeed();
     this.catalogStore.refreshAgentCatalog();
     this.bridge.notifyImmediate('home');
     try {
-      await sendAgentActivity(toRpcClientPort(this.service.client(hostId)), [paneKey], { unread: unread });
+      await sendAgentActivity(
+        toRpcClientPort(this.service.clientForExecutionHost(hostId, target.executionHost)),
+        target.panes,
+        { unread: unread }
+      );
       await this.service.refresh(hostId);
       this.finishActivity([key], token);
       this.refreshActiveFeed();
@@ -1532,6 +1628,8 @@ export class FeedStore {
           botId: row.botId,
           hostId: row.hostId,
           desktopName: row.desktopName,
+          executionHost: row.executionHost,
+          executionHostId: row.executionHostId,
           title: row.title,
           detail: row.detail,
           workspace: row.workspace,
@@ -1566,8 +1664,13 @@ export class FeedStore {
     this.bridge.notifyImmediate('home');
 
     if (this.service && paneKey && !(isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId))) {
+      const matchedBot = (this.catalogStore.hostBotsByHost.get(hostId) ?? []).find((row: HomeRow) => row.botId === botId);
       try {
-        await sendAgentActivity(toRpcClientPort(this.service.client(hostId)), [paneKey], { unread: false });
+        await sendAgentActivity(
+          toRpcClientPort(this.service.clientForExecutionHost(hostId, matchedBot?.executionHostId)),
+          [paneKey],
+          { unread: false }
+        );
       } catch {
         // Best-effort remote ack; optimistic clear remains in effect until next sync
       }
@@ -1591,13 +1694,17 @@ export class FeedStore {
     }
     const token = ++this.nextActivityToken;
     this.pendingActivityTokens.set(key, token);
-    const paneKey = this.paneKeyFromRowKey(hostId, key);
+    const target = this.resolveAgentActivityTarget(hostId, key);
     this.catalogStore.setPendingAgentActivity([key], { cleared: true });
     this.refreshActiveFeed();
     this.catalogStore.refreshAgentCatalog();
     this.bridge.notify();
     try {
-      await sendAgentActivity(toRpcClientPort(this.service.client(hostId)), [paneKey], { cleared: true });
+      await sendAgentActivity(
+        toRpcClientPort(this.service.clientForExecutionHost(hostId, target.executionHost)),
+        target.panes,
+        { cleared: true }
+      );
       await this.service.refresh(hostId);
       this.finishActivity([key], token);
       this.refreshActiveFeed();
@@ -1658,8 +1765,8 @@ export class FeedStore {
       return true;
     }
     const writes: Promise<boolean>[] = [];
-    batch.byHost.forEach((panes: string[], hostId: string) => {
-      writes.push(this.sendHostActivity(service, hostId, panes, clear));
+    batch.byTarget.forEach((entry: AgentActivityHostBatch) => {
+      writes.push(this.sendHostActivity(service, entry.hostId, entry.executionHost, entry.panes, clear));
     });
     const results = await Promise.all(writes);
     this.finishActivity(batch.keys, token);
@@ -1670,10 +1777,14 @@ export class FeedStore {
   }
 
   private async sendHostActivity(
-    service: HostConnectionService, hostId: string, panes: string[], clear: boolean
+    service: HostConnectionService,
+    hostId: string,
+    executionHost: string,
+    panes: string[],
+    clear: boolean
   ): Promise<boolean> {
     try {
-      const port = toRpcClientPort(service.client(hostId));
+      const port = toRpcClientPort(service.clientForExecutionHost(hostId, executionHost));
       if (clear) {
         await sendAgentActivity(port, panes, { cleared: true });
       } else {

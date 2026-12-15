@@ -1,12 +1,18 @@
 import { BusinessError } from '@kit.BasicServicesKit';
 import { I18nParams, t } from '../i18n/harmony-i18n';
 import { appLog } from '../platform/diagnostic-log-service';
-import { isTailscaleEndpoint, RelayRetryDelays } from '../mobile/orca-mobile';
+import {
+  ConnectivityHandoffs,
+  isTailscaleEndpoint,
+  NetworkStateReport,
+  RelayDirectorHttpError,
+  RelayRetryDelays
+} from '../mobile/orca-mobile';
 import { HostStore, PairedHost } from '../persistence/host-store';
 import { evaluateCompat } from '../protocol/protocol-version';
 import { readResult, readStatus } from '../protocol/reply-readers';
 import { hostFingerprint, randomBytes } from '../security/byte-codec';
-import { PairingOffer, PairingRelay } from '../security/pairing-codec';
+import { assertMobilePairingOffer, PairingOffer, PairingRelay } from '../security/pairing-codec';
 import { ConnectionState, DirectTransport } from '../transport/direct-transport';
 import { LogicalRpcTransport } from '../transport/logical-transport';
 import {
@@ -27,7 +33,8 @@ import {
   ConnectionPath,
   isLoopbackEndpoint,
   isUnreachableFromPhone,
-  MobileRelayEndpoint
+  MobileRelayEndpoint,
+  NetworkSnapshot
 } from '../transport/transport-types';
 import { TAILSCALE_DIRECT_RETURN_PROBE_TIMEOUT_MS } from './host-direct-probe-service';
 import { HostRelayLeaseService, ProvisionedRelayInfo } from './host-relay-lease-service';
@@ -107,6 +114,14 @@ function randomHex(length: number): string {
   return result;
 }
 
+function toNetworkStateReport(snapshot: NetworkSnapshot): NetworkStateReport {
+  return {
+    isConnected: snapshot.online,
+    isInternetReachable: snapshot.hasInternet !== undefined ? snapshot.hasInternet : snapshot.online,
+    type: snapshot.bearer
+  };
+}
+
 /**
  * Handles host pairing, multipath connection opening, foreground hedging, and reconnect backoff.
  */
@@ -119,6 +134,7 @@ export class HostDialService {
   private readonly reconnectAttempts: Map<string, number> = new Map();
   private readonly reconnectHostOffline: Map<string, boolean> = new Map();
   private readonly reconnectRetryAfterMs: Map<string, number> = new Map();
+  private readonly reconnectRetryAfterNotBeforeMs: Map<string, number> = new Map();
   private readonly reconnectGoingAway: Map<string, boolean> = new Map();
   private readonly goingAwayRedialSpent: Set<string> = new Set();
   private readonly spareDialFailures: Map<string, number> = new Map();
@@ -128,9 +144,48 @@ export class HostDialService {
   private readonly authRejectionCounts: Map<string, number> = new Map();
   private readonly lastConnectedAppResumeAt: Map<string, number> = new Map();
   private readonly retryDelays: RelayRetryDelays = new RelayRetryDelays(randomBytes);
+  private readonly connectivityHandoffs: ConnectivityHandoffs = new ConnectivityHandoffs();
+  private readonly handoffConsumedByHost: Map<string, number> = new Map();
 
   constructor(deps: HostDialServiceDeps) {
     this.deps = deps;
+    this.connectivityHandoffs.note(toNetworkStateReport(networkMonitor.getSnapshot()));
+    networkMonitor.subscribe((snapshot: NetworkSnapshot) => {
+      this.handleNetworkSnapshot(snapshot);
+    });
+  }
+
+  private handleNetworkSnapshot(snapshot: NetworkSnapshot): void {
+    const prevHandoff = this.connectivityHandoffs.current();
+    this.connectivityHandoffs.note(toNetworkStateReport(snapshot));
+    const nextHandoff = this.connectivityHandoffs.current();
+    if (nextHandoff <= prevHandoff || !this.connectivityHandoffs.isConnected()) {
+      return;
+    }
+    const now = Date.now();
+    const hosts = this.deps.listHosts();
+    for (let i = 0; i < hosts.length; i++) {
+      const host = hosts[i];
+      if (
+        !this.deps.isAlive(host.id) ||
+        this.deps.pathHealth.isAuthBlocked(host.id) ||
+        this.opening.has(host.id) ||
+        !this.reconnectTimers.has(host.id) ||
+        this.handoffConsumedByHost.get(host.id) === nextHandoff
+      ) {
+        continue;
+      }
+      // Genuine connectivity handoff grants one immediate dial without bypassing Retry-After.
+      const retryAfterUntil = this.reconnectRetryAfterNotBeforeMs.get(host.id) ?? 0;
+      if (retryAfterUntil > now) {
+        continue;
+      }
+      this.handoffConsumedByHost.set(host.id, nextHandoff);
+      this.clearReconnectTimer(host.id);
+      this.resetReconnectAttempt(host.id);
+      appLog.info('OrcaConn', `connectivity handoff #${nextHandoff} immediate redial host=${host.id}`);
+      void this.openHost(host, false, true).catch(() => {});
+    }
   }
 
   isOpening(hostId: string): boolean {
@@ -224,6 +279,7 @@ export class HostDialService {
   }
 
   async pair(offer: PairingOffer): Promise<PairedHost> {
+    assertMobilePairingOffer(offer);
     const hostId = hostIdForPublicKey(offer.publicKeyB64);
     this.deps.pathHealth.clearAuthBlocked(hostId);
     this.authRejectionCounts.delete(hostId);
@@ -402,8 +458,13 @@ export class HostDialService {
     const retryAfterFloor = this.reconnectRetryAfterMs.get(hostId) ?? 0;
     const goingAway = this.reconnectGoingAway.get(hostId) === true;
     this.reconnectGoingAway.delete(hostId);
+    const directorSlowDelay = this.dialer.slowDirectorRefusalDelayMs(hostId, this.retryDelays, attempt, retryAfterFloor);
     let delay: number;
-    if (goingAway && !this.goingAwayRedialSpent.has(hostId)) {
+    if (directorSlowDelay !== null) {
+      this.deps.pathHealth.markRelayAuthRejected(hostId);
+      delay = directorSlowDelay;
+      appLog.warn('OrcaConn', `sustained director 401 slow reprobe host=${hostId} delay=${delay}ms`);
+    } else if (goingAway && !this.goingAwayRedialSpent.has(hostId)) {
       this.goingAwayRedialSpent.add(hostId);
       const jitterByte = randomBytes(1)[0];
       const quickDelay = GOING_AWAY_REDIAL_MIN_MS + Math.round((jitterByte / 255) * GOING_AWAY_REDIAL_SPAN_MS);
@@ -483,6 +544,9 @@ export class HostDialService {
     this.clearForegroundHedgeTimer(hostId);
     this.clearPostConnectRefreshTimer(hostId);
     this.lastConnectedAppResumeAt.delete(hostId);
+    this.reconnectRetryAfterNotBeforeMs.delete(hostId);
+    this.handoffConsumedByHost.delete(hostId);
+    this.dialer.clearDirectorRefusal(hostId);
   }
 
   clearAll(): void {
@@ -490,6 +554,8 @@ export class HostDialService {
     this.opening.clear();
     this.clearBackgroundTimers();
     this.lastConnectedAppResumeAt.clear();
+    this.reconnectRetryAfterNotBeforeMs.clear();
+    this.handoffConsumedByHost.clear();
   }
 
   private async connectHostWithSlot(
@@ -566,6 +632,7 @@ export class HostDialService {
       this.lastConnectedAppResumeAt.delete(latestHost.id);
       this.reconnectHostOffline.delete(latestHost.id);
       this.reconnectRetryAfterMs.delete(latestHost.id);
+      this.reconnectRetryAfterNotBeforeMs.delete(latestHost.id);
       this.dialer.noteHostConnected(latestHost.id);
       this.deps.subscribeNotifications(latestHost);
       if (isHardReconnect) {
@@ -610,8 +677,12 @@ export class HostDialService {
       if (error instanceof RelayAuthFailedError) {
         appLog.warn('OrcaConn', `connectHostWithSlot relay-auth-failed host=${host.id} err=${error.message}`);
         this.deps.pathHealth.markRelayAuthRejected(host.id);
+        this.dialer.noteDirectorRefusal(host.id, null);
+      } else if (error instanceof RelayDirectorHttpError && error.status === 401) {
+        appLog.warn('OrcaConn', `connectHostWithSlot director-401 host=${host.id} err=${error.message}`);
       } else {
         appLog.error('OrcaConn', `connectHostWithSlot failed host=${host.id} err=${(error as Error).message}`);
+        this.dialer.noteDirectorRefusal(host.id, null);
       }
       if (error instanceof RelayOuterError && error.isHostOffline()) {
         this.reconnectHostOffline.set(host.id, true);
@@ -623,10 +694,15 @@ export class HostDialService {
       } else {
         this.reconnectGoingAway.delete(host.id);
       }
-      if (error instanceof RelayDirectorBackoffError && error.retryAfterMs > 0) {
-        this.reconnectRetryAfterMs.set(host.id, error.retryAfterMs);
+      const retryAfterMs = error instanceof RelayDirectorBackoffError
+        ? error.retryAfterMs
+        : (error instanceof RelayDirectorHttpError && error.retryAfterMs !== null ? error.retryAfterMs : 0);
+      if (retryAfterMs > 0) {
+        this.reconnectRetryAfterMs.set(host.id, retryAfterMs);
+        this.reconnectRetryAfterNotBeforeMs.set(host.id, Date.now() + retryAfterMs);
       } else {
         this.reconnectRetryAfterMs.delete(host.id);
+        this.reconnectRetryAfterNotBeforeMs.delete(host.id);
       }
       if (this.opening.get(host.id)?.generation === generation) {
         this.opening.delete(host.id);

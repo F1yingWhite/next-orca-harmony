@@ -50,7 +50,7 @@ declare module 'react-native' {
     OS: 'ios' | 'android' | 'web' | 'windows' | 'macos'
     Version: string | number
     constants?: Record<string, any>
-    select: <T>(specifics: { [platform: string]: T; default?: T }) => T
+    select: <T>(specifics: { [platform: string]: T | undefined; default?: T }) => T
   }
   export const AppState: {
     currentState: AppStateStatus

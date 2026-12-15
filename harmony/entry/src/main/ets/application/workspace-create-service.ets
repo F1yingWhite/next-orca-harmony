@@ -1,6 +1,7 @@
 import { util } from '@kit.ArkTS';
 import {
   activeSessionTabOf,
+  buildBlankWorkspaceCreateParams,
   createBlankWorkspace,
   createChatParams,
   hostProjectGroupsRead,
@@ -40,9 +41,15 @@ export interface RepoHooksSummary {
   hasSetup: boolean;
   setupRunPolicy: string;
   command: string;
+  setupTrustHash?: string;
 }
 
 const AGENT_LAUNCH_FOLDER_CAPABILITY = 'agent.launch.create-folder-workspace.v1';
+const cachedSetupTrustHashes: Map<string, string> = new Map();
+
+function setupTrustCacheKey(repoId: string, baseBranch?: string): string {
+  return `${repoId}|${(baseBranch ?? '').trim()}`;
+}
 
 export async function loadReposForHost(client: DirectTransport): Promise<RepoCatalogOption[]> {
   const repoResult = readResult(await client.request('repo.list'));
@@ -103,6 +110,49 @@ export function suggestWorkspaceNameForHost(workspaces: Workspace[], retiredName
   return suggestCreatureWorkspaceName(paths, retiredNames);
 }
 
+export async function loadRetiredNamesForRepo(
+  client: DirectTransport,
+  repoId: string
+): Promise<string[]> {
+  if (!repoId.trim()) {
+    return [];
+  }
+  try {
+    const params: Record<string, Object> = { 'repo': 'id:' + repoId.trim() };
+    const res = readResult(await client.request('worktree.listRetiredNames', params));
+    const byRepo = res['retiredNamesByRepo'];
+    if (!byRepo || typeof byRepo !== 'object') {
+      return [];
+    }
+    const rec = byRepo as Record<string, Object>;
+    const collected: string[] = [];
+    const seen = new Set<string>();
+    const addList = (val: Object | undefined): void => {
+      if (!Array.isArray(val)) {
+        return;
+      }
+      for (const item of val as Object[]) {
+        if (typeof item === 'string' && item.trim().length > 0 && !seen.has(item.trim())) {
+          seen.add(item.trim());
+          collected.push(item.trim());
+        }
+      }
+    };
+    const direct = rec[repoId.trim()];
+    if (Array.isArray(direct)) {
+      addList(direct);
+    } else {
+      const keys = Object.keys(rec);
+      for (let i = 0; i < keys.length; i++) {
+        addList(rec[keys[i]]);
+      }
+    }
+    return collected;
+  } catch {
+    return [];
+  }
+}
+
 export async function loadRepoHooksSummary(
   client: DirectTransport,
   repoId: string,
@@ -120,10 +170,23 @@ export async function loadRepoHooksSummary(
     const res = readResult(await client.request('repo.hooks', params));
     const command = readRepoHooksSetupCommand(res) ?? '';
     const policy = typeof res['setupRunPolicy'] === 'string' ? res['setupRunPolicy'] as string : 'run-by-default';
+    const setupTrust = res['setupTrust'] && typeof res['setupTrust'] === 'object'
+      ? (res['setupTrust'] as Record<string, Object>)
+      : null;
+    const setupTrustHash = setupTrust && typeof setupTrust['contentHash'] === 'string'
+      ? (setupTrust['contentHash'] as string).trim()
+      : '';
+    const cacheKey = setupTrustCacheKey(repoId, baseBranch);
+    if (setupTrustHash.length > 0) {
+      cachedSetupTrustHashes.set(cacheKey, setupTrustHash);
+    } else {
+      cachedSetupTrustHashes.delete(cacheKey);
+    }
     return {
       hasSetup: command.trim().length > 0,
       setupRunPolicy: policy,
-      command: command
+      command: command,
+      setupTrustHash: setupTrustHash || undefined
     };
   } catch {
     return { hasSetup: false, setupRunPolicy: 'run-by-default', command: '' };
@@ -188,6 +251,10 @@ export async function createWorkspaceOnHost(
     if (req.name.trim()) {
       createPayload['name'] = req.name.trim();
     }
+    // For folder workspaces, req.baseBranch carries an optional custom folderPath selected in NewWorkspaceSheet.
+    if (req.baseBranch.trim()) {
+      createPayload['folderPath'] = req.baseBranch.trim();
+    }
     const canLaunchFolder =
       !!req.agentId &&
       req.agentId !== '__blank__' &&
@@ -226,9 +293,59 @@ export async function createWorkspaceOnHost(
   }
 
   const trimmedName = req.name.trim();
+  const trimmedBaseBranch = req.baseBranch.trim();
   const rpcClient = toRpcClientPort(client);
   const runtimeCaps = await readNewWorktreeRuntimeCapabilities(rpcClient);
   const createdWithAgent = req.agentId && req.agentId !== '__blank__' ? req.agentId : undefined;
+  const cachedTrustHash = req.setupDecision === 'skip'
+    ? undefined
+    : (cachedSetupTrustHashes.get(setupTrustCacheKey(req.repoId, trimmedBaseBranch)) ??
+      cachedSetupTrustHashes.get(setupTrustCacheKey(req.repoId, '')));
+
+  if (trimmedBaseBranch.length > 0) {
+    const mutationId = runtimeCaps && runtimeCaps.worktreeCreateIdempotency
+      ? util.generateRandomUUID(true)
+      : undefined;
+    const rawParams = buildBlankWorkspaceCreateParams({
+      repoId: req.repoId,
+      name: trimmedName,
+      nameWasGenerated: req.nameWasGenerated,
+      agentId: createdWithAgent,
+      setupDecision: req.setupDecision,
+      baseBranch: trimmedBaseBranch,
+      comment: req.comment.trim() ? req.comment.trim() : undefined,
+      clientMutationId: mutationId
+    }) as Record<string, Object>;
+    if (cachedTrustHash) {
+      rawParams['approvedSetupHash'] = cachedTrustHash;
+    }
+    if (createdWithAgent && runtimeCaps && runtimeCaps.agentLaunch) {
+      try {
+        const targetObj: Record<string, Object> = {
+          'kind': 'create-worktree',
+          'create': stripReservedAgentFields(rawParams)
+        };
+        const launchParams: Record<string, Object> = {
+          'agent': createdWithAgent,
+          'target': targetObj
+        };
+        const launchRes = readResult(await client.request('agent.launch', launchParams));
+        return parseLaunchOutcome(launchRes, trimmedName);
+      } catch (err) {
+        if (!isUnsupportedLaunchRefusal(err as Object)) {
+          throw err as Error;
+        }
+      }
+    }
+    const wtRes = readResult(await client.request('worktree.create', rawParams));
+    const outcome = parseLaunchOutcome(wtRes, trimmedName);
+    if (wtRes['setupTrustMismatch'] !== undefined && wtRes['setupTrustMismatch'] !== null) {
+      const mismatchMsg = t('application.workspaceCreate.setupTrustChanged');
+      outcome.warning = outcome.warning ? `${outcome.warning} · ${mismatchMsg}` : mismatchMsg;
+    }
+    return outcome;
+  }
+
   const result = await createBlankWorkspace({
     client: rpcClient,
     repoId: req.repoId,
@@ -236,6 +353,7 @@ export async function createWorkspaceOnHost(
     createdWithAgentId: createdWithAgent,
     comment: req.comment.trim() ? req.comment.trim() : undefined,
     setupDecision: req.setupDecision,
+    approvedSetupHash: cachedTrustHash,
     nameWasGenerated: req.nameWasGenerated,
     worktreeCreateIdempotency: runtimeCaps ? runtimeCaps.worktreeCreateIdempotency : false,
     agentLaunchSupported: runtimeCaps ? runtimeCaps.agentLaunch : false

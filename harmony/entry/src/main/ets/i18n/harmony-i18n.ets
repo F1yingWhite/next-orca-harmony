@@ -5,7 +5,9 @@ import {
   getMobileUiLocale,
   matchUiLocaleParts,
   normalizeUiLocaleTag,
-  setLanguage
+  registerLocaleCatalog,
+  setLanguage,
+  setLocaleCatalogLoader
 } from '../mobile/orca-mobile';
 import { HARMONY_I18N_EN, HarmonyI18nKey } from './i18n-keys.generated';
 
@@ -54,7 +56,9 @@ let hasExplicitLocale: boolean = false;
 let isApplyingPreferredLanguage: boolean = false;
 let lastAppliedPreferredLanguageTag: string = '';
 let boundContext: common.Context | null = null;
+let mobileCatalogLoaderInstalled: boolean = false;
 const catalogCache: Map<string, Map<string, string>> = new Map();
+const rawCatalogCache: Map<string, Record<string, Object>> = new Map();
 const pluralRulesCache: Map<string, Intl.PluralRules> = new Map();
 
 function isSupportedLocale(locale: string): boolean {
@@ -141,21 +145,70 @@ function flattenCatalogObject(obj: Record<string, Object>, prefix: string, out: 
   }
 }
 
-function loadRawfileCatalogSync(context: common.Context, locale: string): Map<string, string> | null {
-  const cached = catalogCache.get(locale);
-  if (cached) {
-    return cached;
+function registerMobileLocaleCatalogSafe(locale: string, catalog: Record<string, Object>): void {
+  try {
+    registerLocaleCatalog(locale, catalog);
+  } catch {
+    // Ignore unsupported locale or adapter catalog registration failures
+  }
+}
+
+function loadRawfileCatalogObjectSync(context: common.Context, locale: string): Record<string, Object> | null {
+  const existing = rawCatalogCache.get(locale);
+  if (existing) {
+    return existing;
   }
   try {
     const bytes = context.resourceManager.getRawFileContentSync(`i18n/${locale}.json`);
     const text = util.TextDecoder.create('utf-8', { ignoreBOM: true }).decodeToString(bytes);
     const parsed = JSON.parse(text) as Record<string, Object>;
-    const flat = new Map<string, string>();
-    flattenCatalogObject(parsed, '', flat);
-    catalogCache.set(locale, flat);
-    return flat;
+    rawCatalogCache.set(locale, parsed);
+    if (!catalogCache.has(locale)) {
+      const flat = new Map<string, string>();
+      flattenCatalogObject(parsed, '', flat);
+      catalogCache.set(locale, flat);
+    }
+    registerMobileLocaleCatalogSafe(locale, parsed);
+    return parsed;
   } catch {
     return null;
+  }
+}
+
+function loadRawfileCatalogSync(context: common.Context, locale: string): Map<string, string> | null {
+  const cached = catalogCache.get(locale);
+  if (cached) {
+    return cached;
+  }
+  const parsed = loadRawfileCatalogObjectSync(context, locale);
+  if (!parsed) {
+    return null;
+  }
+  return catalogCache.get(locale) ?? null;
+}
+
+function installMobileLocaleCatalogLoader(): void {
+  if (mobileCatalogLoaderInstalled) {
+    return;
+  }
+  mobileCatalogLoaderInstalled = true;
+  try {
+    setLocaleCatalogLoader((locale: string): object => {
+      const cached = rawCatalogCache.get(locale);
+      if (cached) {
+        return cached;
+      }
+      if (boundContext) {
+        const loaded = loadRawfileCatalogObjectSync(boundContext, locale);
+        if (loaded) {
+          return loaded;
+        }
+      }
+      const emptyCatalog: Record<string, Object> = {};
+      return emptyCatalog;
+    });
+  } catch {
+    mobileCatalogLoaderInstalled = false;
   }
 }
 
@@ -247,16 +300,20 @@ export function setHarmonyLocaleSync(
   if (context) {
     boundContext = context;
   }
+  installMobileLocaleCatalogLoader();
   const resolved = resolveHarmonyLocale(preference);
   activeLocale = resolved;
   hasExplicitLocale = true;
   if (boundContext && resolved !== 'en') {
-    loadRawfileCatalogSync(boundContext, resolved);
+    const parsed = loadRawfileCatalogObjectSync(boundContext, resolved);
+    if (parsed) {
+      registerMobileLocaleCatalogSafe(resolved, parsed);
+    }
   }
-  const shouldSyncPreferred = syncAppPreferredLanguage && !isApplyingPreferredLanguage &&
-    Boolean(preference && preference !== 'system');
+  const shouldSyncPreferred = syncAppPreferredLanguage && !isApplyingPreferredLanguage;
   if (shouldSyncPreferred) {
-    const targetTag = toSystemPreferredLanguageTag(resolved);
+    const isSystemPreference = !preference || preference.trim().length === 0 || preference.trim() === 'system';
+    const targetTag = isSystemPreference ? 'default' : toSystemPreferredLanguageTag(resolved);
     if (targetTag !== lastAppliedPreferredLanguageTag) {
       isApplyingPreferredLanguage = true;
       try {
@@ -290,6 +347,7 @@ export async function setHarmonyLocale(
 
 export async function initHarmonyI18n(context: common.Context, preference?: string): Promise<string> {
   boundContext = context;
+  installMobileLocaleCatalogLoader();
   return await setHarmonyLocale(preference ?? 'system', context);
 }
 

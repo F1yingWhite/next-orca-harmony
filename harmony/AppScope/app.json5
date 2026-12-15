@@ -1,6 +1,6 @@
 {
   app: {
-    bundleName: 'io.github.warecast.nextorca',
+    bundleName: 'com.flyingwhite.podpilot',
     vendor: 'warecast',
     versionCode: 1000020,
     versionName: '0.1.20',

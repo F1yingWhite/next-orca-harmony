@@ -22,6 +22,10 @@
     "harmony": {
       "title": "源代码管理",
       "noDiff": "(无文本差异或为二进制文件)",
+      "binaryDiff": "二进制文件已更改（暂不支持文本差异预览）",
+      "binaryImageDiff": "图片文件已更改（二进制差异）",
+      "tooLargeDiff": "差异内容过大，无法在设备上直接显示",
+      "tooLargeDiffWithSize": "差异内容过大，无法直接显示（{{size}}）",
       "committed": "已提交更改",
       "unstage": "取消暂存",
       "stage": "暂存",

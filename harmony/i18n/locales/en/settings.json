@@ -18,7 +18,19 @@
         "demoModeTitle": "Demo Mode",
         "demoModeSubtitle": "Mask device names, IPs & filter private sessions for screenshots",
         "diagnosticsTitle": "Feedback & Diagnostics",
-        "diagnosticsSubtitle": "Send feedback, export logs, inspect connections & Live View lab"
+        "diagnosticsSubtitle": "Send feedback, export logs, inspect connections & Live View lab",
+        "chatUi": "Chat",
+        "devicesAndWorkspaces": "Devices & Workspaces",
+        "defaultAgentView": "Default Agent View",
+        "securityAndSupport": "Security & Support"
+      },
+      "defaultAgentView": {
+        "title": "Default Agent View",
+        "footer": "Opens agent sessions in the selected view by default. You can switch anytime from the session header.",
+        "chatTitle": "Chat UI",
+        "chatSubtitle": "Read formatted messages and code.",
+        "tuiTitle": "TUI",
+        "tuiSubtitle": "Control the agent in the terminal."
       },
       "appearance": {
         "displayAndLanguage": "Display & Language"
@@ -57,7 +69,14 @@
         "liveViewEntitlementMissing": "Entitlement Missing",
         "liveViewSystemDisabled": "Off in System",
         "supported": "Supported",
-        "unavailable": "Unavailable"
+        "unavailable": "Unavailable",
+        "channelsPartiallyDisabled": "Some system alert channels are disabled; banner or lock-screen alerts may be hidden.",
+        "channelMaster": "Master",
+        "channelBanner": "Banner",
+        "channelLockScreen": "Lock screen",
+        "channelBadge": "Badge",
+        "channelState": "{{label}}: {{state}}",
+        "enableBannerLockScreenHint": "Enable Banner and Lock screen notifications so approval and completion alerts surface reliably."
       },
       "security": {
         "title": "Security & Biometrics",

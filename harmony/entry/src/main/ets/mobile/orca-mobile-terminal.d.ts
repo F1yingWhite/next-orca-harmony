@@ -57,13 +57,20 @@ export function vpnCandidates(raw: object): string[]
 
 export function isTailscaleEndpoint(endpoint: string): boolean
 
+export type RepoHostInput = {
+  id: string
+  connectionId?: string | null
+  executionHostId?: string | null
+}
+
 export function computerSections(
   rows: object[],
   search: string,
   ui: object,
   settings: object,
   botHomes: string[],
-  platform: object
+  platform: object,
+  repos?: readonly RepoHostInput[]
 ): ComputerSection[]
 
 export function activeSessionTabOf<T extends { id: string; isActive: boolean }>(tabs: T[]): T | null
@@ -85,6 +92,27 @@ export function terminalQuickCommandMatchesRepo(
   row: Record<string, object>,
   repo: string | null
 ): boolean
+
+export type TerminalQuickCommandProjectSetup = {
+  hostId: string
+  projectId: string
+  repoId: string
+}
+
+export function terminalQuickCommandMatchesWorkspaceProject(
+  command: Record<string, object>,
+  context: {
+    commandHostId: string
+    projectHostSetups: readonly TerminalQuickCommandProjectSetup[]
+    targetHostId: string
+    targetRepoId: string | null
+  }
+): boolean
+
+export function searchTerminalQuickCommands(
+  commands: readonly Record<string, object>[],
+  rawQuery: string
+): Record<string, object>[]
 
 export function resumeTerminalHistory(
   request: (method: string, params?: object) => Promise<object>,
@@ -268,3 +296,20 @@ export function reduceTerminalFrameHeightRefit(
     | { type: 'keyboard-visibility'; visible: boolean }
     | { type: 'refit-committed' }
 ): { state: TerminalFrameHeightRefitState; shouldRefit: boolean }
+
+export const terminalHostSettingsRead: {
+  interpret(reply: object): {
+    accepted: boolean
+    value?: {
+      scrollbackRows: number
+      wordSeparator: string
+      scrollOnUserInput: boolean
+    }
+  }
+}
+
+export function computeUnifiedDiffLines(
+  originalContent: string,
+  modifiedContent: string,
+  contextLines?: number
+): string[]

@@ -1,4 +1,4 @@
-import { canOfferMobileNativeChatCliFork } from '../../mobile/src/session/native-chat/history/mobile-chat-fork-eligibility'
+import { canOfferMobileNativeChatCliFork } from '../../mobile/src/session/native-chat/history/mobile-native-chat-cli-fork'
 import {
   resolveMobileNativeChat,
   isMobileFolderNativeChatReadable

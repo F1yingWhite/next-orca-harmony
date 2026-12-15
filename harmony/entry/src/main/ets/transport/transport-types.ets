@@ -27,8 +27,14 @@ export type StreamListener = (result: Record<string, Object>) => void;
 
 export interface RpcTransport {
   onStateChange: (state: ConnectionState) => void;
-  subscribe(method: string, params: Object, listener: StreamListener): string;
-  request(method: string, params?: Object, listener?: StreamListener, timeoutMs?: number): Promise<RpcResponse>;
+  subscribe(method: string, params: Object, listener: StreamListener, executionHost?: string): string;
+  request(
+    method: string,
+    params?: Object,
+    listener?: StreamListener,
+    timeoutMs?: number,
+    executionHost?: string
+  ): Promise<RpcResponse>;
   unsubscribe(requestId: string): Promise<void>;
   close(): void;
 }

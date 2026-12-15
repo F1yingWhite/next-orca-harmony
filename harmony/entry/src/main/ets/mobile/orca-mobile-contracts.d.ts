@@ -32,11 +32,13 @@ export type HomeRow = {
   workers?: HomeRow[]
   desktopName?: string
   executionHost?: string
+  executionHostId?: string
   asking?: boolean
   dot?: string
   stale?: boolean
   offline?: boolean
   activityAt?: number
+  sidebarOrder?: number
 }
 
 export type PendingAgentActivity = {
@@ -89,6 +91,7 @@ export type TerminalSubscriptionSet = {
 }
 
 export type ProbeRpcClient = {
+  sendRequest(method: string, params?: object, options?: object): Promise<object>
   getState(): string
   onStateChange(listener: (state: string) => void): () => void
   close(): void
@@ -186,6 +189,7 @@ export type ComputerCard = {
   repo: string
   meta: string
   host: string
+  executionHostId?: string
   compactAgents: boolean
   agents: CardAgent[]
   pinned?: boolean

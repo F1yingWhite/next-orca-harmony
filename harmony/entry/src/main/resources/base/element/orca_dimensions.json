@@ -2,139 +2,163 @@
   "float": [
     {
       "name": "orca_pagetitle_size",
-      "value": "24fp"
+      "value": "25fp"
     },
     {
       "name": "orca_pagetitle_line",
-      "value": "30fp"
+      "value": "31fp"
     },
     {
-      "name": "orca_detailtitle_size",
-      "value": "18fp"
-    },
-    {
-      "name": "orca_detailtitle_line",
-      "value": "24fp"
-    },
-    {
-      "name": "orca_navtitle_size",
-      "value": "16fp"
-    },
-    {
-      "name": "orca_navtitle_line",
-      "value": "20fp"
-    },
-    {
-      "name": "orca_navsubtitle_size",
-      "value": "12fp"
-    },
-    {
-      "name": "orca_navsubtitle_line",
-      "value": "16fp"
-    },
-    {
-      "name": "orca_navaction_size",
-      "value": "16fp"
-    },
-    {
-      "name": "orca_navaction_line",
-      "value": "20fp"
-    },
-    {
-      "name": "orca_sectionheader_size",
-      "value": "13fp"
-    },
-    {
-      "name": "orca_sectionheader_line",
-      "value": "18fp"
-    },
-    {
-      "name": "orca_rowtitle_size",
-      "value": "15fp"
-    },
-    {
-      "name": "orca_rowtitle_line",
-      "value": "20fp"
-    },
-    {
-      "name": "orca_rowsubtitle_size",
-      "value": "13fp"
-    },
-    {
-      "name": "orca_rowsubtitle_line",
-      "value": "18fp"
-    },
-    {
-      "name": "orca_rowvalue_size",
-      "value": "15fp"
-    },
-    {
-      "name": "orca_rowvalue_line",
-      "value": "20fp"
-    },
-    {
-      "name": "orca_meta_size",
-      "value": "12fp"
-    },
-    {
-      "name": "orca_meta_line",
-      "value": "16fp"
-    },
-    {
-      "name": "orca_body_size",
-      "value": "15fp"
-    },
-    {
-      "name": "orca_body_line",
-      "value": "22fp"
-    },
-    {
-      "name": "orca_chatbody_size",
-      "value": "16fp"
-    },
-    {
-      "name": "orca_chatbody_line",
+      "name": "orca_hometabtitle_size",
       "value": "23fp"
     },
     {
+      "name": "orca_hometabtitle_line",
+      "value": "27fp"
+    },
+    {
+      "name": "orca_detailtitle_size",
+      "value": "19fp"
+    },
+    {
+      "name": "orca_detailtitle_line",
+      "value": "25fp"
+    },
+    {
+      "name": "orca_navtitle_size",
+      "value": "17fp"
+    },
+    {
+      "name": "orca_navtitle_line",
+      "value": "21fp"
+    },
+    {
+      "name": "orca_navsubtitle_size",
+      "value": "13fp"
+    },
+    {
+      "name": "orca_navsubtitle_line",
+      "value": "17fp"
+    },
+    {
+      "name": "orca_navaction_size",
+      "value": "17fp"
+    },
+    {
+      "name": "orca_navaction_line",
+      "value": "21fp"
+    },
+    {
+      "name": "orca_sectionheader_size",
+      "value": "14fp"
+    },
+    {
+      "name": "orca_sectionheader_line",
+      "value": "19fp"
+    },
+    {
+      "name": "orca_sectionheaderprominent_size",
+      "value": "17fp"
+    },
+    {
+      "name": "orca_sectionheaderprominent_line",
+      "value": "23fp"
+    },
+    {
+      "name": "orca_rowtitle_size",
+      "value": "16fp"
+    },
+    {
+      "name": "orca_rowtitle_line",
+      "value": "21fp"
+    },
+    {
+      "name": "orca_rowsubtitle_size",
+      "value": "14fp"
+    },
+    {
+      "name": "orca_rowsubtitle_line",
+      "value": "19fp"
+    },
+    {
+      "name": "orca_rowvalue_size",
+      "value": "16fp"
+    },
+    {
+      "name": "orca_rowvalue_line",
+      "value": "21fp"
+    },
+    {
+      "name": "orca_meta_size",
+      "value": "13fp"
+    },
+    {
+      "name": "orca_meta_line",
+      "value": "17fp"
+    },
+    {
+      "name": "orca_body_size",
+      "value": "16fp"
+    },
+    {
+      "name": "orca_body_line",
+      "value": "23fp"
+    },
+    {
+      "name": "orca_chatbody_size",
+      "value": "17fp"
+    },
+    {
+      "name": "orca_chatbody_line",
+      "value": "24fp"
+    },
+    {
+      "name": "orca_chatrow_size",
+      "value": "15fp"
+    },
+    {
+      "name": "orca_chatrow_line",
+      "value": "21fp"
+    },
+    {
       "name": "orca_chatmeta_size",
-      "value": "12fp"
+      "value": "14fp"
     },
     {
       "name": "orca_chatmeta_line",
-      "value": "16fp"
+      "value": "19fp"
     },
     {
       "name": "orca_chatheading1_size",
-      "value": "20fp"
+      "value": "21fp"
     },
     {
       "name": "orca_chatheading1_line",
-      "value": "26fp"
+      "value": "27fp"
     },
     {
       "name": "orca_chatheading3_size",
-      "value": "16fp"
+      "value": "17fp"
     },
     {
       "name": "orca_chatheading3_line",
-      "value": "22fp"
+      "value": "23fp"
     },
     {
       "name": "orca_chatauthor_size",
-      "value": "13fp"
+      "value": "14fp"
     },
     {
       "name": "orca_chatauthor_line",
-      "value": "18fp"
+      "value": "19fp"
     },
     {
       "name": "orca_footnote_size",
-      "value": "13fp"
+      "value": "14fp"
     },
     {
       "name": "orca_footnote_line",
-      "value": "18fp"
+      "value": "19fp"
     },
     {
       "name": "orca_badge_size",
@@ -154,59 +178,59 @@
     },
     {
       "name": "orca_button_size",
-      "value": "15fp"
-    },
-    {
-      "name": "orca_button_line",
-      "value": "20fp"
-    },
-    {
-      "name": "orca_buttoncompact_size",
-      "value": "13fp"
-    },
-    {
-      "name": "orca_buttoncompact_line",
-      "value": "18fp"
-    },
-    {
-      "name": "orca_field_size",
       "value": "16fp"
     },
     {
-      "name": "orca_field_line",
-      "value": "22fp"
+      "name": "orca_button_line",
+      "value": "21fp"
     },
     {
-      "name": "orca_code_size",
+      "name": "orca_buttoncompact_size",
       "value": "14fp"
     },
     {
-      "name": "orca_code_line",
-      "value": "20fp"
+      "name": "orca_buttoncompact_line",
+      "value": "19fp"
     },
     {
-      "name": "orca_codedense_size",
-      "value": "12fp"
-    },
-    {
-      "name": "orca_codedense_line",
-      "value": "18fp"
-    },
-    {
-      "name": "orca_emptytitle_size",
+      "name": "orca_field_size",
       "value": "17fp"
     },
     {
-      "name": "orca_emptytitle_line",
-      "value": "22fp"
+      "name": "orca_field_line",
+      "value": "23fp"
     },
     {
-      "name": "orca_emptybody_size",
+      "name": "orca_code_size",
       "value": "15fp"
     },
     {
+      "name": "orca_code_line",
+      "value": "21fp"
+    },
+    {
+      "name": "orca_codedense_size",
+      "value": "13fp"
+    },
+    {
+      "name": "orca_codedense_line",
+      "value": "19fp"
+    },
+    {
+      "name": "orca_emptytitle_size",
+      "value": "18fp"
+    },
+    {
+      "name": "orca_emptytitle_line",
+      "value": "23fp"
+    },
+    {
+      "name": "orca_emptybody_size",
+      "value": "16fp"
+    },
+    {
       "name": "orca_emptybody_line",
-      "value": "20fp"
+      "value": "21fp"
     },
     {
       "name": "orca_screen_inset",

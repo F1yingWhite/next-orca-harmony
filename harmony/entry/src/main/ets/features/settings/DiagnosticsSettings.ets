@@ -2,8 +2,13 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
-import { HarmonyI18nKey, t } from '../../i18n/harmony-i18n';
-import { redactConnectionLogText } from '../../mobile/orca-mobile';
+import { HarmonyI18nKey, I18nParams, t, tDynamic } from '../../i18n/harmony-i18n';
+import {
+  ConnectionDiagnosis,
+  ConnectionLogEntry,
+  diagnoseConnection,
+  redactConnectionLogText
+} from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
 import { LiveViewSupportIssue } from '../../platform/contracts';
@@ -29,9 +34,11 @@ import { TailscalePeer } from '../../tailscale/tailscale-types';
 import { connectionPathLabel, connectionPreferenceLabel } from '../../transport/transport-types';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaToggleRow } from '../../ui/OrcaFormRows';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import {
   OrcaFilterChip,
   OrcaIconButton,
+  OrcaPillTone,
   OrcaPrimaryButton,
   OrcaSecondaryButton,
   OrcaStatusPill,
@@ -175,6 +182,19 @@ export struct DiagnosticsSettings {
     this.previewEntries = diagnosticLogService.getRecentEntries(filter, 60);
   }
 
+  private pathTone(path: string | null): OrcaPillTone {
+    if (path === 'lan') {
+      return 'done';
+    }
+    if (path === 'tailscale') {
+      return 'purple';
+    }
+    if (path === 'relay') {
+      return 'accent';
+    }
+    return 'muted';
+  }
+
   private logFilterLabel(filter: DiagnosticLogFilter): string {
     if (filter === 'warn') {
       return t('settings.harmony.diagnostics.logFilterWarn');
@@ -314,6 +334,85 @@ export struct DiagnosticsSettings {
     showToastMessage(msg, 3500, this.getUIContext());
   }
 
+  private translateDiagnosis(
+    key: string,
+    fallback: string,
+    options?: Record<string, object | string | number | boolean>
+  ): string {
+    if (!options) {
+      return tDynamic(key, undefined, fallback);
+    }
+    const params: I18nParams = {};
+    const keys = Object.keys(options);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = options[k];
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        params[k] = v;
+      }
+    }
+    return tDynamic(key, params, fallback);
+  }
+
+  private buildConnectionEntriesForHost(host: PairedHost): ConnectionLogEntry[] {
+    const rawLines = diagnosticLogService.getRecentEntries('all', 40);
+    const entries: ConnectionLogEntry[] = [];
+    const now = Date.now();
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      if (!line.includes(host.id) && !line.includes('OrcaConn') && !line.includes('OrcaRelay') && !line.includes('OrcaNet')) {
+        continue;
+      }
+      const lower = line.toLowerCase();
+      const level: 'info' | 'success' | 'warn' | 'error' =
+        lower.includes('error') || lower.includes('failed') || lower.includes('fault')
+          ? 'error'
+          : (lower.includes('warn') ? 'warn' : 'info');
+      const closeMatch = /\b(40\d\d|44\d\d|100[0-9]|101[0-5])\b/.exec(line);
+      const relayCloseCode = closeMatch ? Number(closeMatch[1]) : undefined;
+      const path: 'lan' | 'tailscale' | 'relay' | undefined =
+        lower.includes('relay') ? 'relay'
+          : (lower.includes('tailscale') ? 'tailscale'
+            : (lower.includes('lan') || lower.includes('direct') ? 'lan' : undefined));
+      const entry: ConnectionLogEntry = {
+        id: `diag-${i}`,
+        ts: now - (rawLines.length - i) * 1000,
+        level: level,
+        message: line,
+        path: path,
+        relayCloseCode: relayCloseCode,
+        relayCredentialRejected: lower.includes('relay-auth-failed') || lower.includes('4401') || lower.includes('director-401')
+      };
+      entries.push(entry);
+    }
+    return entries;
+  }
+
+  private diagnoseDisconnectedHost(host: PairedHost): ConnectionDiagnosis | null {
+    const state = this.store.hostStates.get(host.id) ?? 'disconnected';
+    if (state === 'connected') {
+      return null;
+    }
+    try {
+      const activePath = this.store.hostPath(host.id);
+      return diagnoseConnection(
+        {
+          endpoint: host.endpoint,
+          state: state,
+          activePath: activePath ?? undefined,
+          entries: this.buildConnectionEntriesForHost(host)
+        },
+        (
+          key: string,
+          fallback: string,
+          options?: Record<string, object | string | number | boolean>
+        ): string => this.translateDiagnosis(key, fallback, options)
+      );
+    } catch {
+      return null;
+    }
+  }
+
   private buildReportText(): string {
     const demoMasked = isDemoModeEffective(this.store.demoModeEnabled);
     const tsSnap = embeddedTailscaleService.getSnapshot();
@@ -348,6 +447,11 @@ export struct DiagnosticsSettings {
         lines.push(`  Relay Host ID: ${demoMasked ? 'demo-relay-host' : host.relay.relayHostId}`);
         lines.push(`  Relay Cell: ${this.store.displayEndpoint(host.relay.cellUrl, host.id)} (epoch ${host.relay.assignmentEpoch})`);
         lines.push(`  Relay Director: ${this.store.displayEndpoint(host.relay.directorUrl, host.id)}`);
+      }
+      const diagnosis = this.diagnoseDisconnectedHost(host);
+      if (diagnosis) {
+        lines.push(`  Diagnosis: ${diagnosis.likelyCause}`);
+        lines.push(`  Next Step: ${diagnosis.nextStep}`);
       }
       lines.push(`  Capabilities (${caps.length}): ${caps.join(', ')}`);
     }
@@ -674,6 +778,8 @@ export struct DiagnosticsSettings {
         .width('100%')
         .constraintSize({ minHeight: OrcaTouch.MIN_TARGET })
         .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+        .attributeModifier(orcaPointLight('row'))
+        .hoverEffect(HoverEffect.Highlight)
         .onClick(() => {
           this.toggleLogViewer();
         })
@@ -776,17 +882,27 @@ export struct DiagnosticsSettings {
                         .fontSize($r('app.float.orca_rowtitle_size'))
                         .fontWeight(FontWeight.Medium)
                         .fontColor($r('app.color.orca_foreground'))
-                      Text(`${connectionStateLabel(this.store.hostStates.get(hostWrap.item.id) ?? 'disconnected', this.store.language)} · ${connectionPathLabel(this.store.hostPath(hostWrap.item.id), this.store.language)}`)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Text(connectionStateLabel(this.store.hostStates.get(hostWrap.item.id) ?? 'disconnected', this.store.language))
                         .fontSize($r('app.float.orca_rowsubtitle_size'))
                         .fontColor($r('app.color.orca_muted'))
                     }
                     .layoutWeight(1)
                     .alignItems(HorizontalAlign.Start)
 
-                    OrcaStatusPill({
-                      label: `${(this.store.service?.capabilities.get(hostWrap.item.id) ?? []).length} caps`,
-                      tone: this.store.connectedIds.includes(hostWrap.item.id) ? 'accent' : 'muted'
-                    })
+                    Row({ space: OrcaSpacing.XS }) {
+                      if (this.store.connectedIds.includes(hostWrap.item.id)) {
+                        OrcaStatusPill({
+                          label: connectionPathLabel(this.store.hostPath(hostWrap.item.id), this.store.language),
+                          tone: this.pathTone(this.store.hostPath(hostWrap.item.id))
+                        })
+                      }
+                      OrcaStatusPill({
+                        label: `${(this.store.service?.capabilities.get(hostWrap.item.id) ?? []).length} caps`,
+                        tone: this.store.connectedIds.includes(hostWrap.item.id) ? 'accent' : 'muted'
+                      })
+                    }
                   }
                   .width('100%')
 
@@ -810,10 +926,30 @@ export struct DiagnosticsSettings {
                       .padding({ left: 18 })
                       .wordBreak(WordBreak.BREAK_ALL)
                   }
+                  if (this.diagnoseDisconnectedHost(hostWrap.item) !== null) {
+                    Column({ space: OrcaSpacing.XXS }) {
+                      Text(this.diagnoseDisconnectedHost(hostWrap.item)!.likelyCause)
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_question'))
+                        .width('100%')
+                      Text(this.diagnoseDisconnectedHost(hostWrap.item)!.nextStep)
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontColor($r('app.color.orca_muted'))
+                        .width('100%')
+                    }
+                    .width('100%')
+                    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                    .margin({ top: OrcaSpacing.XS })
+                    .backgroundColor($r('app.color.orca_panel'))
+                    .borderRadius(OrcaRadius.CONTROL)
+                    .border({ width: 0.5, color: $r('app.color.orca_border') })
+                  }
                 }
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
                 .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+                .attributeModifier(orcaPointLight('row'))
                 .hoverEffect(HoverEffect.Highlight)
                 .accessibilityGroup(true)
               }

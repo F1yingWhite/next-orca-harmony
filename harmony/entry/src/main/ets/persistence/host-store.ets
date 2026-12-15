@@ -279,6 +279,28 @@ export class HostStore {
     });
   }
 
+  async renameHost(hostId: string, newName: string): Promise<boolean> {
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      return false;
+    }
+    return this.enqueueWrite(async () => {
+      const hosts = this.listHosts();
+      let changed = false;
+      for (let i = 0; i < hosts.length; i++) {
+        if (hosts[i].id === hostId && hosts[i].name !== trimmed) {
+          hosts[i].name = trimmed;
+          changed = true;
+        }
+      }
+      if (changed && this.store) {
+        this.store.putSync(HOSTS_KEY, JSON.stringify(hosts));
+        await this.store.flush();
+      }
+      return changed;
+    });
+  }
+
   async setDirectEndpoint(hostId: string, endpoint: string): Promise<void> {
     const trimmed = endpoint.trim();
     if (!trimmed) {

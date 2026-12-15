@@ -8,7 +8,7 @@ import {
   WINDOW_STORAGE_KEYS
 } from '../state/WindowStorageKeys';
 import { AppNavigator } from '../navigation/AppNavigator';
-import { AppRouteCommand, BotDetailRouteParam, BreakpointType, BrowserRouteParam, HostRouteParam, ROUTE_BOT_DETAIL, ROUTE_BROWSER, ROUTE_CONFIRM, ROUTE_DETAIL_HOME, ROUTE_FILES, ROUTE_HOST, ROUTE_MCP, ROUTE_ONBOARDING, ROUTE_PAIR, ROUTE_SESSION, ROUTE_SETTINGS, ROUTE_SETTINGS_ABOUT, ROUTE_SETTINGS_APPEARANCE, ROUTE_SETTINGS_DEFAULT_AGENT_VIEW, ROUTE_SETTINGS_DEMO_MODE, ROUTE_SETTINGS_DEVICES, ROUTE_SETTINGS_DIAGNOSTICS, ROUTE_SETTINGS_NOTIFICATIONS, ROUTE_SETTINGS_SECURITY, ROUTE_SETTINGS_TAILSCALE, ROUTE_SETTINGS_TERMINAL, ROUTE_SETTINGS_WORKSPACES, ROUTE_SOURCE_CONTROL, ROUTE_TASKS, SessionRouteParam, TasksRouteParam, WorkspaceToolParam } from '../navigation/Routes';
+import { AppRouteCommand, BotDetailRouteParam, BreakpointType, BrowserRouteParam, HostRouteParam, ROUTE_AUTOMATIONS, ROUTE_BOT_DETAIL, ROUTE_BROWSER, ROUTE_CONFIRM, ROUTE_DETAIL_HOME, ROUTE_FILES, ROUTE_HOST, ROUTE_MCP, ROUTE_ONBOARDING, ROUTE_PAIR, ROUTE_SESSION, ROUTE_SETTINGS, ROUTE_SETTINGS_ABOUT, ROUTE_SETTINGS_APPEARANCE, ROUTE_SETTINGS_BROWSER, ROUTE_SETTINGS_CHAT, ROUTE_SETTINGS_DEFAULT_AGENT_VIEW, ROUTE_SETTINGS_DEMO_MODE, ROUTE_SETTINGS_DEVICES, ROUTE_SETTINGS_DIAGNOSTICS, ROUTE_SETTINGS_NOTIFICATIONS, ROUTE_SETTINGS_SECURITY, ROUTE_SETTINGS_TAILSCALE, ROUTE_SETTINGS_TERMINAL, ROUTE_SETTINGS_VOICE, ROUTE_SETTINGS_WORKSPACES, ROUTE_SOURCE_CONTROL, ROUTE_TASKS, SessionRouteParam, TasksRouteParam, WorkspaceToolParam } from '../navigation/Routes';
 import { t } from '../i18n/harmony-i18n';
 import { buildI18nParams } from '../state/SettingsState';
 import { PairedHost } from '../persistence/host-store';
@@ -41,6 +41,7 @@ import { SessionScreen } from '../features/session/SessionScreen';
 import { PairingScreen } from '../features/pairing/PairingScreen';
 import { PairConfirmScreen } from '../features/pairing/PairConfirmScreen';
 import { TasksScreen } from '../features/tasks/TasksScreen';
+import { AutomationsScreen } from '../features/automations/AutomationsScreen';
 import { BotDetailScreen } from '../features/bots/BotDetailScreen';
 import { SourceControlScreen } from '../features/source-control/SourceControlScreen';
 import { FilesScreen } from '../features/files/FilesScreen';
@@ -49,6 +50,9 @@ import { BrowserScreen } from '../features/browser/BrowserScreen';
 import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { DefaultAgentViewSettings } from '../features/settings/DefaultAgentViewSettings';
 import { AppearanceSettings } from '../features/settings/AppearanceSettings';
+import { ChatSettings } from '../features/settings/ChatSettings';
+import { VoiceSettings } from '../features/settings/VoiceSettings';
+import { BrowserSettings } from '../features/settings/BrowserSettings';
 import { NotificationSettings } from '../features/settings/NotificationSettings';
 import { TerminalSettings } from '../features/settings/TerminalSettings';
 import { SecuritySettings } from '../features/settings/SecuritySettings';
@@ -246,7 +250,7 @@ struct Index {
           worktreeId: this.store.selectedWorkspace,
           sessionKey: this.store.currentSession?.id ?? ''
         });
-      } else if (route === 'pair' || route === 'confirm' || route === 'mcp') {
+      } else if (route === 'pair' || route === 'confirm' || route === 'mcp' || route === 'automations') {
         this.dispatchRouteCommand({ kind: route });
       } else if (route === 'tasks') {
         this.dispatchRouteCommand({
@@ -263,6 +267,9 @@ struct Index {
         route === 'settings' ||
         route === ROUTE_SETTINGS_DEFAULT_AGENT_VIEW ||
         route === ROUTE_SETTINGS_APPEARANCE ||
+        route === ROUTE_SETTINGS_CHAT ||
+        route === ROUTE_SETTINGS_VOICE ||
+        route === ROUTE_SETTINGS_BROWSER ||
         route === ROUTE_SETTINGS_NOTIFICATIONS ||
         route === ROUTE_SETTINGS_TERMINAL ||
         route === ROUTE_SETTINGS_SECURITY ||
@@ -308,6 +315,11 @@ struct Index {
   }
 
   onPageShow(): void {
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Ignore if UI context is unavailable
+    }
     if (this.storeInitialized && !this.showPrivacyConsent) {
       this.consumePendingTab();
     }
@@ -1121,6 +1133,27 @@ struct Index {
             this.nav.pop();
           }
         })
+      } else if (name === ROUTE_SETTINGS_CHAT) {
+        ChatSettings({
+          store: this.store,
+          onBack: () => {
+            this.nav.pop();
+          }
+        })
+      } else if (name === ROUTE_SETTINGS_VOICE) {
+        VoiceSettings({
+          store: this.store,
+          onBack: () => {
+            this.nav.pop();
+          }
+        })
+      } else if (name === ROUTE_SETTINGS_BROWSER) {
+        BrowserSettings({
+          store: this.store,
+          onBack: () => {
+            this.nav.pop();
+          }
+        })
       } else if (name === ROUTE_SETTINGS_NOTIFICATIONS) {
         NotificationSettings({
           store: this.store,
@@ -1187,6 +1220,14 @@ struct Index {
         })
       } else if (name === ROUTE_SETTINGS_WORKSPACES) {
         WorkspacesScreen({
+          store: this.store,
+          breakpoint: this.breakpoint,
+          onBack: () => {
+            this.nav.pop();
+          }
+        })
+      } else if (name === ROUTE_AUTOMATIONS) {
+        AutomationsScreen({
           store: this.store,
           breakpoint: this.breakpoint,
           onBack: () => {

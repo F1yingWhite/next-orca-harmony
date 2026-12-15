@@ -8,6 +8,7 @@ export const AGENT_ICONS: Record<string, Resource> = {
   'opencode': $r('app.media.agent_opencode'),
   'opencode2': $r('app.media.agent_opencode'),
   'mimo-code': $r('app.media.agent_mimo_code'),
+  'minimax-code': $r('app.media.agent_minimax_code'),
   'ante': $r('app.media.agent_ante'),
   'trae': $r('app.media.agent_trae'),
   'prime-agent': $r('app.media.agent_prime_agent'),

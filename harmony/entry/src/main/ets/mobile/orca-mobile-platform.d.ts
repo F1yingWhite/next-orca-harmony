@@ -22,6 +22,7 @@ export class TerminalViewportResubscribeBudget {
   chargeAttempt(handle: string): void
   retryGeneration(handle: string): Record<string, object>
   isRetryGenerationCurrent(handle: string, generation: Record<string, object>): boolean
+  trackInFlightResize(handle: string, dims: { cols: number; rows: number }): () => boolean
   observeResize(
     handle: string,
     data: Record<string, object>,
@@ -273,3 +274,9 @@ export function reserveNotificationCooldown(
 ): boolean
 
 export function readPushNotificationIdentity(value: object): PushNotificationIdentity | null
+
+export function registerLocaleCatalog(locale: string, catalog: object): void
+
+export function setLocaleCatalogLoader(
+  loader: ((locale: string) => object | Promise<object>) | null
+): void

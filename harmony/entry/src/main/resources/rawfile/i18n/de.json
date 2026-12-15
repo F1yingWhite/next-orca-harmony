@@ -19,10 +19,18 @@
       "weeklyWindow": "7 Tage"
     },
     "usage": {
+      "balance": "Guthaben",
+      "balanceBreakdown": "Aufgeladen: {{toppedUp}} · Gewährt: {{granted}}",
+      "currencyBalance": "Guthaben ({{currency}})",
+      "insufficientBalance": "Nicht genügend Guthaben für API-Aufrufe",
+      "noBalanceReported": "Kein Guthaben gemeldet",
       "percentLeft": "{{value}} % übrig"
     }
   },
   "agentHistory": {
+    "resume": {
+      "metadataFailed": "Arbeitsbereich-Metadaten konnten nicht geladen werden."
+    },
     "resumeTarget": {
       "differentHost": "Diese Sitzung gehört zu einem anderen Host. Zum Fortsetzen einen Arbeitsbereich auf demselben Host öffnen.",
       "openWorkspace": "Vor dem Fortsetzen einer Sitzung einen Arbeitsbereich öffnen.",
@@ -32,12 +40,20 @@
       "untitledSession": "Sitzung ohne Titel"
     }
   },
+  "agentOptions": {
+    "modelDescription": {
+      "claudeFable": "Am leistungsfähigsten für die schwierigsten und längsten Aufgaben",
+      "claudeHaiku": "Am schnellsten für kurze Antworten",
+      "claudeOpus": "Am besten für komplexe Alltagsaufgaben",
+      "claudeSonnet": "Effizient für Routineaufgaben",
+      "grok45": "Ein älteres Frontier-Modell von xAI",
+      "grok46": "Das vorherige Frontier-Modell von xAI",
+      "grok47": "Das neueste Frontier-Modell von xAI"
+    }
+  },
   "agents": {
     "filterSheet": {
       "title": "Filter"
-    },
-    "list": {
-      "idleCount": "{{count}} inaktiv"
     },
     "search": {
       "placeholder": "Agenten suchen"
@@ -50,6 +66,23 @@
     "pairScan": {
       "pasteCode": "Code einfügen",
       "scanCode": "Code scannen"
+    },
+    "terminalSettings": {
+      "predictiveEcho": "Vorausschauendes lokales Echo",
+      "predictiveEchoAlways": "Immer",
+      "predictiveEchoAlwaysDetail": "Eingaben voraussagen, sobald der Prompt Echo bestätigt.",
+      "predictiveEchoAuto": "Automatisch",
+      "predictiveEchoAutoDetail": "Eingaben bei Verbindungen mit hoher Latenz automatisch voraussagen.",
+      "predictiveEchoFooter": "Zeigt Eingaben vor der Hostantwort.",
+      "predictiveEchoOff": "Aus",
+      "predictiveEchoOffDetail": "Auf das Echo des Hosts für jeden Tastendruck warten.",
+      "predictiveEchoStyle": "Stil für vorausgesagten Text",
+      "predictiveEchoStyleDim": "Abgedunkelt",
+      "predictiveEchoStyleNone": "Keine",
+      "predictiveEchoStyleUnderline": "Unterstrichen",
+      "sizePoints": "{{size}} pt",
+      "systemMono": "System (festbreit)",
+      "typingHeading": "Eingabe"
     }
   },
   "auto": {
@@ -90,6 +123,11 @@
               }
             },
             "d1b7f509ac": "grok in einem Terminal auf dem Computer ausführen, auf dem Orca läuft, und den Start abwarten. Falls erforderlich, die Anmeldung abschließen und anschließend den Abruf der Nutzung erneut versuchen. Es muss keine Chatnachricht gesendet werden.",
+            "deepseek": {
+              "expired": {
+                "apiKey": "DeepSeek-API-Schlüssel wurde abgelehnt. Ersetze ihn in den Einstellungen."
+              }
+            },
             "e2c6a4f917": "Grok zum Aktualisieren ausführen",
             "e740f92596": "Aktualisierung fehlgeschlagen",
             "f8b8dbed85": "Nutzung nicht verfügbar",
@@ -102,7 +140,7 @@
                 "label": "Anmeldung abgelaufen"
               }
             },
-            "remoteOwnerNotConfigured": "Auf {{server}} nicht konfiguriert",
+            "remoteOwnerNotConfigured": "Nicht konfiguriert",
             "remoteOwnerSignInSavedHere": "Die Anmeldung ist nur auf diesem Computer gespeichert.",
             "usage": {
               "noSubscription": {
@@ -116,6 +154,21 @@
     "lib": {
       "rateLimits": {
         "errors": {
+          "antigravityAgyReported": "Antigravity-Nutzung ist nicht verfügbar. agy meldete: {{detail}}",
+          "antigravityAgyReportedExit": "Antigravity-Nutzung ist nicht verfügbar. agy meldete (Exit {{code}}): {{detail}}",
+          "antigravityCliStartFailed": "Antigravity-Nutzung ist nicht verfügbar. Die Antigravity CLI konnte nicht gestartet werden: {{error}}.",
+          "antigravityConflictingSystemProxy": "Antigravity-Nutzung ist nicht verfügbar. Der PAC-Proxy des Betriebssystems leitet die Kontingent- und OAuth-Endpunkte von Antigravity über unterschiedliche Proxys, was `agy` nicht gleichzeitig abbilden kann. Konfiguriere einen einzelnen Proxy unter Einstellungen → Erweitert → Netzwerk.",
+          "antigravityNoQuotaReported": "Antigravity-Nutzung ist nicht verfügbar. Die Antigravity CLI hat kein Kontingent gemeldet.",
+          "antigravityNoQuotaReportedExit": "Antigravity-Nutzung ist nicht verfügbar. Die Antigravity CLI hat kein Kontingent gemeldet (Exit {{code}}).",
+          "antigravityNotEntitled": "Antigravity-Nutzung ist nicht verfügbar. Dieses Konto ist angemeldet, hat aber keinen Anspruch auf ein Antigravity-Kontingent.",
+          "antigravityProxyAuthRequired": "Antigravity-Nutzung ist nicht verfügbar. Der Netzwerkproxy erfordert eine Authentifizierung (HTTP 407). Konfiguriere Proxy-Zugangsdaten unter Einstellungen → Erweitert → Netzwerk.",
+          "antigravityQuotaUnreadable": "Antigravity-Nutzung ist nicht verfügbar. Die CLI konnte das Kontingent dieses Kontos nicht lesen.",
+          "antigravityRateLimited": "Antigravity-Nutzung ist derzeit nicht verfügbar. Die Antigravity-API begrenzt dieses Konto gerade (Rate-Limit).",
+          "antigravityRefreshCancelled": "Aktualisierung der Antigravity-Nutzung wurde abgebrochen.",
+          "antigravityServerError": "Antigravity-Nutzung ist derzeit nicht verfügbar. Die Antigravity-API hat einen Serverfehler zurückgegeben.",
+          "antigravitySignedOut": "Antigravity-Nutzung ist nicht verfügbar. Melde dich mit `agy` an, um das Kontingent dieses Kontos anzuzeigen.",
+          "antigravityUnsupportedSystemProxy": "Antigravity-Nutzung ist nicht verfügbar. Der Systemproxy des Betriebssystems verwendet ein Protokoll (SOCKS4/QUIC), das `agy` nicht unterstützt. Konfiguriere einen HTTP-, HTTPS- oder SOCKS5-Proxy unter Einstellungen → Erweitert → Netzwerk.",
+          "antigravityUsageCommandUnsupported": "Antigravity-Nutzung ist nicht verfügbar. Diese Version der Antigravity CLI behandelt `/usage` als Prompt statt als Befehl, daher hat Orca die Abfrage gestoppt, um kein Kontingent zu verbrauchen. Aktualisiere `agy` und starte Orca neu.",
           "chatgptAuthRequired": "ChatGPT-Authentifizierung zum Lesen der Ratenlimits erforderlich",
           "claudeKeychainUnavailable": "Claude-Zugangsdaten im Schlüsselbund nicht verfügbar",
           "claudeOauthTokenUnavailable": "Claude-OAuth-Zugriffstoken nicht verfügbar",
@@ -135,21 +188,35 @@
           "codexResetUnknownOutcome": "Unbekanntes Ergebnis der Codex-Zurücksetzung",
           "codexSignInCheckTimeout": "Zeitüberschreitung beim Prüfen des Codex-Anmeldestatus",
           "codexSignInStatusUnavailable": "Codex-Anmeldestatus nicht verfügbar",
+          "codexTemporarilyRateLimited": "Die Codex-Nutzung ist vorübergehend durch ein Rate-Limit eingeschränkt.",
+          "copilotCreditsNotReadYet": "Copilot CLI-Anmeldung gefunden, aber AI-Credits konnten noch nicht gelesen werden. Führe einen Copilot CLI-Befehl aus oder melde dich mit `gh auth login` beim selben Konto an.",
+          "copilotNoLocalSignIn": "Auf diesem Computer wurde keine Anmeldung für die GitHub Copilot CLI gefunden — führe `copilot login` in einem Terminal aus.",
+          "copilotNoWslSignIn": "In WSL ({{distro}}) wurde keine Anmeldung für die GitHub Copilot CLI gefunden — führe dort `copilot login` aus.",
+          "copilotUnexpectedUsageResponse": "Unerwartete Antwort von der GitHub Copilot-Nutzungs-API.",
           "couldNotParseUsageAnyWorkspace": "Nutzungsdaten konnten aus keinem verfügbaren Arbeitsbereich gelesen werden",
           "couldNotParseUsagePage": "Nutzungsdaten konnten nicht aus der Seite gelesen werden",
           "failedToLoadUsage": "Nutzungsdaten konnten nicht geladen werden",
           "failedToParseCliOutput": "CLI-Ausgabe konnte nicht geparst werden",
           "fetchAborted": "Abruf der Ratenlimits abgebrochen",
+          "geminiCredentialsNotFound": "Gemini-CLI-Zugangsdaten nicht gefunden",
+          "geminiOauthDisabled": "Gemini-CLI-OAuth ist in den Einstellungen deaktiviert",
+          "geminiProjectIdLoadFailed": "Gemini-Projekt-ID konnte nicht geladen werden (HTTP {{status}})",
+          "geminiProjectIdMissingInResponse": "Gemini-Projekt-ID in der API-Antwort nicht gefunden",
+          "geminiProjectIdNotFound": "Gemini-Projekt-ID nicht gefunden",
           "grokAuthInvalid": "Grok-Authentifizierungsdatei ist ungültig",
           "grokAuthUnreadable": "Grok-Authentifizierungsdatei konnte nicht gelesen werden",
           "grokBillingConfigMissing": "Die Grok-Abrechnungsantwort enthielt keine Konfiguration",
           "grokBillingUsageMissing": "Die Grok-Abrechnungsantwort enthielt keine Credit-Nutzung",
           "grokBuild2UsageUnsupported": "Grok-Nutzung ist für Anmeldungen über Grok Build 2.0 noch nicht verfügbar",
+          "grokCapabilityCheckFailed": "Fähigkeitsprüfung der Grok CLI fehlgeschlagen",
           "grokNotSignedIn": "Nicht bei Grok angemeldet — grok login ausführen",
+          "grokRefreshCancelled": "Aktualisierung der Grok-Nutzung wurde abgebrochen.",
           "grokSignInExpired": "Grok-Anmeldung abgelaufen — grok auf dem Computer ausführen, auf dem Orca läuft, und bei Aufforderung anmelden. Eine Chatnachricht ist nicht nötig.",
           "grokUsageFailedHttp": "Grok-Nutzungsanfrage fehlgeschlagen (HTTP {{status}})",
           "grokUsageRequestFailed": "Grok-Nutzungsanfrage fehlgeschlagen",
+          "grokUsageTimedOut": "Zeitüberschreitung bei der Grok-Nutzungsanfrage",
           "grokUsageUnauthorizedHttp": "Grok-Nutzungsanfrage nicht autorisiert (HTTP {{status}})",
+          "grokUsageUnparseable": "Antwort zur Grok-Nutzung konnte nicht geparst werden",
           "kimiCredentialsInvalid": "Kimi-Zugangsdatendatei ist ungültig",
           "kimiCredentialsMissingToken": "In der Kimi-Zugangsdatendatei fehlt ein Zugriffstoken",
           "kimiCredentialsUnreadable": "Kimi-Zugangsdaten konnten nicht gelesen werden",
@@ -170,26 +237,42 @@
           "minimaxSessionExpired": "MiniMax-Sitzung abgelaufen. Das MiniMax-Cookie in den Einstellungen ersetzen.",
           "minimaxUnknownUsageError": "Unbekannter Fehler bei der MiniMax-Nutzung",
           "minimaxUsageFetchFailed": "Abrufen der MiniMax-Nutzung fehlgeschlagen ({{status}})",
+          "museAllowanceNotReported": "Muse-Nutzung ist nicht verfügbar. Muse hat kein Abonnementkontingent gemeldet.",
+          "museApiKeySignIn": "Muse-Nutzung ist nicht verfügbar. Muse ist mit einem API-Schlüssel und nicht mit einem Abonnement angemeldet.",
+          "museNoAllowance": "Muse-Nutzung ist nicht verfügbar. Dieses Konto verfügt über kein Muse-Abonnementkontingent.",
           "noCredentials": "Keine Zugangsdaten",
           "noSubscriptionApiKeyBilling": "Kein Abonnement — Abrechnung per API-Schlüssel",
+          "opencodeConsoleSignInRejected": "OpenCode Console hat die gespeicherte Anmeldung abgelehnt. Öffne OpenCode und führe /connect aus oder hinterlege einen OpenCode Go-Schlüssel in den Einstellungen.",
+          "opencodeCredentialDatabaseUnreadable": "Die Zugangsdatenbank von OpenCode konnte nicht gelesen werden, daher wurde OPENCODE_API_KEY nicht verwendet; es könnte sich um einen Zen-Schlüssel handeln. Füge deinen OpenCode Go-Schlüssel in den Einstellungen hinzu oder versuche es erneut.",
+          "opencodeGoApiKeyRejected": "Der OpenCode Go-API-Schlüssel wurde abgelehnt. Führe /connect in OpenCode aus oder ersetze den Schlüssel in den Einstellungen.",
+          "opencodeGoCancelled": "OpenCode Go-Nutzungsanfrage abgebrochen",
+          "opencodeGoFailedErrorName": "OpenCode Go-Nutzungsanfrage fehlgeschlagen ({{errorName}})",
+          "opencodeGoFailedNetwork": "OpenCode Go-Nutzungsanfrage fehlgeschlagen (Netzwerkfehler)",
+          "opencodeGoFailedStatus": "OpenCode Go-Nutzungsanfrage fehlgeschlagen ({{status}})",
+          "opencodeGoNoCredentials": "Kein OpenCode Go-API-Schlüssel oder Sitzungs-Cookie konfiguriert",
+          "opencodeGoNoSubscription": "Dieses OpenCode-Konto hat kein OpenCode Go-Abonnement. Abonniere unter opencode.ai, um die Go-Nutzung zu sehen.",
+          "opencodeGoUnparseable": "Antwort zur OpenCode Go-Nutzung konnte nicht geparst werden",
           "opencodeInvalidWorkspaceId": "Ungültiges Format der Arbeitsbereichs-ID",
           "opencodeNoAuthCookie": "Kein Authentifizierungs-Cookie gefunden — den vollständigen Cookie-Header aus den DevTools von opencode.ai einfügen",
           "opencodeNoWorkspaceId": "Keine Arbeitsbereichs-ID gefunden — in den Einstellungen eine Arbeitsbereichs-ID zum Überschreiben festlegen",
           "opencodeNoWorkspaceIdShort": "Keine Arbeitsbereichs-ID gefunden",
           "ptyTimeout": "PTY-Zeitüberschreitung",
           "ptyUsageTimeout": "PTY-Zeitüberschreitung — /usage-Panel wurde nicht angezeigt",
+          "quotaFetchFailed": "Kontingent konnte nicht abgerufen werden ({{status}})",
           "rpcFailed": "RPC fehlgeschlagen",
           "rpcProcessExited": "RPC-Prozess wurde unerwartet beendet",
           "rpcTimeout": "RPC-Zeitüberschreitung",
           "sessionCookieNotConfigured": "Sitzungscookie nicht konfiguriert",
           "signInWithChatgpt": "Mit ChatGPT anmelden",
+          "tokenRefreshFailed": "Token-Aktualisierung fehlgeschlagen",
           "unknown": "Unbekannter Fehler",
           "usagePageFetchFailed": "Abrufen der Nutzungsseite fehlgeschlagen ({{status}})",
           "waitingForClaudeSession": "Warten auf Claude-Sitzung",
           "workspacesFetchFailed": "Abrufen der Arbeitsbereiche fehlgeschlagen ({{status}})",
           "wslClaudeConfigUnavailable": "WSL-Claude-Konfiguration für {{distro}} nicht verfügbar",
           "wslCodexHomeUnavailable": "WSL-Codex-Home-Verzeichnis für {{distro}} nicht verfügbar",
-          "wslKimiHomeUnavailable": "WSL-Kimi-Home-Verzeichnis für {{distro}} nicht verfügbar"
+          "wslKimiHomeUnavailable": "WSL-Kimi-Home-Verzeichnis für {{distro}} nicht verfügbar",
+          "zcodeAccountChanged": "Das ZCode Coding Plan-Konto wurde während der Aktualisierung gewechselt"
         }
       }
     }
@@ -199,7 +282,8 @@
       "paused": "Pausiert"
     },
     "chats": {
-      "home": "Home-Chat"
+      "home": "Home-Chat",
+      "search": "Chats und Worker durchsuchen"
     },
     "failures": {
       "attachmentExpired": "{{names}}: Dieser Anhang ist abgelaufen. Hänge ihn erneut an.",
@@ -282,7 +366,7 @@
       "toolGone": "Dieser Bot hat dieses Tool nicht mehr.",
       "toolNameTaken": "Dieser Bot hat bereits ein Tool namens {{name}}.",
       "toolNameTakenByAgent": "Dein {{agent}} hat bereits ein Tool namens {{name}}, das dieser Bot ebenfalls bekommt. Wähle mit --name einen anderen Namen.",
-      "toolNameTakenByCodexStdio": "Dein Codex hat bereits ein lokales Tool namens {{name}}, daher kann {{name}} dieses Bots nicht laufen. Benenne das Tool dieses Bots um.",
+      "toolNameTakenByCodexStdio": "Codex hat bereits ein Tool namens {{name}}. Benenne das Tool {{name}} dieses Bots um.",
       "toolNeedsNoSignIn": "{{name}} verwendet seine gespeicherten Werte und braucht keine Anmeldung.",
       "toolNotFound": "Dieser Bot hat kein Tool namens {{name}}.",
       "toolNotUpdated": "Das Tool wurde nicht aktualisiert.",
@@ -299,8 +383,10 @@
     },
     "groups": {
       "allBots": "Alle Bots",
+      "create": "Erstellen",
       "memberAgents_one": "{{count}} Agent",
       "memberAgents_other": "{{count}} Agenten",
+      "newThread": "Neuer Thread in {{name}}",
       "onlyWhenMentioned": "Nur bei Erwähnung",
       "you": "Du"
     },
@@ -312,6 +398,10 @@
     },
     "list": {
       "offline": "Offline"
+    },
+    "memory": {
+      "edit": "Bearbeiten",
+      "forget": "Vergessen"
     },
     "panel": {
       "needYou_one": "{{count}} braucht dich",
@@ -337,6 +427,15 @@
     }
   },
   "chat": {
+    "agentSession": {
+      "launchFailed": "{{agent}}-Chat konnte nicht geöffnet werden.",
+      "launchUnconfirmed": "Das Ergebnis des {{agent}}-Chats konnte nicht bestätigt werden."
+    },
+    "sessionOptionCopy": {
+      "high": "Hoch",
+      "low": "Niedrig",
+      "medium": "Mittel"
+    },
     "stopButton": {
       "stopAgent": "Agenten stoppen",
       "stoppingState": "Wird gestoppt…"
@@ -367,6 +466,7 @@
     "refresh": "Aktualisieren",
     "remove": "Entfernen",
     "retry": "Erneut versuchen",
+    "save": "Speichern",
     "settings": "Einstellungen",
     "unknown": "Unbekannt"
   },
@@ -399,6 +499,23 @@
       "resetTitle": "Ratenlimits zurückgesetzt"
     },
     "native-chat": {
+      "duration": {
+        "hoursMinutesSeconds": "{{hours}} Std. {{minutes}} Min. {{seconds}} Sek.",
+        "minutesSeconds": "{{minutes}} Min. {{seconds}} Sek.",
+        "seconds": "{{seconds}} Sek."
+      },
+      "memoryUpdated": {
+        "summaryAdded_one": "{{count}} hinzugefügt",
+        "summaryAdded_other": "{{count}} hinzugefügt",
+        "summaryChanges_one": "{{count}} Änderung",
+        "summaryChanges_other": "{{count}} Änderungen",
+        "summaryNotesChanged_one": "{{count}} Notiz geändert",
+        "summaryNotesChanged_other": "{{count}} Notizen geändert",
+        "summaryRemoved_one": "{{count}} entfernt",
+        "summaryRemoved_other": "{{count}} entfernt",
+        "summarySeparator": ", ",
+        "title": "Speicher aktualisiert"
+      },
       "typedBy": {
         "anotherComputer": "anderer Computer",
         "fromVia": "Von {{name}} · Computer: {{computer}}",
@@ -415,11 +532,79 @@
     }
   },
   "connection": {
+    "connectionHealth": {
+      "checkConnection": "Verbindung prüfen",
+      "connectFailed": "Verbindung fehlgeschlagen",
+      "connected": "Verbunden",
+      "connecting": "Verbindung wird hergestellt…",
+      "connectingViaRelay": "Verbindung über Relay wird hergestellt…",
+      "desktopUnreachable": "Computer nicht erreichbar",
+      "disconnected": "Getrennt",
+      "hostFallback": "Host",
+      "hostOffline": "{{host}} ist offline",
+      "hostOfflineDetail": "Prüfen, ob der Computer wach ist, Orca läuft und du angemeldet bist",
+      "labelWithHint": "{{label}} – {{hint}}",
+      "pairingInvalid": "Kopplung ungültig – erneut mit dem Computer koppeln",
+      "rePairDetail": "Erneut mit dem Computer koppeln",
+      "reconnecting": "Verbindung wird wiederhergestellt…",
+      "relayAccessRefreshDetail": "Verbinde dich einmal im selben Netzwerk wie {{host}}, um den Relay-Zugriff zu erneuern. Wenn Relay weiterhin ablehnt, kopple erneut",
+      "relayAccessRefused": "Relay hat den Zugriff für {{host}} verweigert",
+      "relayConnectFailed": "Verbindung über Relay fehlgeschlagen",
+      "relayUnreachable": "Relay nicht erreichbar",
+      "signInDetail": "Auf dem Computer bei Orca anmelden, um die Verbindung wiederherzustellen",
+      "signInRequired": "Anmeldung auf {{host}} erforderlich",
+      "tailscaleHint": "Tailscale prüfen"
+    },
     "connectionPathLabel": {
       "directLan": "Direkt · LAN",
       "directTailscale": "Direkt · Tailscale",
       "directViaLan": "Direkt über LAN",
       "directViaTailscale": "Direkt über Tailscale"
+    }
+  },
+  "diagnostics": {
+    "analysis": {
+      "authRejected": "Der Desktop hat dieses Gerät bei der Authentifizierung abgelehnt.",
+      "authRejectedNextStep": "Prüfe, ob das Gerät noch gekoppelt ist; kopple es erneut, falls die Ablehnung wiederholt auftritt.",
+      "beforeBoundary": "Vor {{boundary}}: {{likelyCause}}",
+      "boundaryAppResumed": "der letzten Wiederaufnahme der App",
+      "boundaryNetworkChanged": "dem letzten Netzwerkwechsel",
+      "checkNetworkAndDesktop": "Prüfe das lokale/VPN-Netzwerk und stelle sicher, dass der Desktop aktiv ist.",
+      "connectedHost": "Der verbundene Host",
+      "directTimeout": "Der gespeicherte direkte Endpunkt hat vor dem Verbindungs-Timeout nicht geantwortet.",
+      "handshakeTimeout": "Der Endpunkt wurde geöffnet, aber der verschlüsselte Orca-Handshake wurde nicht abgeschlossen.",
+      "handshakeTimeoutNextStep": "Prüfe, ob auf dem Desktop eine kompatible Orca-Version läuft, und versuche es erneut.",
+      "healthy": "Die Verbindung ist intakt.",
+      "healthyViaPath": "Die Verbindung ist über {{path}} intakt.",
+      "keepOpenRetryAuto": "Lass Orca geöffnet; die Wiederherstellung sollte automatisch erneut versuchen.",
+      "livenessTimeout": "{{path}} antwortet nicht mehr auf authentifizierte Integritätsprüfungen.",
+      "livenessTimeoutNextStep": "Orca hat die veraltete Sitzung geschlossen und die Wiederherstellung gestartet.",
+      "noActionNeeded": "Keine Aktion erforderlich.",
+      "pathLanDirect": "LAN/direkt",
+      "pathTailscaleDirect": "Tailscale/direkt",
+      "relayCredentialRefused": "Relay hat die Relay-Anmeldedaten dieses Geräts abgelehnt (Schließcode {{code}}).",
+      "relayCredentialRefusedNextStep": "Verbinde dich einmal im Netzwerk des Desktops, um den Relay-Zugriff zu aktualisieren, oder kopple erneut.",
+      "relayDialBeforeCell": "Die Relay-Verbindung schlug fehl, bevor die Zelle geantwortet hat.",
+      "relayDialClosedNextStep": "Lass Orca geöffnet, während die Relay-Wiederherstellung es erneut versucht.",
+      "relayDialClosedRetry": "Relay hat die Verbindung mit Code {{code}} geschlossen; die Wiederherstellung versucht es erneut.",
+      "relayHostOffline": "Relay hat geantwortet, aber der Desktop ist nicht damit verbunden (Schließcode {{code}}, Host offline).",
+      "relayHostOfflineNextStep": "Prüfe, ob der Desktop aktiv ist, Orca läuft und bei Orca Cloud angemeldet ist.",
+      "relayPending": "Relay-Wiederherstellung ist ausgewählt, aber es wurde noch keine genauere Fehlerursache aufgezeichnet.",
+      "relayPendingNextStep": "Lass diese Seite geöffnet, während das nächste Wiederherstellungsereignis aufgezeichnet wird.",
+      "relayRecoveryInProgress": "Relay-Wiederherstellung läuft; lass Orca während der Wiederholungsversuche geöffnet.",
+      "relayResumeRejected": "Relay hat die gespeicherten Anmeldedaten zum Fortsetzen abgelehnt.",
+      "relaySessionFailed": "Die aktive Relay-Sitzung wurde unerwartet geschlossen.",
+      "relaySessionFailedNextStep": "Orca hat die Relay-Wiederherstellung gestartet; der Ereignisverlauf enthält den Schließgrund der Zelle.",
+      "relayUnavailable": "Der Relay-Dienst war vorübergehend nicht verfügbar.",
+      "relayUnavailableRetry": "Der Relay-Dienst war vorübergehend nicht verfügbar und hat Orca gebeten, es in {{delay}} erneut zu versuchen.",
+      "relayUnreachable": "Das Telefon konnte die Relay-Zelle nicht erreichen (Transportschließung {{code}}).",
+      "relayUnreachableNextStep": "Prüfe die Netzwerkverbindung dieses Telefons; die Relay-Wiederherstellung versucht es automatisch erneut.",
+      "repairPhone": "Kopple dieses Telefon erneut.",
+      "suspendedDial": "Die Zustellung der Verbindungsfrist wurde verzögert; die App war möglicherweise angehalten.",
+      "suspendedDialNextStep": "Orca wählt erneut, um die Verbindung zu prüfen. Lass die App während des Versuchs geöffnet.",
+      "tailscaleTimeout": "Der gespeicherte Tailscale-Endpunkt hat vor dem Verbindungs-Timeout nicht geantwortet.",
+      "unknown": "Aus den aufgezeichneten Ereignissen lässt sich keine einzelne Fehlerursache ermitteln.",
+      "unknownNextStep": "Führe nach dem nächsten Verbindungsversuch die Diagnose erneut aus und kopiere den Bericht."
     }
   },
   "home": {
@@ -448,6 +633,12 @@
     "emptyState": {
       "connectComputer": "Computer verbinden",
       "openSettingsMobile": "Orca auf dem Computer öffnen, dann Einstellungen → Mobil."
+    },
+    "hostCard": {
+      "activeCount": "{{count}} aktiv",
+      "workspaceCount_one": "{{count}} Arbeitsbereich",
+      "workspaceCount_other": "{{count}} Arbeitsbereiche",
+      "workspaceListUnavailable": "Liste der Arbeitsbereiche nicht verfügbar"
     },
     "screen": {
       "removeComputerTitle": "Host entfernen"
@@ -481,6 +672,45 @@
       "updatedJustNow": "Gerade eben aktualisiert"
     }
   },
+  "hostCopy": {
+    "antigravityIdentifyUnreachable": "Google konnte nicht erreicht werden, um das Antigravity-Konto zu identifizieren; es wurde nichts gespeichert.",
+    "antigravityKeychainDenied": "Orca wurde der Zugriff auf die Anmeldung von agy im Schlüsselbund verweigert. Erlaube den Zugriff bei Aufforderung, um Konten anzuzeigen oder zu wechseln.",
+    "antigravityKeychainUnanswered": "Der Schlüsselbund hat nicht geantwortet. Entsperre ihn und versuche es erneut.",
+    "antigravityMultipleSignInRequests": "Antigravity hat mehr als eine Google-Anmeldeanforderung gestartet.",
+    "antigravitySigningInSelectLater": "Antigravity meldet sich gerade an. Wähle ein Konto aus, sobald die Anmeldung abgeschlossen ist.",
+    "claudeUnrenderableContent": "Claude hat Inhalte gesendet, die Orca noch nicht anzeigen kann",
+    "commandNotStarted": "Der Befehl wurde noch nicht gestartet.",
+    "desktopClientSteps": "Öffne in der Google Cloud Console „Anmeldedaten“ ({{page}}), wähle „Anmeldedaten erstellen“ › „OAuth-Client-ID“ › „Desktop-App“ und klicke im Dialog „OAuth-Client erstellt“ auf „JSON herunterladen“.",
+    "gitAmInProgress": "Schließe das laufende git am ab oder brich es ab, bevor du committest.",
+    "googleClientFileDamaged": "Diese Desktop-App-Client-Datei ist beschädigt. {{steps}}",
+    "googleClientFileNoSecret": "Diese Desktop-App-Client-Datei enthält kein Client-Geheimnis. Google fügt es nur in der Datei hinzu, die du direkt nach dem Erstellen eines Clients herunterlädst. {{steps}}",
+    "googleClientFileNotClient": "Dies ist keine Google-Client-Datei. {{steps}}",
+    "googleClientFileNotJson": "Dies ist keine Google-Client-Datei (kein JSON). {{steps}}",
+    "googleClientFileNotOAuth": "Dies ist keine Google-OAuth-Client-Datei. {{steps}}",
+    "googleClientFileSavedSignIn": "Dies ist eine gespeicherte Google-Anmeldung, keine Client-Datei. Teile sie nicht; Orca meldet dich selbst an. {{steps}}",
+    "googleClientFileServiceAccount": "Dies ist ein Dienstkonto-Schlüssel, mit dem sich keine Person anmelden kann. Wähle stattdessen einen Desktop-App-Client. {{steps}}",
+    "googleClientFileTooLarge": "Diese Datei ist zu groß für eine Google-Client-Datei. {{steps}}",
+    "googleClientFileWebClient": "Dies ist ein Webanwendungs-Client. Wähle einen Desktop-App-Client. {{steps}}",
+    "googleReadinessUnreachable": "Google konnte nicht erreicht werden.",
+    "googleSignInCancelled": "Die Google-Anmeldung wurde abgebrochen.",
+    "googleSignInExpired": "Die Google-Anmeldung ist abgelaufen. Starte sie in Orca erneut.",
+    "googleSignInFailed": "Die Google-Anmeldung ist fehlgeschlagen. Starte sie in Orca erneut.",
+    "googleSignInInvalidClient": "Google hat das Client-Geheimnis dieser App abgelehnt. Lade die Client-Datei erneut herunter und importiere sie in Orca.",
+    "googleSignInInvalidGrant": "Laut Google wurde diese Anmeldung bereits verwendet oder ist abgelaufen. Starte sie in Orca erneut.",
+    "googleSignInNetwork": "Orca konnte Google von diesem Computer aus nicht erreichen. Prüfe dein VPN, deinen Proxy oder die HTTPS-Inspektion und versuche es erneut.",
+    "googleSignInNoAccount": "Google hat nicht angegeben, welches Konto angemeldet wurde. Versuche es erneut.",
+    "googleSignInNoRefreshToken": "Google hat keine dauerhafte Anmeldung zurückgegeben. Versuche es erneut.",
+    "googleSignInNotStarted": "Die Google-Anmeldung wurde nicht gestartet.",
+    "googleSignInPortUnavailable": "Orca konnte keinen lokalen Port für die Rückkehr von Google öffnen.",
+    "googleSignInRefused": "Google hat die Anmeldung nicht abgeschlossen. Starte sie in Orca erneut.",
+    "googleSignInSaveFailed": "Orca konnte das Google-Konto auf diesem Computer nicht speichern. Versuche es erneut.",
+    "mcpServerRemoved": "Orca hat diesen Server entfernt. Deine nächste Nachricht startet den Chat ohne ihn neu.",
+    "noMergeInProgress": "Derzeit läuft kein Merge.",
+    "orcaAccountOrgNotApproved": "Dieses Gerät wird von deiner Organisation verwaltet. Melde dich mit einem Konto an, das zu einer genehmigten Organisation gehört.",
+    "orcaAccountOrgPolicyInvalid": "Dieses Gerät hat eine ungültige Organisationsrichtlinie ({{error}}). Wende dich an deinen IT-Administrator.",
+    "piDialogTooLarge": "Pi hat einen Dialog angefordert, der zu groß war oder das Limit für offene Dialoge überschritten hat, daher hat Orca ihn abgebrochen.",
+    "transcriptUnavailable": "Transkript nicht verfügbar"
+  },
   "hostScreen": {
     "hostBottomBar": {
       "search": "Suchen"
@@ -496,6 +726,12 @@
     "createdSetupReview": {
       "changedAgain": "Die Einrichtung wurde nicht ausgeführt: Die orca.yaml dieses Arbeitsbereichs hat sich seit der Prüfung erneut geändert.",
       "runFailed": "Die Einrichtung konnte nicht gestartet werden."
+    },
+    "errors": {
+      "chooseSetupScript": "Wähle aus, ob das Setup-Skript ausgeführt werden soll.",
+      "connectBeforeCreate": "Verbinde {{repo}}, bevor du einen Arbeitsbereich erstellst.",
+      "projectUnavailableOnHost": "Das Projekt dieses Eintrags ist auf diesem Host nicht verfügbar.",
+      "selectedAgentDisabled": "Der ausgewählte Agent ist deaktiviert. Wähle vor dem Erstellen einen aktivierten Agenten aus."
     }
   },
   "pullRequest": {
@@ -503,11 +739,40 @@
       "methodMerge": "Merge-Commit erstellen",
       "methodRebase": "Rebasen und mergen",
       "methodSquash": "Squashen und mergen"
+    },
+    "reviewersSection": {
+      "approved": "Genehmigt",
+      "changesRequested": "Änderungen angefordert",
+      "commented": "Kommentiert",
+      "dismissed": "Verworfen",
+      "pending": "Ausstehend",
+      "requested": "Angefordert",
+      "reviewed": "Geprüft"
     }
+  },
+  "queueBatch": {
+    "changed": "Die Warteschlange hat sich geändert. Prüfe die aktuellen Nachrichten und versuche es erneut.",
+    "command": "Slash-Befehle in der Warteschlange müssen einzeln gesendet werden.",
+    "editing": "Schließe die Bearbeitung der Nachricht in der Warteschlange ab, bevor du die Warteschlange sendest.",
+    "held": "Eine Nachricht in der Warteschlange wurde zurückgehalten und muss einzeln gesendet werden.",
+    "incomplete": "Die gesamte Warteschlange muss geladen sein, um alle Nachrichten zu senden.",
+    "limits": "Die Nachrichten in der Warteschlange überschreiten die Grenzen für eine einzelne Nachricht.",
+    "prompt": "Beantworte die offene Anfrage, bevor du die Warteschlange sendest.",
+    "separate": "Eine Nachricht in der Warteschlange muss separat zugestellt werden.",
+    "settings": "Die Nachrichten in der Warteschlange verwenden unterschiedliche Einstellungen.",
+    "stopping": "Warte, bis der Agent gestoppt ist, bevor du die Warteschlange sendest.",
+    "unavailable": "Warte, bis die Unterhaltung bereit ist, bevor du die Warteschlange sendest.",
+    "working": "Warte, bis der Agent fertig ist, bevor du die Warteschlange sendest."
   },
   "session": {
     "accessoryKeys": {
       "control": "Control"
+    },
+    "agentLaunch": {
+      "reservationTaken": "Der Agent konnte nicht gestartet werden. Erneut versuchen.",
+      "startFailed": "Der Agent konnte nicht gestartet werden.",
+      "tabClosed": "Der Tab des Agenten wurde geschlossen, daher wurde der Agent gestoppt.",
+      "unconfirmed": "Es konnte nicht bestätigt werden, ob der Agent gestartet wurde. Prüfe den Arbeitsbereich vor einem erneuten Versuch."
     },
     "aiVaultResumeLaunch": {
       "createFailed": "Terminal konnte nicht erstellt werden.",
@@ -528,7 +793,12 @@
       "agentNotSignedIn": "Bei {{agent}} anmelden.",
       "agentStarting": "Der Agent wird noch gestartet.",
       "agentStillWorking": "Der Agent arbeitet noch.",
+      "agentSwitchDropsApprovals": "{{targetAgent}} kann vor dem Ausführen von Aktionen nicht um Freigabe bitten. Deshalb bleibt der Chat bei {{agent}}, solange dieser um Freigabe bittet.",
+      "agentSwitchFailed": "Der Agent konnte nicht gewechselt werden. Dieser Chat bleibt bei {{agent}}.",
+      "agentSwitchNoAccount": "Wechsel zu {{targetAgent}} nicht möglich: Hier fehlt die Anmeldung. Melde dich bei {{targetAgent}} an und sende diese Nachricht erneut. Dieser Chat bleibt bei {{agent}}.",
+      "agentSwitchUnavailable": "{{targetAgent}} ist auf dem Computer, auf dem dieser Chat läuft, nicht verfügbar. Der Chat bleibt bei {{agent}}. Installiere {{targetAgent}} dort oder wähle einen anderen Agenten.",
       "answerUnconfirmed": "Die Antwort wurde erfasst, aber vom Agenten nicht bestätigt.",
+      "antigravityAuthUnreachable": "Antigravity konnte Google nicht erreichen, um deine Anmeldung zu überprüfen.",
       "antigravityNotSignedIn": "Antigravity ist nicht angemeldet. Unter Einstellungen → Konten → Antigravity anmelden. Anschließend die Nachricht erneut senden.",
       "antigravitySystemNotSignedIn": "Antigravity ist nicht angemeldet. Zum Anmelden `agy` auf dem Computer ausführen, auf dem dieser Chat läuft, und die Nachricht dann erneut senden.",
       "argumentsMissingValue": "In den gespeicherten Argumenten fehlt ein Wert für {{option}}.",
@@ -570,6 +840,7 @@
       "cliMissingInWslDistro": "{{agent}} ist in der WSL-Distribution {{distro}} nicht installiert. In {{distro}} installieren oder den Befehl unter Einstellungen → Agenten prüfen.",
       "cliTooOld": "{{agent}} {{installedVersion}} ist zu alt für Chats. Auf {{minimumVersion}} oder neuer aktualisieren.",
       "codexManagedNotSignedIn": "Dieses Codex-Konto ist nicht angemeldet. In den Einstellungen unter Codex-Konten erneut anmelden.",
+      "codexSystemHomeMissing": "Der System-Standardordner von Codex fehlte, als dieser Chat gestartet werden sollte. Öffne auf dem Computer, auf dem dieser Chat läuft, ein Terminal mit demselben HOME wie dieser Chat und führe `cd \"$HOME\" && env -u CODEX_HOME -u CODEX_SQLITE_HOME codex app-server` mit derselben unterstützten Codex-Installation aus. Sobald Codex ~/.codex erstellt hat, beende diesen Befehl und versuche den Chat erneut.",
       "codexSystemNotSignedIn": "Codex ist nicht angemeldet. `{{loginCommand}}` ausführen.",
       "commandAfterAnswer": "Die Frage oder Genehmigungsanfrage des Agenten beantworten und anschließend /{{command}} ausführen.",
       "commandRefused": "Dieser Befehl wurde nicht ausgeführt.",
@@ -578,7 +849,7 @@
       "compactionFailed": "Die Komprimierung ist fehlgeschlagen.",
       "compactionFailedQuoted": "Die Komprimierung ist fehlgeschlagen: {{detail}}.",
       "compactionUnconfirmed": "Der Abschluss der Komprimierung ist nicht bestätigt.",
-      "conversationOpenElsewhere": "Codex hält diese Unterhaltung noch offen. In einem Moment erneut versuchen oder andere Codex-Terminals schließen.",
+      "conversationOpenElsewhere": "Ein anderes Codex-Fenster, ein Terminal oder ein Chat hält diese Unterhaltung geöffnet. Schließe sie dort und versuche es erneut.",
       "conversationOpenInTerminal": "{{agent}} führt diese Unterhaltung bereits in einem anderen Terminal aus. Dort {{agent}} beenden oder das Terminal schließen, um hier fortzufahren.",
       "couldNotRestart": "{{agent}} konnte nicht neu gestartet werden.",
       "couldNotStart": "{{agent}} konnte nicht gestartet werden.",
@@ -604,6 +875,7 @@
       "launchPreparationFailed": "Orca konnte den Start von {{agent}} auf dem Computer, auf dem dieser Chat läuft, nicht vorbereiten.",
       "managedAccountEnvOverride": "Dieser Claude-Start legt eigene Variablen für die Anthropic-Anmeldung fest. Diese entfernen, um ein verwaltetes Claude-Konto zu verwenden.",
       "managedAccountUnsupported": "Auch wenn in WSL ein Claude-Konto hinzugefügt wurde, benötigen Claude-Chats ein Claude-Konto unter Windows.",
+      "mcpServerFailed": "Der MCP-Server {{server}} konnte nicht verbunden werden. Verbinde ihn erneut oder entferne ihn.",
       "modelNotSelected": "{{agent}} hat kein Modell ausgewählt. Modellauswahl und {{agent}}-Anmeldung prüfen und erneut senden.",
       "modelUnavailable": "{{agent}} konnte {{detail}} nicht verwenden. Ein anderes Modell auswählen und erneut senden.",
       "modelUnavailableUpdate": "{{agent}} konnte {{detail}} nicht verwenden. {{agent}} auf {{minimumVersion}} oder neuer aktualisieren, damit es nach einem Neustart erhalten bleibt, oder ein anderes Modell auswählen und erneut senden.",
@@ -611,6 +883,7 @@
       "notDelivered": "Diese Nachricht wurde nicht zugestellt.",
       "notDeliveredSendAgain": "Diese Nachricht wurde nicht zugestellt. Zum Fortfahren erneut senden.",
       "notSignedIn": "{{agent}} ist nicht angemeldet.",
+      "permissionCheckUnavailable": "{{agent}} konnte die Tool-Berechtigungen nicht prüfen. Einige Aktionen wurden nicht ausgeführt. Du kannst in diesem Chat fortfahren.",
       "pluginInputRequired": "{{agent}} wurde angehalten, weil das Plugin „{{plugin}}“ in einem Terminalbereich auf eine Eingabe wartet. Deaktiviere das Plugin für Chatsitzungen oder führe die Aufgabe in einem {{agent}}-Terminal aus.",
       "previousExitUnverifiable": "{{agent}}: Die vorherige Instanz konnte nicht gestoppt werden.",
       "providerExitedAnswer": "{{agent}} wurde gestoppt, daher wurde die Antwort nicht gesendet. Zum Fortfahren eine Nachricht senden.",
@@ -619,7 +892,7 @@
       "providerRateLimited": "{{agent}} hat das Ratenlimit erreicht und versucht es erneut.",
       "providerRejected": "{{agent}} hat diese Nachricht nicht angenommen.",
       "providerRejectedQuoted": "{{agent}} hat diese Nachricht nicht angenommen: {{detail}}.",
-      "providerResponseFailed": "{{agent}} konnte diese Antwort nicht abschließen. Öffnen Sie die Details für weitere Informationen.",
+      "providerResponseFailed": "{{agent}} konnte diese Antwort nicht abschließen. Öffne die Details für weitere Informationen.",
       "providerResponseFailedQuoted": "{{agent}} konnte diese Antwort nicht abschließen: {{detail}}.",
       "providerRetryLastError": "Letzter Fehler: {{detail}}.",
       "providerRetryNumber": "Wiederholungsversuch {{attempt}}.",
@@ -640,6 +913,7 @@
       "sendToTryAgain": "Die Nachricht senden, um es erneut zu versuchen.",
       "sessionBackendChanged": "Die Anmeldung bei Antigravity hat sich geändert. Daher wird dieser Chat in einer neuen Unterhaltung fortgesetzt, die die früheren Nachrichten enthält.",
       "sessionNotRestored": "{{agent}} konnte die frühere Sitzung nicht erneut öffnen, daher wird dieser Chat in einer neuen Sitzung fortgesetzt. {{agent}} erinnert sich nicht an die früheren Nachrichten.",
+      "sessionReplacedForMcpServers": "Die MCP-Serverkonfiguration der gespeicherten Unterhaltung ist möglicherweise veraltet, daher wird dieser Chat mit den bisherigen Nachrichten in einer neuen Unterhaltung fortgesetzt.",
       "sessionRestoredWithHistory": "{{agent}} konnte die frühere Sitzung nicht wieder öffnen, daher wird dieser Chat in einer neuen Unterhaltung fortgesetzt, die die früheren Nachrichten enthält.",
       "signInFirst": "Zuerst anmelden.",
       "signInThenRunCommand": "Anmelden und anschließend /{{command}} erneut ausführen.",
@@ -664,6 +938,9 @@
       "waitForBackgroundTasks": "Warten, bis die Hintergrundaufgaben abgeschlossen sind.",
       "waitForStart": "Warten, bis der Agent vollständig gestartet ist.",
       "writeFailed": "Orca konnte diese Nachricht nicht an den Agenten übergeben, daher wurde sie nicht gesendet."
+    },
+    "nativeChatCliFork": {
+      "continueInTerminal": "Im Terminal fortsetzen"
     },
     "quickCommandLaunch": {
       "defaultLabel": "Schnellbefehl",
@@ -765,6 +1042,8 @@
       "outcomeUnknown": "Orca konnte das Ergebnis nicht bestätigen. Den Chat prüfen.",
       "ownerUnproven": "Der vorherige Agent in diesem Chat läuft möglicherweise noch.",
       "pendingWork": "Diesen Befehl erst verwenden, wenn alle ausstehenden Aufgaben abgeschlossen und alle Nachrichten verarbeitet sind.",
+      "pickDropsApprovals": "Dieser Agent kann vor dem Handeln nicht um Freigabe bitten, und dieser Chat fragt nach Freigaben, daher bleibt der Chat bei seinem Agenten.",
+      "pickUnavailable": "Dieser Agent ist auf dem Computer, auf dem der Chat läuft, nicht verfügbar. Der Chat bleibt beim bisherigen Agenten. Installiere ihn dort oder wähle einen anderen Agenten.",
       "promptPending": "Der Agent wartet auf eine Antwort auf eine Frage oder Genehmigungsanfrage.",
       "questionChanged": "Diese Frage wurde bereits beantwortet oder hat sich geändert.",
       "queueTooLarge": "In der Warteschlange befindet sich zu viel Text.",
@@ -797,7 +1076,9 @@
       "waitForCommand": "Warten, bis /compact oder /clear abgeschlossen ist.",
       "waitForStart": "Warten, bis der Agent vollständig gestartet ist.",
       "waitForTurn": "Warten, bis der Agent fertig geantwortet hat, oder ihn stoppen.",
-      "waitMoment": "Einen Moment warten."
+      "waitForWorkerTask": "Versuche es erneut, nachdem diese Aufgabe abgeschlossen ist.",
+      "waitMoment": "Einen Moment warten.",
+      "workerTaskOpen": "Dieser Chat hat noch eine offene Worker-Aufgabe."
     }
   },
   "settings": {
@@ -814,16 +1095,83 @@
         "system": "System"
       }
     },
+    "browserSettingsScreen": {
+      "askEachTime": "Jedes Mal fragen",
+      "askHint": "Browser auswählen oder Link kopieren",
+      "desktopBrowser": "Orca-Browser auf dem Desktop",
+      "desktopHint": "Von deinem Computer gestreamt",
+      "openLinks": "Links öffnen",
+      "phoneBrowser": "Browser auf dem Smartphone",
+      "phoneHint": "Safari, Chrome oder eine andere App",
+      "title": "Browser"
+    },
     "menuItems": {
       "about": "Über Orca",
       "appearance": "Darstellung",
+      "chat": "Chat",
       "notifications": "Benachrichtigungen",
       "terminal": "Terminal"
+    },
+    "nativeChatText": {
+      "font": "Schriftart",
+      "fontMono": "Festbreite Schrift",
+      "fontMonoSubtitle": "Wie im Code",
+      "fontSerif": "Mit Serifen",
+      "fontSystem": "System",
+      "footer": "Chattext mit zwei Fingern zoomen.",
+      "heading": "TEXT",
+      "lineSpacing": "Zeilenabstand",
+      "reset": "Texteinstellungen zurücksetzen",
+      "size": "Textgröße",
+      "spacingCompact": "Kompakt",
+      "spacingDefault": "Standard",
+      "spacingRelaxed": "Weit"
+    },
+    "notificationDisplayTest": {
+      "description": "Push-Zustellung oder eine lokale Benachrichtigung testen, wenn Push nicht verfügbar ist.",
+      "disabled": "Benachrichtigungen sind in Orca deaktiviert. Aktiviere sie und versuche es erneut.",
+      "localBody": "Lokaler Benachrichtigungstest von diesem Telefon.",
+      "localScheduled": "{{reason}} Lokaler Test geplant. Prüfe, ob die Benachrichtigung erscheint. Dies prüft nur die Anzeige, nicht die Zustellung von Agentenmeldungen.",
+      "localTitle": "Testbenachrichtigung",
+      "osDisabled": "Benachrichtigungen sind in den Systemeinstellungen deaktiviert. Erlaube sie und versuche es erneut.",
+      "sendButton": "Testbenachrichtigung senden",
+      "sendFailed": "Die Push-Testbenachrichtigung konnte nicht gesendet werden.",
+      "sending": "Wird gesendet…",
+      "troubleReceivingAlerts": "Probleme beim Empfang von Benachrichtigungen?"
+    },
+    "voiceSettingsScreen": {
+      "autoMode": "Automatisch",
+      "autoModeHint": "Zum Starten und Stoppen tippen; auf dem Computer das Tastenkürzel gedrückt halten",
+      "dictation": "Diktieren",
+      "dictationOffFooter": "In Chats und Terminals sprechen statt tippen.",
+      "holdMode": "Gedrückt halten",
+      "holdModeHint": "Sprechen, solange du gedrückt hältst",
+      "mode": "Modus",
+      "title": "Spracheingabe",
+      "toggleMode": "Umschalten",
+      "toggleModeHint": "Zum Starten tippen, zum Stoppen erneut tippen"
+    },
+    "voiceTranscribeOn": {
+      "automatic": "Automatisch",
+      "computer": "Computer",
+      "footer": "„Automatisch“ nutzt nach Möglichkeit dieses Telefon.",
+      "heading": "Transkribieren auf",
+      "phone": "Dieses Telefon",
+      "phoneReady": "Auf diesem Telefon bereit"
     }
   },
   "sidebar": {
     "cardSlot": {
       "working": "In Arbeit"
+    }
+  },
+  "sourceControl": {
+    "commitDetail": {
+      "files_one": "{{count}} Datei",
+      "files_other": "{{count}} Dateien"
+    },
+    "hubTab": {
+      "mergeRequest": "Merge Request"
     }
   },
   "tasks": {
@@ -835,9 +1183,73 @@
       "confirmGitLabRebase": "Merge Request #{{number}} mit Rebase zusammenführen?",
       "confirmGitLabSquash": "Merge Request #{{number}} mit Squash zusammenführen?"
     },
+    "hostedReview": {
+      "base": "Basis",
+      "closeIssueConfirm": "Issue #{{number}} schließen?",
+      "closeIssueTitle": "Issue schließen",
+      "closeMergeRequestTitle": "Merge Request schließen",
+      "closeMrConfirm": "MR #{{number}} schließen?",
+      "closeMrLabel": "MR schließen",
+      "closePrConfirm": "PR #{{number}} schließen?",
+      "closePrLabel": "PR schließen",
+      "closePullRequestTitle": "Pull Request schließen",
+      "noReviewers": "Keine Reviewer",
+      "priorityUrgent": "Dringend",
+      "reopenIssueConfirm": "Issue #{{number}} wieder öffnen?",
+      "reopenIssueTitle": "Issue wieder öffnen",
+      "reopenMergeRequestTitle": "Merge Request wieder öffnen",
+      "reopenMrConfirm": "MR #{{number}} wieder öffnen?",
+      "reopenMrLabel": "MR wieder öffnen",
+      "reopenPrConfirm": "PR #{{number}} wieder öffnen?",
+      "reopenPrLabel": "PR wieder öffnen",
+      "reopenPullRequestTitle": "Pull Request wieder öffnen",
+      "unknownHead": "unbekannter Head"
+    },
+    "itemFieldEditors": {
+      "none": "Keine"
+    },
+    "itemMapping": {
+      "gitlabTodoAction": {
+        "approvalRequired": "Genehmigung erforderlich",
+        "assigned": "zugewiesen",
+        "buildFailed": "Build fehlgeschlagen",
+        "directlyAddressed": "direkt angesprochen",
+        "marked": "markiert",
+        "memberAccessRequested": "Mitgliedszugriff angefordert",
+        "mentioned": "erwähnt",
+        "mergeTrainRemoved": "aus Merge-Train entfernt",
+        "okToMerge": "bereit zum Mergen",
+        "reviewRequested": "Review angefordert",
+        "reviewSubmitted": "Review eingereicht",
+        "unmergeable": "nicht mergebar"
+      },
+      "status": {
+        "locked": "Gesperrt",
+        "restricted": "Eingeschränkt"
+      },
+      "target": {
+        "gitlabTodo": "GitLab-Aufgabe"
+      }
+    },
+    "jiraFilters": {
+      "reported": "Gemeldet"
+    },
+    "options": {
+      "all": "Alle",
+      "closedState": "Geschlossen",
+      "mergedState": "Gemergt",
+      "myIssues": "Meine Issues",
+      "openState": "Offen"
+    },
+    "projectDetailDrawer": {
+      "issue": "Issue"
+    },
     "reviewerLinear": {
       "issues": "Issues",
       "unassigned": "Nicht zugewiesen"
+    },
+    "row": {
+      "draft": "Entwurf"
     },
     "worktreeCreateRetry": {
       "createFailed": "Arbeitsbereich konnte nicht erstellt werden.",
@@ -892,6 +1304,9 @@
       "unverifiable": "Keine aktuelle Meldung",
       "waiting": "Wartet auf Eingabe",
       "working": "In Arbeit"
+    },
+    "desktopWslHostNotice": {
+      "distroHost": "der WSL-Distribution {{distro}}"
     },
     "workspaceListSections": {
       "all": "Alle",

@@ -24,7 +24,20 @@ export class TextDecoder {
 }
 
 import url from '@ohos.url'
-export const URL = url.URL
+function parseHarmonyUrl(input, base) {
+  if (typeof url.URL.parseURL === 'function') {
+    return base !== undefined
+      ? url.URL.parseURL(String(input), typeof base === 'string' ? base : String(base))
+      : url.URL.parseURL(String(input))
+  }
+  return base !== undefined ? new url.URL(input, base) : new url.URL(input)
+}
+function HarmonyURL(input, base) {
+  return parseHarmonyUrl(input, base)
+}
+HarmonyURL.parseURL = parseHarmonyUrl
+HarmonyURL.prototype = url.URL.prototype
+export const URL = HarmonyURL
 export const URLSearchParams = url.URLParams ?? globalThis.URLSearchParams
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'

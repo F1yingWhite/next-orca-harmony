@@ -11,6 +11,8 @@ import {
   RELAY_PHONE_E2EE_HELLO_HEADER,
   relayConnectWebSocketUrl,
   relayHostCloseReasonFrom,
+  RelayOriginKind,
+  relayOriginKind,
   resolveRelayEndpointWithFetch
 } from '../mobile/orca-mobile';
 import { E2eeV2Codec } from '../security/e2ee-v2-codec';
@@ -22,8 +24,13 @@ import { t } from '../i18n/harmony-i18n';
 const RELAY_ERROR_CLOSE_GRACE_MS = 250;
 
 export class RelayOuterError extends OfficialRelayOuterError {
-  constructor(code: number, rejectedByRelayHello: boolean = false, closeReason: string = '') {
-    super(code, rejectedByRelayHello, closeReason);
+  constructor(
+    code: number,
+    rejectedByRelayHello: boolean = false,
+    closeReason: string = '',
+    originKind: RelayOriginKind = 'other'
+  ) {
+    super(code, rejectedByRelayHello, closeReason, originKind);
   }
 
   isDirectorRecoverable(): boolean {
@@ -226,7 +233,7 @@ export function resolveInviteMovedFromDirector(
           return;
         }
         if (msg['type'] === 'relay-hello' && msg['ok'] === false && typeof msg['code'] === 'number') {
-          finish(new RelayOuterError(msg['code'] as number, true));
+          finish(new RelayOuterError(msg['code'] as number, true, '', 'director'));
           return;
         }
         finish(new Error(t('transport.relay.directorNoRedirect')));
@@ -238,7 +245,7 @@ export function resolveInviteMovedFromDirector(
       finish(new Error(t('transport.relay.directorConnectFailed', { 'code': err.code })));
     });
     socket.on('close', (_err: BusinessError, result: webSocket.CloseResult) => {
-      finish(new RelayOuterError(result?.code || 1006, false, result?.reason ?? ''));
+      finish(new RelayOuterError(result?.code || 1006, false, result?.reason ?? '', 'director'));
     });
 
     const headers: Record<string, string> = {};
@@ -260,6 +267,7 @@ export class RelayTransport extends DirectTransport {
   private closeGraceTimer: number = -1;
   private relayCredential: string = '';
   private expectedKind: 'invite' | 'resume' = 'resume';
+  private currentOriginKind: RelayOriginKind = 'other';
   usedCredentialVersion: number = 1;
   lastHello: RelayHelloAccepted | null = null;
   lastOuterError: RelayOuterError | null = null;
@@ -289,6 +297,7 @@ export class RelayTransport extends DirectTransport {
     this.relayCredential = options.credential;
     this.usedCredentialVersion = options.credentialVersion ?? 1;
     this.expectedKind = options.expectedCredentialKind;
+    this.currentOriginKind = relayOriginKind(options.cellUrl, options.directorUrl);
     this.transportGeneration++;
     this.watchdog.configure({
       idleProbeMs: 15000,
@@ -302,7 +311,7 @@ export class RelayTransport extends DirectTransport {
     // Create E2EE v2 codec up front so x-orca-e2ee-hello can ride on the WS upgrade request.
     const codec = await E2eeV2Codec.create(options.publicKeyB64, 'relay', options.relayHostId);
     if (this.closed) {
-      throw new RelayOuterError(1006, false, 'cancelled');
+      throw new RelayOuterError(1006, false, 'cancelled', this.currentOriginKind);
     }
     this.codec = codec;
 
@@ -347,7 +356,7 @@ export class RelayTransport extends DirectTransport {
     });
     const timeoutMs = options.timeoutMs ?? 10000;
     this.connectTimeout = setTimeout(() => {
-      const err = new RelayOuterError(1006, false, 'timeout');
+      const err = new RelayOuterError(1006, false, 'timeout', this.currentOriginKind);
       this.lastOuterError = err;
       this.failConnect(err);
       this.close();
@@ -362,7 +371,7 @@ export class RelayTransport extends DirectTransport {
       const accepted = await socket.connect(wsUrl, { header: headers });
       if (!accepted) {
         this.close();
-        throw new RelayOuterError(1006, false, 'connect-rejected');
+        throw new RelayOuterError(1006, false, 'connect-rejected', this.currentOriginKind);
       }
     } catch (error) {
       this.close();
@@ -459,7 +468,7 @@ export class RelayTransport extends DirectTransport {
       const code = this.rejectedHelloCode ?? 1006;
       const wasRejectedByHello = this.rejectedHelloCode !== null;
       const isAuthFail = code === 4001 || code === 4401;
-      const err = new RelayOuterError(code, wasRejectedByHello, '');
+      const err = new RelayOuterError(code, wasRejectedByHello, '', this.currentOriginKind);
       this.lastOuterError = err;
       this.failConnect(err);
       this.close();
@@ -501,7 +510,12 @@ export class RelayTransport extends DirectTransport {
     this.invokeReleaseHook();
     const effectiveCode = this.rejectedHelloCode ?? (code || 1006);
     const typedReason = relayHostCloseReasonFrom(reason);
-    const outerErr = new RelayOuterError(effectiveCode, this.rejectedHelloCode !== null, typedReason ?? reason);
+    const outerErr = new RelayOuterError(
+      effectiveCode,
+      this.rejectedHelloCode !== null,
+      typedReason ?? reason,
+      this.currentOriginKind
+    );
     this.lastOuterError = outerErr;
     this.failConnect(outerErr);
     this.rejectPending(t('transport.relay.disconnectedUnconfirmed'), 'disconnected');

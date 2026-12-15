@@ -19,14 +19,28 @@ export {
 
 export class TerminalPendingMessageQueue {
   private dropHandler: ((ackId: number) => void) | undefined = undefined;
+  private queuedAckIds: Set<number> = new Set();
   private readonly inner = createTerminalWebViewPendingMessages((dropped: Record<string, object>) => {
     const ackId = dropped['ackId'];
-    if (typeof ackId === 'number' && ackId > 0 && this.dropHandler) {
-      this.dropHandler(ackId);
+    if (typeof ackId === 'number' && ackId > 0) {
+      this.queuedAckIds.delete(ackId);
+      if (this.dropHandler) {
+        this.dropHandler(ackId);
+      }
     }
   });
 
-  clear(_onDroppedWrite?: (ackId: number) => void): void {
+  clear(onDroppedWrite?: (ackId: number) => void): void {
+    const notify = onDroppedWrite ?? this.dropHandler;
+    if (notify && this.queuedAckIds.size > 0) {
+      const pendingAcks: number[] = Array.from(this.queuedAckIds);
+      this.queuedAckIds.clear();
+      for (let i = 0; i < pendingAcks.length; i++) {
+        notify(pendingAcks[i]);
+      }
+    } else {
+      this.queuedAckIds.clear();
+    }
     this.inner.clear();
   }
 
@@ -34,10 +48,15 @@ export class TerminalPendingMessageQueue {
     if (onDroppedWrite) {
       this.dropHandler = onDroppedWrite;
     }
+    const ackId = command['ackId'];
+    if (typeof ackId === 'number' && ackId > 0) {
+      this.queuedAckIds.add(ackId);
+    }
     this.inner.queue(command as Record<string, object>);
   }
 
   flush(deliver: (command: Record<string, Object>) => void): void {
+    this.queuedAckIds.clear();
     this.inner.flush((cmd: Record<string, object>) => {
       deliver(cmd as Record<string, Object>);
     });

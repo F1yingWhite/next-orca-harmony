@@ -14,8 +14,15 @@ import { BreakpointType } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
 import { AppStore } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
+import {
+  AntigravityAccountItem,
+  AntigravityAccountsView,
+  ManagedDataAccountItem,
+  ManagedDataProviderSection
+} from '../../state/UsageStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { showToastMessage } from '../../ui/Feedback';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import { OrcaIcons } from '../../ui/OrcaIcons';
 import {
   OrcaGroupedCard,
@@ -62,72 +69,6 @@ function usageMeterColor(tone: UsageMeterTone): Resource {
     return $r('app.color.orca_done');
   }
   return $r('app.color.orca_muted');
-}
-
-function isZhLanguage(language: string): boolean {
-  return language.toLowerCase().startsWith('zh');
-}
-
-function localizeUsageDuration(raw: string, isZh: boolean): string {
-  if (!isZh) {
-    return raw;
-  }
-  return raw
-    .replace(/(\d+)\s*d\b/gi, '$1天')
-    .replace(/(\d+)\s*h\b/gi, '$1小时')
-    .replace(/(\d+)\s*m\b/gi, '$1分钟')
-    .replace(/(\d+)\s*s\b/gi, '$1秒')
-    .replace(/([天小时分钟秒])\s+(\d)/g, '$1$2');
-}
-
-function localizeUsageUpdatedLabel(raw: string, isZh: boolean): string {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return '';
-  }
-  if (/^Updated\s+just\s+now$/i.test(trimmed)) {
-    return t('home.usage.updatedJustNow');
-  }
-  const agoMatch = /^Updated\s+(.+?)\s+ago$/i.exec(trimmed);
-  if (agoMatch) {
-    return t('home.usage.updatedAgo', buildI18nParams('time', localizeUsageDuration(agoMatch[1].trim(), isZh)));
-  }
-  return raw;
-}
-
-function localizeUsageResetLabel(raw: string, isZh: boolean): string {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return '';
-  }
-  if (!isZh) {
-    return raw;
-  }
-  if (/^Resets\s+now$/i.test(trimmed)) {
-    return '即将重置';
-  }
-  const inMatch = /^Resets\s+in\s+(.+)$/i.exec(trimmed);
-  if (inMatch) {
-    return `${localizeUsageDuration(inMatch[1].trim(), isZh)}后重置`;
-  }
-  return raw;
-}
-
-function localizeUsageCardTitle(card: UsageCardView): string {
-  if (card.title === 'System default') {
-    return t('accounts.screen.default');
-  }
-  return card.title;
-}
-
-function localizeUsageCardSubtitle(card: UsageCardView, isZh: boolean): string {
-  if (!card.subtitle) {
-    return '';
-  }
-  if (card.subtitle === "Use the agent's own login") {
-    return t('accounts.screen.agentLogin');
-  }
-  return localizeUsageUpdatedLabel(card.subtitle, isZh);
 }
 
 function usageProviderInitial(card: UsageCardView): string {
@@ -279,9 +220,8 @@ struct UsageWindowRow {
     if (!win) {
       return '';
     }
-    const isZh = isZhLanguage(this.store.language);
     const valueText = formatUsageWindowA11yValue(win, this.projection.displayMode);
-    const resetSuffix = win.resetLabel ? `, ${localizeUsageResetLabel(win.resetLabel, isZh)}` : '';
+    const resetSuffix = win.resetLabel ? `, ${win.resetLabel}` : '';
     return `${win.label}, ${valueText}${resetSuffix}`;
   }
 
@@ -339,7 +279,7 @@ struct UsageWindowRow {
           this.meterTrackAndValue()
 
           if (this.win.resetLabel) {
-            Text(localizeUsageResetLabel(this.win.resetLabel, isZhLanguage(this.store.language)))
+            Text(this.win.resetLabel)
               .fontSize($r('app.float.orca_badge_size'))
               .lineHeight($r('app.float.orca_badge_line'))
               .fontColor($r('app.color.orca_text_tertiary'))
@@ -375,7 +315,7 @@ struct UsageWindowRow {
           .alignItems(VerticalAlign.Center)
 
           if (this.win.resetLabel) {
-            Text(localizeUsageResetLabel(this.win.resetLabel, isZhLanguage(this.store.language)))
+            Text(this.win.resetLabel)
               .fontSize($r('app.float.orca_badge_size'))
               .lineHeight($r('app.float.orca_badge_line'))
               .fontColor($r('app.color.orca_text_tertiary'))
@@ -504,6 +444,40 @@ struct UsageCardItem {
     }
   }
 
+  private canSwitchCard(): boolean {
+    if (!this.card || !this.card.managedProvider || this.card.active) {
+      return false;
+    }
+    return this.card.provider === 'claude' || this.card.provider === 'codex';
+  }
+
+  private isCardSwitching(): boolean {
+    if (!this.card || !this.card.managedProvider) {
+      return false;
+    }
+    const key = `${this.card.provider}:${this.card.accountId || 'default'}`;
+    return this.store.usageStore.switchingKey === key;
+  }
+
+  private async handleSwitchCard(): Promise<void> {
+    if (!this.card || !this.canSwitchCard() || this.store.usageStore.switchingKey.length > 0) {
+      return;
+    }
+    const hostId = this.projection.activeHostId;
+    if (!hostId || !this.store.connectedIds.includes(hostId)) {
+      return;
+    }
+    this.store.kits?.haptics.impact('selection');
+    const provider: 'claude' | 'codex' = this.card.provider === 'codex' ? 'codex' : 'claude';
+    const accountId = this.card.accountId.length > 0 ? this.card.accountId : null;
+    const err = await this.store.usageStore.selectManagedAccount(hostId, provider, accountId);
+    if (err) {
+      showToastMessage(err, 2200, this.getUIContext());
+    } else {
+      this.store.kits?.haptics.notify('success');
+    }
+  }
+
   build() {
     if (this.card !== null) {
       Column() {
@@ -519,7 +493,7 @@ struct UsageCardItem {
             this.providerIconTile()
 
             Column({ space: OrcaSpacing.XXS }) {
-              Text(this.store.maskText(localizeUsageCardTitle(this.card)))
+              Text(this.store.maskText(this.card.title))
                 .fontSize($r('app.float.orca_rowtitle_size'))
                 .lineHeight($r('app.float.orca_rowtitle_line'))
                 .fontWeight(FontWeight.Medium)
@@ -529,7 +503,7 @@ struct UsageCardItem {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
 
               if (this.card.subtitle) {
-                Text(this.store.maskText(localizeUsageCardSubtitle(this.card, isZhLanguage(this.store.language))))
+                Text(this.store.maskText(this.card.subtitle))
                   .fontSize($r('app.float.orca_meta_size'))
                   .lineHeight($r('app.float.orca_meta_line'))
                   .fontColor($r('app.color.orca_muted'))
@@ -541,11 +515,24 @@ struct UsageCardItem {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
 
-            if (this.card.active) {
+            if (this.isCardSwitching()) {
+              LoadingProgress()
+                .width(16)
+                .height(16)
+                .color($r('app.color.orca_blue'))
+            } else if (this.card.active) {
               OrcaStatusPill({
                 label: t('home.usage.active'),
                 tone: 'done'
               })
+            } else if (this.canSwitchCard()) {
+              Text('Use')
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .borderRadius(OrcaRadius.PILL)
+                .backgroundColor($r('app.color.orca_accent'))
             }
           }
           .width('100%')
@@ -602,6 +589,12 @@ struct UsageCardItem {
           top: this.effectiveBreakpoint() === 'sm' ? OrcaSpacing.MD : 14,
           bottom: this.effectiveBreakpoint() === 'sm' ? OrcaSpacing.MD : 14
         })
+        .attributeModifier(orcaPointLight('row'))
+        .onClick(() => {
+          if (this.canSwitchCard()) {
+            void this.handleSwitchCard();
+          }
+        })
       }
       .width('100%')
     }
@@ -634,7 +627,7 @@ struct UsageSectionBlock {
       Column({ space: 0 }) {
         SectionHeaderView({
           title: this.localizedSectionTitle(this.section),
-          countText: localizeUsageUpdatedLabel(this.section.updatedLabel, isZhLanguage(this.store.language))
+          countText: this.section.updatedLabel
         })
 
         // Avoid OrcaGroupedCard @BuilderParam closure capture inside dynamic lists.
@@ -653,6 +646,7 @@ struct UsageSectionBlock {
         .backgroundColor($r('app.color.orca_card'))
         .borderRadius(OrcaRadius.CARD)
         .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .attributeModifier(orcaPointLight('card'))
         .clip(true)
       }
       .width('100%')
@@ -748,6 +742,50 @@ export struct UsageTabView {
   @Computed
   get stats(): HomeStatsSummaryView | null {
     return this.store.usageStore.getStatsSummary();
+  }
+
+  @Computed
+  get managedDataSections(): ManagedDataProviderSection[] {
+    const rev = this.store.usageStore.revision;
+    if (rev < 0 || !this.activeHostId) {
+      return [];
+    }
+    return this.store.usageStore.getManagedDataSections(this.activeHostId);
+  }
+
+  @Computed
+  get antigravityState(): AntigravityAccountsView | null {
+    const rev = this.store.usageStore.revision;
+    if (rev < 0 || !this.activeHostId) {
+      return null;
+    }
+    return this.store.usageStore.getAntigravityState(this.activeHostId);
+  }
+
+  private async handleSwitchDataAccount(provider: 'opencode' | 'devin', accountId: string | null): Promise<void> {
+    if (!this.activeHostId || !this.isHostConnected(this.activeHostId)) {
+      return;
+    }
+    this.store.kits?.haptics.impact('selection');
+    const err = await this.store.usageStore.selectDataAccount(this.activeHostId, provider, accountId);
+    if (err) {
+      showToastMessage(err, 2200, this.getUIContext());
+    } else {
+      this.store.kits?.haptics.notify('success');
+    }
+  }
+
+  private async handleSwitchAntigravityAccount(accountId: string): Promise<void> {
+    if (!this.activeHostId || !this.isHostConnected(this.activeHostId)) {
+      return;
+    }
+    this.store.kits?.haptics.impact('selection');
+    const err = await this.store.usageStore.selectAntigravityAccount(this.activeHostId, accountId);
+    if (err) {
+      showToastMessage(err, 2200, this.getUIContext());
+    } else {
+      this.store.kits?.haptics.notify('success');
+    }
   }
 
   private startClockTimer(): void {
@@ -865,6 +903,7 @@ export struct UsageTabView {
             .borderRadius(OrcaRadius.PILL)
             .backgroundColor($r('app.color.orca_card'))
             .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .attributeModifier(orcaPointLight('pill'))
             .responseRegion({ x: 0, y: -4, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .alignItems(VerticalAlign.Center)
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
@@ -907,6 +946,7 @@ export struct UsageTabView {
       .borderRadius(OrcaRadius.PILL)
       .backgroundColor($r('app.color.orca_card'))
       .border({ width: 0.5, color: $r('app.color.orca_border') })
+      .attributeModifier(orcaPointLight('pill'))
 
       if (this.activeHost() !== null) {
         OrcaIconButton({
@@ -1011,6 +1051,199 @@ export struct UsageTabView {
   }
 
   @Builder
+  private managedDataAccountRow(
+    provider: 'opencode' | 'devin',
+    accountId: string | null,
+    title: string,
+    subtitle: string,
+    active: boolean,
+    showDivider: boolean
+  ) {
+    Column() {
+      if (showDivider) {
+        Divider()
+          .color($r('app.color.orca_separator'))
+          .strokeWidth(0.5)
+          .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
+      }
+      Row({ space: OrcaSpacing.MD }) {
+        Column({ space: OrcaSpacing.XXS }) {
+          Text(this.store.maskText(title))
+            .fontSize($r('app.float.orca_rowtitle_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_foreground'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (subtitle) {
+            Text(this.store.maskText(subtitle))
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontColor($r('app.color.orca_muted'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        if (this.store.usageStore.switchingKey === `data:${provider}:${accountId ?? 'default'}`) {
+          LoadingProgress()
+            .width(16)
+            .height(16)
+            .color($r('app.color.orca_blue'))
+        } else if (active) {
+          OrcaStatusPill({
+            label: t('home.usage.active'),
+            tone: 'done'
+          })
+        } else {
+          Text('Use')
+            .fontSize($r('app.float.orca_badge_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_blue'))
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(OrcaRadius.PILL)
+            .backgroundColor($r('app.color.orca_accent'))
+        }
+      }
+      .width('100%')
+      .padding({
+        left: responsiveCardPadding(this.effectiveBreakpoint()),
+        right: responsiveCardPadding(this.effectiveBreakpoint()),
+        top: 12,
+        bottom: 12
+      })
+      .alignItems(VerticalAlign.Center)
+      .attributeModifier(orcaPointLight('row'))
+      .onClick(() => {
+        if (!active && !this.store.usageStore.switchingKey) {
+          void this.handleSwitchDataAccount(provider, accountId);
+        }
+      })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private extraAccountSwitchers() {
+    if (this.managedDataSections.length > 0 || (this.antigravityState !== null && this.antigravityState.accounts.length > 0)) {
+      Column({ space: OrcaSpacing.MD }) {
+        ForEach(this.managedDataSections, (section: ManagedDataProviderSection) => {
+          Column({ space: 0 }) {
+            SectionHeaderView({ title: section.title })
+            Column() {
+              this.managedDataAccountRow(
+                section.provider,
+                null,
+                t('accounts.screen.default'),
+                t('accounts.screen.agentLogin'),
+                section.activeAccountId === null,
+                false
+              )
+              ForEach(section.accounts, (acct: ManagedDataAccountItem) => {
+                this.managedDataAccountRow(
+                  section.provider,
+                  acct.id,
+                  acct.label,
+                  acct.subtitle,
+                  acct.active,
+                  true
+                )
+              }, (acct: ManagedDataAccountItem) => `${section.provider}:${acct.id}:${acct.active ? 1 : 0}`)
+            }
+            .width('100%')
+            .backgroundColor($r('app.color.orca_card'))
+            .borderRadius(OrcaRadius.CARD)
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .attributeModifier(orcaPointLight('card'))
+            .clip(true)
+          }
+          .width('100%')
+        }, (section: ManagedDataProviderSection) => `data-sec:${section.provider}:${section.activeAccountId ?? 'default'}`)
+
+        if (this.antigravityState !== null && this.antigravityState.accounts.length > 0) {
+          Column({ space: 0 }) {
+            SectionHeaderView({ title: 'Antigravity' })
+            Column() {
+              ForEach(this.antigravityState.accounts, (acct: AntigravityAccountItem, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    Divider()
+                      .color($r('app.color.orca_separator'))
+                      .strokeWidth(0.5)
+                      .margin({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
+                  }
+                  Row({ space: OrcaSpacing.MD }) {
+                    Column({ space: OrcaSpacing.XXS }) {
+                      Text(this.store.maskText(acct.title))
+                        .fontSize($r('app.float.orca_rowtitle_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_foreground'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (acct.subtitle) {
+                        Text(this.store.maskText(acct.subtitle))
+                          .fontSize($r('app.float.orca_meta_size'))
+                          .fontColor($r('app.color.orca_muted'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                    }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+
+                    if (this.store.usageStore.switchingKey === `antigravity:${acct.id}`) {
+                      LoadingProgress()
+                        .width(16)
+                        .height(16)
+                        .color($r('app.color.orca_blue'))
+                    } else if (acct.active) {
+                      OrcaStatusPill({
+                        label: t('home.usage.active'),
+                        tone: 'done'
+                      })
+                    } else {
+                      Text('Use')
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_blue'))
+                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                        .borderRadius(OrcaRadius.PILL)
+                        .backgroundColor($r('app.color.orca_accent'))
+                    }
+                  }
+                  .width('100%')
+                  .padding({
+                    left: responsiveCardPadding(this.effectiveBreakpoint()),
+                    right: responsiveCardPadding(this.effectiveBreakpoint()),
+                    top: 12,
+                    bottom: 12
+                  })
+                  .alignItems(VerticalAlign.Center)
+                  .attributeModifier(orcaPointLight('row'))
+                  .onClick(() => {
+                    if (!acct.active && !this.store.usageStore.switchingKey) {
+                      void this.handleSwitchAntigravityAccount(acct.id);
+                    }
+                  })
+                }
+                .width('100%')
+              }, (acct: AntigravityAccountItem) => `agy:${acct.id}:${acct.active ? 1 : 0}`)
+            }
+            .width('100%')
+            .backgroundColor($r('app.color.orca_card'))
+            .borderRadius(OrcaRadius.CARD)
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .attributeModifier(orcaPointLight('card'))
+            .clip(true)
+          }
+          .width('100%')
+        }
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
   private hostUsageContent() {
     if (this.store.hosts.length === 0) {
       EmptyStateView({
@@ -1061,7 +1294,11 @@ export struct UsageTabView {
         }
       })
         .margin({ top: OrcaSpacing.XL })
-    } else if (this.projection.sections.length === 0) {
+    } else if (
+      this.projection.sections.length === 0 &&
+      this.managedDataSections.length === 0 &&
+      (this.antigravityState === null || this.antigravityState.accounts.length === 0)
+    ) {
       EmptyStateView({
         symbolIcon: OrcaIcons.USAGE,
         title: t('home.usage.emptyTitle'),
@@ -1083,6 +1320,8 @@ export struct UsageTabView {
             fallbackBreakpoint: this.effectiveBreakpoint()
           })
         }, (section: UsageSectionView) => `${this.activeHostId}:${section.id}`)
+
+        this.extraAccountSwitchers()
       }
       .width('100%')
     }

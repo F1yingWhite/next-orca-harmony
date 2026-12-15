@@ -7,13 +7,13 @@ import { BreakpointType } from '../../navigation/Routes';
 import { TerminalCustomKey } from '../../persistence/settings-store';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { OrcaToggleRow } from '../../ui/OrcaFormRows';
+import { orcaImmersiveSurface, orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import { BANNER_TRANSITION, SPRING_SNAPPY } from '../../ui/OrcaMotion';
 import { OrcaTextField } from '../../ui/OrcaPrimitives';
 import {
   OrcaFeedback,
   OrcaIconSize,
   OrcaRadius,
-  OrcaShadow,
   OrcaSpacing,
   OrcaTouch,
   OrcaTypography
@@ -33,6 +33,8 @@ const MODIFIER_GLOW_SHADOW: ShadowOptions = {
   offsetY: 0
 };
 const NO_SHADOW: ShadowOptions = { radius: 0, color: Color.Transparent };
+// Zero-width sentinel lets live character-by-character mode detect Backspace cleanly.
+const LIVE_INPUT_SENTINEL = '\u200b';
 
 const PERSISTENT_SHORTCUT_KEYS: string[] = [
   'ctrl',
@@ -131,6 +133,7 @@ export struct TerminalKeyDock {
   @Local private shiftActive: boolean = false;
   @Local private altActive: boolean = false;
   @Local private keyboardOpen: boolean = false;
+  @Local private liveInputMode: boolean = false;
   @Local private ephemeralInput: string = '';
   @Local private keyboardBounceTrigger: number = 0;
   @Local private customFormOpen: boolean = false;
@@ -240,7 +243,7 @@ export struct TerminalKeyDock {
 
   @Monitor('hostId', 'terminalHandle')
   private resetTerminalInput(): void {
-    this.ephemeralInput = '';
+    this.ephemeralInput = this.liveInputMode ? LIVE_INPUT_SENTINEL : '';
     this.clearModifiers();
     this.dpadOpen = false;
     if (this.keyboardOpen) {
@@ -264,6 +267,9 @@ export struct TerminalKeyDock {
     }
     this.focusingKeyboard = true;
     this.keyboardOpen = true;
+    if (this.liveInputMode && this.ephemeralInput.length === 0) {
+      this.ephemeralInput = LIVE_INPUT_SENTINEL;
+    }
     this.onKeyboardVisibleChange(true);
     clearTimeout(this.focusGuardTimer);
     clearTimeout(this.focusRequestTimer);
@@ -349,11 +355,28 @@ export struct TerminalKeyDock {
   private ephemeralPlaceholder(): string {
     const prefix = this.activeModifierPrefix();
     if (!prefix) {
-      return t('terminal.keyDock.commandPlaceholder');
+      return this.liveInputMode
+        ? 'Live input (keys sent immediately)…'
+        : t('terminal.keyDock.commandPlaceholder');
     }
     const params: I18nParams = {};
     params['prefix'] = prefix;
     return t('terminal.keyDock.armedPlaceholder', params);
+  }
+
+  private toggleLiveInputMode(): void {
+    this.onHapticTap();
+    const nextLive = !this.liveInputMode;
+    this.liveInputMode = nextLive;
+    if (nextLive) {
+      const pending = this.ephemeralInput.replace(/\u200b/g, '');
+      if (pending.length > 0 && this.canAcceptText()) {
+        this.onSendSequence(pending);
+      }
+      this.ephemeralInput = LIVE_INPUT_SENTINEL;
+    } else {
+      this.ephemeralInput = this.ephemeralInput.replace(/\u200b/g, '');
+    }
   }
 
   private deleteShortcutA11y(label: string): string {
@@ -449,6 +472,49 @@ export struct TerminalKeyDock {
   }
 
   private handleEphemeralInputChange(value: string): void {
+    if (this.liveInputMode) {
+      if (value === LIVE_INPUT_SENTINEL) {
+        this.ephemeralInput = LIVE_INPUT_SENTINEL;
+        return;
+      }
+      if (value.length === 0) {
+        if (this.canAcceptText()) {
+          this.onSendSequence('\x7f');
+        }
+        this.ephemeralInput = LIVE_INPUT_SENTINEL;
+        return;
+      }
+      const delta = value.replace(/\u200b/g, '');
+      this.ephemeralInput = LIVE_INPUT_SENTINEL;
+      if (delta.length === 0) {
+        return;
+      }
+      if (!this.canAcceptText()) {
+        this.onError(t('terminal.keyDock.desktopDisconnected'));
+        return;
+      }
+      if ((this.ctrlActive || this.shiftActive || this.altActive) && delta.length === 1) {
+        const effectiveChar = this.shiftActive ? this.applyShiftToChar(delta) : delta;
+        if (this.ctrlActive || this.altActive) {
+          const combo = phoneKey(effectiveChar, this.ctrlActive, this.altActive);
+          if (combo.bytes) {
+            this.clearModifiers();
+            this.onHapticTap();
+            this.onSendSequence(combo.bytes);
+            return;
+          }
+        } else if (this.shiftActive) {
+          this.clearModifiers();
+          this.onHapticTap();
+          this.onSendSequence(effectiveChar);
+          return;
+        }
+      }
+      const normalized = delta.replace(/\r?\n/g, '\r');
+      this.onSendSequence(normalized);
+      return;
+    }
+
     if (
       (this.ctrlActive || this.shiftActive || this.altActive) &&
       value.startsWith(this.ephemeralInput) &&
@@ -476,6 +542,15 @@ export struct TerminalKeyDock {
 
   private submitEphemeralInput(): void {
     this.onHapticTap();
+    if (this.liveInputMode) {
+      if (!this.canAcceptText()) {
+        this.onError(t('terminal.keyDock.desktopDisconnected'));
+        return;
+      }
+      this.ephemeralInput = LIVE_INPUT_SENTINEL;
+      this.onSendSequence('\r');
+      return;
+    }
     if (this.ephemeralInput.length > 0) {
       if (!this.canAcceptText()) {
         this.onError(t('terminal.keyDock.desktopDisconnected'));
@@ -564,6 +639,9 @@ export struct TerminalKeyDock {
                 color: this.isModifierActive(id) ? $r('app.color.orca_blue') : $r('app.color.orca_border')
               })
               .shadow(this.isModifierActive(id) ? MODIFIER_GLOW_SHADOW : NO_SHADOW)
+              .attributeModifier(
+                this.isModifierActive(id) ? orcaPointLight('pill', 'working') : orcaPointLight('pill')
+              )
               .stateEffect(false)
               .stateStyles({
                 normal: { .opacity(1) },
@@ -643,6 +721,35 @@ export struct TerminalKeyDock {
 
       if (this.keyboardOpen) {
         Row({ space: OrcaSpacing.XSM }) {
+          Button(this.liveInputMode ? 'Live' : 'Line', { type: ButtonType.Capsule })
+            .height(OrcaTouch.ICON_BUTTON)
+            .padding({ left: 10, right: 10 })
+            .fontSize($r('app.float.orca_badge_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(
+              this.liveInputMode
+                ? $r('app.color.orca_button_primary_fg')
+                : $r('app.color.orca_foreground')
+            )
+            .backgroundColor(
+              this.liveInputMode
+                ? $r('app.color.orca_blue')
+                : $r('app.color.orca_composer_control')
+            )
+            .border({
+              width: this.liveInputMode ? 1 : 0.5,
+              color: this.liveInputMode ? $r('app.color.orca_blue') : $r('app.color.orca_border')
+            })
+            .attributeModifier(
+              this.liveInputMode ? orcaPointLight('pill', 'working') : orcaPointLight('pill')
+            )
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .hoverEffect(HoverEffect.Scale)
+            .focusable(false)
+            .maxFontScale(1.2)
+            .accessibilityText(this.liveInputMode ? 'Live character input mode' : 'Line buffered input mode')
+            .onClick(() => this.toggleLiveInputMode())
+
           TextArea({
             controller: this.inputController,
             text: this.ephemeralInput,
@@ -667,7 +774,7 @@ export struct TerminalKeyDock {
               }
             })
 
-          if (this.ephemeralInput.length > 0) {
+          if (!this.liveInputMode && this.ephemeralInput.length > 0) {
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.arrow_up'))
                 .fontSize(OrcaIconSize.LG)
@@ -706,10 +813,7 @@ export struct TerminalKeyDock {
         .alignItems(VerticalAlign.Bottom)
         .padding({ left: 10, right: OrcaSpacing.XSM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
         .borderRadius(OrcaRadius.CARD)
-        .backgroundColor(Color.Transparent)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
-        .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
-        .shadow(OrcaShadow.HAIRLINE)
+        .attributeModifier(orcaImmersiveSurface('composer', false, 'pill'))
         .transition(BANNER_TRANSITION)
       }
 
@@ -967,10 +1071,7 @@ export struct TerminalKeyDock {
         .width('100%')
         .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 10, bottom: OrcaSpacing.SM })
         .borderRadius(OrcaRadius.CARD)
-        .backgroundColor(Color.Transparent)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
-        .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
-        .shadow(OrcaShadow.RAISED)
+        .attributeModifier(orcaImmersiveSurface('card', false, 'pill'))
         .alignItems(HorizontalAlign.Start)
         .transition(
           TransitionEffect.OPACITY
@@ -1065,6 +1166,9 @@ export struct TerminalKeyDock {
                     color: this.isModifierActive(id) ? $r('app.color.orca_blue') : $r('app.color.orca_border')
                   })
                   .shadow(this.isModifierActive(id) ? MODIFIER_GLOW_SHADOW : NO_SHADOW)
+                  .attributeModifier(
+                    this.isModifierActive(id) ? orcaPointLight('pill', 'working') : orcaPointLight('pill')
+                  )
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
                   .hoverEffect(HoverEffect.Scale)
                   .maxFontScale(1.25)
@@ -1166,10 +1270,7 @@ export struct TerminalKeyDock {
       .constraintSize({ maxWidth: '100%' })
       .padding({ left: OrcaSpacing.XSM, right: OrcaSpacing.XSM, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
       .borderRadius(OrcaRadius.FLOATING)
-      .backgroundColor(Color.Transparent)
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
-      .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
-      .shadow(OrcaShadow.RAISED)
+      .attributeModifier(orcaImmersiveSurface('bar', false, 'pill'))
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)

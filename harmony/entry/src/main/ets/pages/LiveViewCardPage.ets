@@ -155,6 +155,32 @@ struct LiveViewCardPage {
     return this.isDark() ? '#4D2563EB' : '#1A225BE3';
   }
 
+  private badgeBorderForPhase(phase: string): string {
+    if (phase === 'approval') {
+      return this.isDark() ? '#73FBBF24' : '#4DEA580C';
+    }
+    if (phase === 'error') {
+      return this.isDark() ? '#73F87171' : '#4DE40014';
+    }
+    if (phase === 'completed') {
+      return this.isDark() ? '#6634D399' : '#40147638';
+    }
+    return this.isDark() ? '#6660A5FA' : '#40225BE3';
+  }
+
+  private dotHaloForPhase(phase: string): string {
+    if (phase === 'approval') {
+      return this.isDark() ? '#4DFBBF24' : '#33EA580C';
+    }
+    if (phase === 'error') {
+      return this.isDark() ? '#4DF87171' : '#33E40014';
+    }
+    if (phase === 'completed') {
+      return this.isDark() ? '#4034D399' : '#26147638';
+    }
+    return this.isDark() ? '#4D60A5FA' : '#2E225BE3';
+  }
+
   private dotColorForPhase(phase: string): string {
     if (phase === 'approval') {
       return this.isDark() ? '#FFFBBF24' : '#FFEA580C';
@@ -313,12 +339,23 @@ struct LiveViewCardPage {
           this.parsedSessionRows(),
           (row: LiveViewCardSessionRow, idx: number) => {
             Row({ space: 6 }) {
-              Row()
-                .width(6)
-                .height(6)
-                .borderRadius(999)
-                .backgroundColor(this.dotColorForPhase(row.p))
-                .flexShrink(0)
+              Stack({ alignContent: Alignment.Center }) {
+                if (row.p === 'approval' || row.p === 'running') {
+                  Row()
+                    .width(10)
+                    .height(10)
+                    .borderRadius(999)
+                    .backgroundColor(this.dotHaloForPhase(row.p))
+                }
+                Row()
+                  .width(6)
+                  .height(6)
+                  .borderRadius(999)
+                  .backgroundColor(this.dotColorForPhase(row.p))
+              }
+              .width(10)
+              .height(10)
+              .flexShrink(0)
 
               Text(row.t)
                 .fontSize(12)
@@ -347,6 +384,7 @@ struct LiveViewCardPage {
                 .maxFontScale(1.15)
                 .fontColor(this.badgeTextColorForPhase(row.p))
                 .backgroundColor(this.badgeBgForPhase(row.p))
+                .border({ width: 0.5, color: this.badgeBorderForPhase(row.p) })
                 .padding({ left: 6, right: 6, top: 1, bottom: 1 })
                 .borderRadius(999)
                 .maxLines(1)
@@ -356,6 +394,7 @@ struct LiveViewCardPage {
                 Text(`+${this.effectiveOverflowCount()}`)
                   .fontSize(10)
                   .fontWeight(FontWeight.Medium)
+                  .fontFeature('"tnum" 1')
                   .maxFontScale(1.15)
                   .fontColor(this.resolvedMutedColor())
                   .backgroundColor(this.resolvedTrackColor())
@@ -369,13 +408,18 @@ struct LiveViewCardPage {
             .alignItems(VerticalAlign.Center)
             .backgroundColor(
               row.p === 'approval'
-                ? (this.isDark() ? '#26EA580C' : '#14EA580C')
+                ? (this.isDark() ? '#29EA580C' : '#14EA580C')
                 : Color.Transparent
             )
-            .borderRadius(row.p === 'approval' ? 8 : 0)
+            .border(
+              row.p === 'approval'
+                ? { width: 0.75, color: this.badgeBorderForPhase('approval') }
+                : { width: 0 }
+            )
+            .borderRadius(row.p === 'approval' ? 9 : 0)
             .padding(
               row.p === 'approval'
-                ? { left: 6, right: 6, top: 2, bottom: 2 }
+                ? { left: 6, right: 6, top: 2.5, bottom: 2.5 }
                 : { left: 2, right: 2, top: 1, bottom: 1 }
             )
           },
@@ -396,11 +440,23 @@ struct LiveViewCardPage {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
           Row({ space: 5 }) {
-            Row()
-              .width(6)
-              .height(6)
-              .borderRadius(999)
-              .backgroundColor(this.dotColorForPhase(this.phase))
+            Stack({ alignContent: Alignment.Center }) {
+              if (this.phase === 'approval' || this.phase === 'running') {
+                Row()
+                  .width(10)
+                  .height(10)
+                  .borderRadius(999)
+                  .backgroundColor(this.dotHaloForPhase(this.phase))
+              }
+              Row()
+                .width(6)
+                .height(6)
+                .borderRadius(999)
+                .backgroundColor(this.dotColorForPhase(this.phase))
+            }
+            .width(10)
+            .height(10)
+            .flexShrink(0)
 
             Text(this.phaseLabel)
               .fontSize(11)
@@ -409,13 +465,15 @@ struct LiveViewCardPage {
               .fontColor(this.badgeTextColorForPhase(this.phase))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ minWidth: 0 })
           }
           .backgroundColor(this.badgeBgForPhase(this.phase))
-          .padding({ left: 8, right: 9, top: 3, bottom: 3 })
+          .border({ width: 0.5, color: this.badgeBorderForPhase(this.phase) })
+          .padding({ left: 7, right: 9, top: 3, bottom: 3 })
           .borderRadius(999)
           .alignItems(VerticalAlign.Center)
           .flexShrink(0)
-          .constraintSize({ maxWidth: '42%' })
+          .constraintSize({ maxWidth: '44%' })
 
           Text(this.agentName || 'PodPilot')
             .fontSize(13)
@@ -453,6 +511,7 @@ struct LiveViewCardPage {
             Text(`${this.resolvedProgress()}%`)
               .fontSize(11)
               .fontWeight(FontWeight.Medium)
+              .fontFeature('"tnum" 1')
               .maxFontScale(1.15)
               .fontColor(this.resolvedMutedColor())
               .maxLines(1)

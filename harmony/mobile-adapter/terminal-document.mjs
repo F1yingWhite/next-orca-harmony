@@ -21,7 +21,19 @@ export async function terminalDocument(root) {
     bundle: true,
     format: 'esm',
     write: false,
-    logLevel: 'silent'
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'harmony-locale-catalog',
+        setup(b) {
+          b.onResolve({ filter: /^\.\/locale-catalog-imports$/ }, (a) =>
+            a.importer.endsWith('/mobile/src/i18n/mobile-i18n.ts')
+              ? { path: resolve(import.meta.dirname, 'locale-catalog.ts') }
+              : undefined
+          )
+        }
+      }
+    ]
   })
   const module = await import(
     `data:text/javascript;base64,${Buffer.from(document.outputFiles[0].contents).toString('base64')}`

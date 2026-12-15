@@ -2,6 +2,7 @@ import { fetchBotsListDeduped } from './bot-list-reader';
 import {
   BotHostMeta,
   botRows,
+  BotRowsExtras,
   HomeRow
 } from '../mobile/orca-mobile';
 import { appLog } from '../platform/diagnostic-log-service';
@@ -21,7 +22,9 @@ import {
   BotNotificationsPatchBase,
   BotSettingsData,
   BotSettingsPatch,
+  BotSnoozePreset,
   BotWorkspaceTarget,
+  computeBotSnoozeUntil,
   CreateBotInput,
   createHostBot,
   decideBotAccessRequest,
@@ -37,6 +40,8 @@ import {
   loadBotDetailSnapshot,
   loadBotItems,
   loadBotWorkspaceTarget,
+  markBotChatsSeen,
+  markBotItemsOpened,
   openBotHomeChat,
   readBotItemDetail,
   readBotItemOpenAsk,
@@ -62,7 +67,9 @@ export {
   BotNotificationsPatchBase,
   BotSettingsData,
   BotSettingsPatch,
+  BotSnoozePreset,
   BotWorkspaceTarget,
+  computeBotSnoozeUntil,
   CreateBotInput,
   createHostBot,
   decideBotAccessRequest,
@@ -78,6 +85,8 @@ export {
   loadBotDetailSnapshot,
   loadBotItems,
   loadBotWorkspaceTarget,
+  markBotChatsSeen,
+  markBotItemsOpened,
   openBotHomeChat,
   readBotItemDetail,
   readBotItemOpenAsk,
@@ -102,14 +111,91 @@ export async function homeRows(
   return loadHostBots(client, workspaces, hostMeta);
 }
 
+function buildOwnByBot(rawOwn: Record<string, Object>): Record<string, object> | undefined {
+  const chatsMap = rawOwn['chats'] as Record<string, Object> | undefined;
+  const othersMap = rawOwn['othersWork'] as Record<string, Object> | undefined;
+  const botIds: Set<string> = new Set();
+  if (chatsMap && typeof chatsMap === 'object' && !Array.isArray(chatsMap)) {
+    const keys = Object.keys(chatsMap);
+    for (let i = 0; i < keys.length; i++) {
+      botIds.add(keys[i]);
+    }
+  }
+  if (othersMap && typeof othersMap === 'object' && !Array.isArray(othersMap)) {
+    const keys = Object.keys(othersMap);
+    for (let i = 0; i < keys.length; i++) {
+      botIds.add(keys[i]);
+    }
+  }
+  if (botIds.size === 0) {
+    return undefined;
+  }
+  const ownByBot: Record<string, object> = {};
+  botIds.forEach((botId: string) => {
+    const entry: Record<string, Object> = {};
+    if (chatsMap && Array.isArray(chatsMap[botId])) {
+      entry['chats'] = chatsMap[botId];
+    }
+    if (othersMap && othersMap[botId] && typeof othersMap[botId] === 'object') {
+      entry['others'] = othersMap[botId];
+    }
+    ownByBot[botId] = entry as object;
+  });
+  return ownByBot;
+}
+
+async function readHostBotsExtras(client: DirectTransport, offline: boolean): Promise<BotRowsExtras | undefined> {
+  if (offline || !client.isAuthenticated()) {
+    return undefined;
+  }
+  const emptyParams: Record<string, Object> = {};
+  const ownTask = async (): Promise<Record<string, object> | undefined> => {
+    try {
+      const raw = readResult(await client.request('bots.chats.own', emptyParams));
+      return buildOwnByBot(raw);
+    } catch {
+      return undefined;
+    }
+  };
+  const accessTask = async (): Promise<object[] | undefined> => {
+    try {
+      const raw = readResult(await client.request('bots.access.list'));
+      const list = Array.isArray(raw['value'])
+        ? raw['value'] as Object[]
+        : (Array.isArray(raw['requests']) ? raw['requests'] as Object[] : []);
+      return list.length > 0 ? (list as object[]) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const settled = await Promise.all([ownTask(), accessTask()]);
+  const ownByBot = settled[0];
+  const accessRequests = settled[1];
+  if (!ownByBot && !accessRequests) {
+    return undefined;
+  }
+  const extras: BotRowsExtras = {};
+  if (ownByBot) {
+    extras.ownByBot = ownByBot;
+  }
+  if (accessRequests) {
+    extras.accessRequests = accessRequests;
+  }
+  return extras;
+}
+
 export async function loadHostBots(
   client: DirectTransport,
   workspaces?: object[],
   hostMeta?: BotHostMeta,
   force: boolean = false
 ): Promise<HomeRow[]> {
-  const result = await fetchBotsListDeduped(client, force);
-  return botRows(result, workspaces, hostMeta);
+  const isOffline = hostMeta?.offline === true;
+  const settled = await Promise.all([
+    fetchBotsListDeduped(client, force),
+    readHostBotsExtras(client, isOffline)
+  ]);
+  return botRows(settled[0], workspaces, hostMeta, settled[1]);
 }
 
 class BotPicture {
@@ -242,6 +328,7 @@ export function cloneHomeRowWithAvatarUri(row: HomeRow, avatarUri: string): Home
     workers: row.workers,
     desktopName: row.desktopName,
     executionHost: row.executionHost,
+    executionHostId: row.executionHostId,
     asking: row.asking,
     dot: row.dot,
     stale: row.stale,
@@ -325,16 +412,18 @@ export async function loadBotPictures(
   await Promise.all(
     targets.map(async (target: BotPictureTarget): Promise<void> => {
       const key = `${target.botId}:${target.version}`;
-      let req = inFlight.get(key);
-      if (!req) {
-        req = enqueuePictureRead(client, target.botId, target.version).finally(() => {
-          if (inFlight.get(key) === req) {
+      let existing = inFlight.get(key);
+      if (!existing) {
+        const created: Promise<string | null> = enqueuePictureRead(client, target.botId, target.version).finally(() => {
+          if (inFlight.get(key) === created) {
             inFlight.delete(key);
           }
         });
-        inFlight.set(key, req);
+        inFlight.set(key, created);
+        existing = created;
       }
-      const uri = await req;
+      const pendingRequest: Promise<string | null> = existing;
+      const uri = await pendingRequest;
       if (!uri) {
         return;
       }

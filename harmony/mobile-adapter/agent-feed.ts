@@ -18,8 +18,10 @@ import {
 } from '../../mobile/src/agents/agent-list-rows'
 import {
   homeAgentEntries,
+  type HomeAgentEntry,
   type HostWorktreeInfo
 } from '../../mobile/src/worktree/catalog/home-worktree-info'
+import type { ExecutionHostId } from '../../src/shared/execution-host/execution-host'
 import { agentListTitle, agentListPreview } from '../../mobile/src/agents/agent-list-row-text'
 import { translate } from '../../mobile/src/i18n/mobile-i18n'
 
@@ -65,6 +67,46 @@ function convertPendingActivity(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+type RelayedWorkspaceInput = Parameters<typeof homeAgentEntries>[0][number] & {
+  executionHost?: unknown
+  executionHostId?: unknown
+  hostId?: unknown
+}
+
+function executionHostOfWorkspace(
+  workspace: RelayedWorkspaceInput
+): Readonly<{ id: ExecutionHostId; label: string }> | undefined {
+  const rawId =
+    typeof workspace.executionHostId === 'string' &&
+    workspace.executionHostId.startsWith('runtime:')
+      ? workspace.executionHostId
+      : typeof workspace.hostId === 'string' && workspace.hostId.startsWith('runtime:')
+        ? workspace.hostId
+        : ''
+  if (!rawId) {
+    return undefined
+  }
+  const label =
+    typeof workspace.executionHost === 'string' && workspace.executionHost.trim().length > 0
+      ? workspace.executionHost.trim()
+      : rawId
+  return { id: rawId as ExecutionHostId, label }
+}
+
+function workspaceAgentEntries(
+  workspaces: Parameters<typeof homeAgentEntries>[0]
+): HomeAgentEntry[] {
+  const out: HomeAgentEntry[] = []
+  for (const ws of workspaces) {
+    const executionHost = executionHostOfWorkspace(ws as RelayedWorkspaceInput)
+    const entries = homeAgentEntries([ws])
+    for (const entry of entries) {
+      out.push(executionHost ? { ...entry, executionHost } : entry)
+    }
+  }
+  return out
+}
+
 function agentListInput(
   catalogs: AdapterFeedCatalog[],
   pendingActivity?: PendingActivityInput
@@ -74,7 +116,7 @@ function agentListInput(
   for (const catalog of catalogs) {
     const { id, workspaces } = catalog
     const connected = catalog.connected !== false
-    const entries = homeAgentEntries(workspaces)
+    const entries = workspaceAgentEntries(workspaces)
     hostStates[id] = connected ? 'connected' : 'disconnected'
     worktreeInfo[id] = connected
       ? {
@@ -113,6 +155,10 @@ function agentRowStateWord(row: AgentListRow): string {
     : agentStateLabel(row.dotState, translate)
 }
 
+function isRowUnread(row: AgentListRow): boolean {
+  return (row.unread ?? row.hostUnread) === true
+}
+
 function mapAgentRow(
   row: AgentListRow,
   group: string,
@@ -132,13 +178,14 @@ function mapAgentRow(
     hostId: row.hostId,
     desktopName: hostNames.get(row.hostId) ?? '',
     executionHost: row.entry.executionHost?.label ?? '',
+    executionHostId: row.entry.executionHost?.id ?? '',
     title: row.title,
     age: row.timeAt > 0 ? formatTimeAgo(row.timeAt, now, translate) : '',
     state: row.dotState,
     dot: row.dotState,
     stateWord,
     agentType: row.entry.agent.agentType ?? '',
-    unread: row.unread === true,
+    unread: isRowUnread(row),
     forked: row.forked,
     clearable: row.clearable,
     needsYou: isNeedsYou ? 1 : 0,
@@ -181,15 +228,21 @@ export function agentSections(
   })
   return list.sections.flatMap((section) => {
     const resolvedTitle =
-      section.title ??
-      (section.kind === 'desktop' && section.hostId ? hostNames.get(section.hostId) : undefined)
-    return [
-      ...section.rows.map((row) => ({
-        row,
-        group: section.kind === 'desktop' ? section.key : section.title ? section.key : section.kind
-      })),
-      ...(section.idleRows ?? []).map((row) => ({ row, group: 'idle' }))
-    ].map(({ row, group }) => mapAgentRow(row, group, resolvedTitle, hostNames, now))
+      section.kind === 'search'
+        ? undefined
+        : (section.title ??
+          (section.kind === 'desktop' && section.hostId
+            ? hostNames.get(section.hostId)
+            : undefined))
+    const group =
+      section.kind === 'search'
+        ? 'search'
+        : section.kind === 'desktop'
+          ? section.key
+          : section.title
+            ? section.key
+            : section.kind
+    return section.rows.map((row) => mapAgentRow(row, group, resolvedTitle, hostNames, now))
   })
 }
 
@@ -201,7 +254,7 @@ function activeFeedRowPriority(row: AgentListRow): number {
   if (group === 'needs-you') {
     return 0
   }
-  if (row.unread === true) {
+  if (isRowUnread(row)) {
     return 1
   }
   if (group === 'working') {
@@ -229,7 +282,7 @@ export function activeFeedRows(
         return false
       }
       const group = agentStatusGroup(row.dotState)
-      return group === 'needs-you' || group === 'working' || row.unread === true
+      return group === 'needs-you' || group === 'working' || isRowUnread(row)
     })
     .map(asTopLevel)
     .sort((a, b) => activeFeedRowPriority(a) - activeFeedRowPriority(b) || b.timeAt - a.timeAt)

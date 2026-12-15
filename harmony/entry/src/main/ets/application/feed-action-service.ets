@@ -737,6 +737,26 @@ function buildStripFromApproval(
   fence: number,
   approval: ApprovalCard
 ): FeedCardActionStrip {
+  if (approval.inlineAllowed === false || approval.options.length === 0) {
+    const openStrip = createEmptyStrip('running-controls', hostId);
+    openStrip.sessionId = sessionId;
+    openStrip.fence = fence;
+    openStrip.itemId = approval.itemId;
+    openStrip.revision = approval.revision;
+    openStrip.promptText = approval.title || approval.detail;
+    openStrip.supportsOpenChat = true;
+    openStrip.options = [
+      {
+        id: 'open-chat',
+        label: t('application.feedAction.openChat'),
+        detail: '',
+        tone: 'primary',
+        recommended: false,
+        selected: false
+      }
+    ];
+    return openStrip;
+  }
   const strip = createEmptyStrip('agent-approval', hostId);
   strip.sessionId = sessionId;
   strip.fence = fence;
@@ -1049,7 +1069,8 @@ export async function executeFeedQuickActionOnClient(
   option: FeedQuickActionOption,
   customText?: string,
   language: string = 'zh',
-  requestId?: string
+  requestId?: string,
+  hostCapabilities?: string[]
 ): Promise<FeedQuickExecuteResult> {
   void language;
   const strip = item.actionStrip;
@@ -1234,7 +1255,8 @@ export async function executeFeedQuickActionOnClient(
     try {
       await respondToBotItem(client, strip.botItemUid, 'comment', replyText, {
         questionId: questionId || undefined,
-        requestId: requestId || util.generateRandomUUID()
+        requestId: requestId || util.generateRandomUUID(),
+        hostCapabilities: hostCapabilities
       });
       return { ok: true };
     } catch (error) {

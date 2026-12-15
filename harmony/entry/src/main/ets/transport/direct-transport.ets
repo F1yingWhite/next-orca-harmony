@@ -1,6 +1,7 @@
 import {
   buildRequestStreamUnsubscribe,
   chatCapabilities,
+  readMobileStagedReply,
   TerminalUnreadableFrameResets,
   workerContract
 } from '../mobile/orca-mobile';
@@ -36,6 +37,9 @@ const CAPABILITY_ADVERT_RETRY_DELAY_MS = 600;
 const DEFAULT_RPC_TIMEOUT_MS = 30000;
 const STREAM_OPEN_TIMEOUT_MS = 15000;
 const DIRECT_ERROR_CLOSE_GRACE_MS = 250;
+const RUNTIME_RPC_REPLY_STAGED_CODE = 'reply_staged';
+const RUNTIME_RPC_READ_STAGED_REPLY_METHOD = 'rpc.stagedReply.read';
+const RUNTIME_RPC_STAGED_REPLY_CLIENT_CAPABILITY = 'rpc.staged-reply.v1';
 
 function shouldBypassSystemProxy(endpoint: string, pathHint?: ConnectionPath): boolean {
   if (pathHint === 'lan' || pathHint === 'tailscale') {
@@ -87,6 +91,7 @@ interface PendingRequest {
 interface ActiveStream {
   method: string;
   params: Object;
+  executionHost?: string;
   listener: StreamListener | null;
   timeout: number;
   subscriptionId: string | null;
@@ -181,6 +186,10 @@ export class DirectTransport implements PhysicalTransport {
       return 'connected';
     }
     return this.currentState;
+  }
+
+  getGeneration(): number {
+    return 0;
   }
 
   getReconnectAttempt(): number {
@@ -516,8 +525,17 @@ export class DirectTransport implements PhysicalTransport {
     return true;
   }
 
+  protected advertisedClientCapabilities(): string[] {
+    if (chatCapabilities.includes(RUNTIME_RPC_STAGED_REPLY_CLIENT_CAPABILITY)) {
+      return chatCapabilities;
+    }
+    return chatCapabilities.concat([RUNTIME_RPC_STAGED_REPLY_CLIENT_CAPABILITY]);
+  }
+
   protected async finishCapabilityAdvertisement(): Promise<void> {
-    const capabilityParams: Record<string, Object> = { 'clientCapabilities': chatCapabilities };
+    const capabilityParams: Record<string, Object> = {
+      'clientCapabilities': this.advertisedClientCapabilities()
+    };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const resp = await this.requestWithTimeout(
@@ -579,7 +597,7 @@ export class DirectTransport implements PhysicalTransport {
     }
   }
 
-  subscribe(method: string, params: Object, listener: StreamListener): string {
+  subscribe(method: string, params: Object, listener: StreamListener, executionHost?: string): string {
     if (!this.authenticated || !this.socket || !this.codec) {
       throw new RpcRefusal(t('transport.connection.desktopDisconnected'), 'disconnected', false);
     }
@@ -590,6 +608,9 @@ export class DirectTransport implements PhysicalTransport {
       'method': method,
       'params': params
     };
+    if (executionHost && executionHost.length > 0) {
+      request['executionHost'] = executionHost;
+    }
     const paramsRec = params as Record<string, Object>;
     const terminal = method === 'terminal.subscribe' && typeof paramsRec['terminal'] === 'string'
       ? paramsRec['terminal'] as string : null;
@@ -616,6 +637,7 @@ export class DirectTransport implements PhysicalTransport {
     const stream: ActiveStream = {
       method,
       params,
+      executionHost,
       listener,
       timeout,
       subscriptionId: null,
@@ -650,17 +672,82 @@ export class DirectTransport implements PhysicalTransport {
     return id;
   }
 
-  request(method: string, params?: Object, listener?: StreamListener, timeoutMs?: number): Promise<RpcResponse> {
+  request(
+    method: string,
+    params?: Object,
+    listener?: StreamListener,
+    timeoutMs?: number,
+    executionHost?: string
+  ): Promise<RpcResponse> {
     const resolvedTimeout = timeoutMs !== undefined && timeoutMs > 0 ? timeoutMs : DEFAULT_RPC_TIMEOUT_MS;
-    return this.requestWithTimeout(method, params, resolvedTimeout, listener, false);
+    return this.requestWithTimeout(method, params, resolvedTimeout, listener, false, executionHost);
   }
 
-  protected requestWithTimeout(
+  protected async requestWithTimeout(
     method: string,
     params: Object | undefined,
     timeoutMs: number,
     listener?: StreamListener,
-    isProbe: boolean = false
+    isProbe: boolean = false,
+    executionHost?: string
+  ): Promise<RpcResponse> {
+    const startedAt = Date.now();
+    const response = await this.sendSingleRequestWithTimeout(
+      method,
+      params,
+      timeoutMs,
+      listener,
+      isProbe,
+      executionHost
+    );
+    if (
+      !isProbe &&
+      !response.ok &&
+      response.error?.code === RUNTIME_RPC_REPLY_STAGED_CODE &&
+      method !== RUNTIME_RPC_READ_STAGED_REPLY_METHOD
+    ) {
+      const elapsed = Date.now() - startedAt;
+      const remainingMs = Math.max(1000, timeoutMs - elapsed);
+      const stagedOptions: Record<string, Object> = {
+        'timeoutMs': remainingMs,
+        'failWhenDisconnected': true
+      };
+      const stagedReply = await readMobileStagedReply(
+        response,
+        {
+          sendRequest: async (partMethod: string, partParams?: object, partOpts?: object): Promise<object> => {
+            let partTimeout = remainingMs;
+            if (partOpts && typeof partOpts === 'object') {
+              const rawTimeout = (partOpts as Record<string, Object>)['timeoutMs'];
+              if (typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0) {
+                partTimeout = rawTimeout;
+              }
+            }
+            return await this.sendSingleRequestWithTimeout(
+              partMethod,
+              partParams as Object | undefined,
+              partTimeout,
+              undefined,
+              false,
+              executionHost
+            );
+          }
+        },
+        stagedOptions,
+        RUNTIME_RPC_REPLY_STAGED_CODE
+      );
+      return stagedReply as RpcResponse;
+    }
+    return response;
+  }
+
+  private sendSingleRequestWithTimeout(
+    method: string,
+    params: Object | undefined,
+    timeoutMs: number,
+    listener?: StreamListener,
+    isProbe: boolean = false,
+    executionHost?: string
   ): Promise<RpcResponse> {
     if (!this.authenticated || !this.socket || !this.codec) {
       return Promise.reject(new RpcRefusal(t('transport.connection.desktopDisconnected'), 'disconnected', false));
@@ -671,6 +758,9 @@ export class DirectTransport implements PhysicalTransport {
       'deviceToken': this.offer!.deviceToken,
       'method': method
     };
+    if (executionHost && executionHost.length > 0) {
+      request['executionHost'] = executionHost;
+    }
     if (method === 'orchestration.approvalAnswer') {
       request['orchestrationContractVersion'] = workerContract;
     }
@@ -734,10 +824,10 @@ export class DirectTransport implements PhysicalTransport {
       }
       const unsubReq = buildRequestStreamUnsubscribe(stream.method, stream.params, requestId);
       if (unsubReq) {
-        await this.request(unsubReq.method, unsubReq.params as Object);
+        await this.request(unsubReq.method, unsubReq.params as Object, undefined, undefined, stream.executionHost);
       } else if (stream.subscriptionId && !stream.terminal) {
         const params: NotificationUnsubscribeParams = { subscriptionId: stream.subscriptionId };
-        await this.request('notifications.unsubscribe', params);
+        await this.request('notifications.unsubscribe', params, undefined, undefined, stream.executionHost);
       }
       return;
     }
@@ -894,7 +984,7 @@ export class DirectTransport implements PhysicalTransport {
               v: 2,
               transcriptHashB64: this.codec.transcriptHashB64(),
               deviceToken: this.offer!.deviceToken,
-              clientCapabilities: chatCapabilities
+              clientCapabilities: this.advertisedClientCapabilities()
             }
           : {
               type: 'e2ee_auth',

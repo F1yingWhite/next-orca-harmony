@@ -18,7 +18,19 @@
         "demoModeTitle": "演示模式",
         "demoModeSubtitle": "隐藏设备名称与 IP、过滤隐私会话，便于截屏演示",
         "diagnosticsTitle": "反馈与诊断",
-        "diagnosticsSubtitle": "问题反馈、日志导出、连接诊断与实况窗测试"
+        "diagnosticsSubtitle": "问题反馈、日志导出、连接诊断与实况窗测试",
+        "chatUi": "聊天界面",
+        "devicesAndWorkspaces": "设备与工作区",
+        "defaultAgentView": "智能体默认视图",
+        "securityAndSupport": "安全与支持"
+      },
+      "defaultAgentView": {
+        "title": "智能体默认视图",
+        "footer": "打开智能体会话时默认进入所选视图，也可在会话顶部随时切换。",
+        "chatTitle": "聊天界面",
+        "chatSubtitle": "阅读排版清晰的消息和代码。",
+        "tuiTitle": "TUI",
+        "tuiSubtitle": "在终端中操控智能体。"
       },
       "appearance": {
         "displayAndLanguage": "显示与语言"
@@ -57,7 +69,14 @@
         "liveViewEntitlementMissing": "未开通权限",
         "liveViewSystemDisabled": "系统未开启",
         "supported": "支持",
-        "unavailable": "未启用 / 权限受限"
+        "unavailable": "未启用 / 权限受限",
+        "channelsPartiallyDisabled": "部分系统通知展示通道已关闭，可能收不到横幅或锁屏提醒。",
+        "channelMaster": "总开关",
+        "channelBanner": "横幅",
+        "channelLockScreen": "锁屏",
+        "channelBadge": "角标",
+        "channelState": "{{label}}：{{state}}",
+        "enableBannerLockScreenHint": "建议开启“横幅”与“锁屏”通知，以确保后台审批与任务完成提醒及时触达。"
       },
       "security": {
         "title": "安全与生物识别",

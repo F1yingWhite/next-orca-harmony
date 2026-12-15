@@ -7,6 +7,8 @@ import {
   filterOpenBotChats,
   filterOpenBotItems,
   formatBotCountBadge,
+  markBotChatsSeen,
+  markBotItemsOpened,
   startBotSession
 } from '../../application/bot-management-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
@@ -128,8 +130,22 @@ export struct BotDetailScreen {
       } else if (!this.store.botDetailLoading && !this.store.botDetailSettings) {
         void this.store.loadBotDetail(hId, bId);
       }
+      if (this.activeTab === 0) {
+        this.markItemsTabOpened(hId, bId);
+      }
     }
     this.syncSettingsDraftIfNeeded();
+  }
+
+  private markItemsTabOpened(hostId: string, botId: string): void {
+    if (!hostId || !botId || !this.store.service) {
+      return;
+    }
+    const client = this.store.service.clientForExecutionHost(
+      hostId,
+      this.store.botDetailStore.activeBotExecutionHost
+    );
+    void markBotItemsOpened(client, botId);
   }
 
   @Monitor('trackedBotSettings')
@@ -245,7 +261,11 @@ export struct BotDetailScreen {
         if (host && !this.store.connectedIds.includes(hId)) {
           await this.store.service.openHost(host);
         }
-        const startedId = await startBotSession(this.store.service.client(hId), bId);
+        const botExecHost = row.executionHostId || this.store.botDetailStore.activeBotExecutionHost;
+        const startedId = await startBotSession(
+          this.store.service.clientForExecutionHost(hId, botExecHost),
+          bId
+        );
         if (startedId) {
           sessionId = startedId;
           void this.store.loadBotDetail(hId, bId);
@@ -262,6 +282,8 @@ export struct BotDetailScreen {
       workspace: row.workspace || (bId ? `bot:${bId}` : ''),
       pane: sessionId || row.pane || '',
       hostId: hId,
+      executionHost: row.executionHost,
+      executionHostId: row.executionHostId || this.store.botDetailStore.activeBotExecutionHost,
       botId: bId,
       botSession: sessionId,
       botAgent: row.botAgent || this.store.botDetailSettings?.agent || '',
@@ -272,6 +294,13 @@ export struct BotDetailScreen {
     };
 
     if (sessionId) {
+      if (hId && this.store.service) {
+        const seenClient = this.store.service.clientForExecutionHost(
+          hId,
+          targetRow.executionHostId ?? ''
+        );
+        void markBotChatsSeen(seenClient, [sessionId]);
+      }
       void this.store.openCatalogRow(targetRow);
       this.onOpenSession();
       return;
@@ -286,8 +315,9 @@ export struct BotDetailScreen {
       const host = this.store.hosts.find((item: PairedHost) => item.id === hId);
       if (host) {
         this.store.currentHost = host;
-        this.store.workspaces = this.store.hostCatalogs.get(host.id) ?? [];
+        this.store.workspaces = this.store.catalogStore.mergedHostWorkspaces(host.id);
         this.store.selectedWorkspace = targetRow.workspace;
+        this.store.selectedExecutionHost = targetRow.executionHostId ?? '';
         this.store.sessions = [];
         const paneKey = targetRow.pane || sessionId;
         const botTab = new SessionTab(
@@ -331,6 +361,8 @@ export struct BotDetailScreen {
       workspace: bId ? `bot:${bId}` : '',
       pane: '',
       hostId: hId,
+      executionHost: this.store.botDetailStore.activeBotRow?.executionHost,
+      executionHostId: this.store.botDetailStore.activeBotExecutionHost,
       botId: bId,
       botSession: '',
       botAgent: settings?.agent ?? '',
@@ -351,6 +383,8 @@ export struct BotDetailScreen {
       workspace: base?.workspace || (bId ? `bot:${bId}` : ''),
       pane: chat.id || base?.pane || '',
       hostId: hId,
+      executionHost: base?.executionHost,
+      executionHostId: base?.executionHostId || this.store.botDetailStore.activeBotExecutionHost,
       botId: bId,
       botSession: chat.id || base?.botSession || '',
       botAgent: this.store.botDetailSettings?.agent || base?.botAgent || '',
@@ -384,18 +418,23 @@ export struct BotDetailScreen {
     item: BotItemEntry,
     action: string,
     reply?: string,
-    requestId?: string
+    requestId?: string,
+    until?: number
   ): Promise<boolean> {
     const hId = this.effectiveHostId();
     const bId = this.effectiveBotId();
     systemKits.haptics.impact('medium');
     let extra: BotItemRespondExtra | undefined = undefined;
-    if (action === 'snooze') {
-      extra = { othersLastEventId: item.othersLastEventId || undefined };
+    if (action === 'snooze' || action === 'unsnooze') {
+      extra = {
+        othersLastEventId: item.othersLastEventId || undefined,
+        until: until
+      };
     } else if (action === 'reply') {
       extra = {
         questionId: item.question?.eventId || undefined,
-        requestId: requestId || undefined
+        requestId: requestId || undefined,
+        hostCapabilities: this.store.service?.capabilities.get(hId) ?? []
       };
     }
     const ok = await this.store.respondBotItem(
@@ -708,7 +747,9 @@ export struct BotDetailScreen {
               this.getUIContext().animateTo({ curve: OrcaMotion.SPRING_SNAPPY }, () => {
                 this.activeTab = index;
               });
-              if (index === 2) {
+              if (index === 0) {
+                this.markItemsTabOpened(this.effectiveHostId(), this.effectiveBotId());
+              } else if (index === 2) {
                 this.syncSettingsDraftIfNeeded();
               }
             }
@@ -775,9 +816,10 @@ export struct BotDetailScreen {
             item: BotItemEntry,
             action: string,
             reply?: string,
-            requestId?: string
+            requestId?: string,
+            until?: number
           ): Promise<boolean> => {
-            return await this.handleItemAction(item, action, reply, requestId);
+            return await this.handleItemAction(item, action, reply, requestId, until);
           },
           onDictationError: (message: string) => {
             this.store.setBanner(message, true);

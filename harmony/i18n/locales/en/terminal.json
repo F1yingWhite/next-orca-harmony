@@ -93,7 +93,15 @@
       "edit": "Edit",
       "copy": "Copy",
       "loadingHistory": "Loading history…",
-      "loadingQuickCommands": "Loading quick commands…"
+      "loadingQuickCommands": "Loading quick commands…",
+      "predictiveEchoTitle": "Predictive Local Echo",
+      "predictiveEchoOff": "Off",
+      "predictiveEchoAutoHighLatency": "Auto (High Latency)",
+      "predictiveEchoAlways": "Always",
+      "predictiveEchoStyleTitle": "Unconfirmed Text Style",
+      "predictiveEchoStyleUnderline": "Underline",
+      "predictiveEchoStyleDim": "Dim",
+      "predictiveEchoStyleNone": "None"
     },
     "hub": {
       "chat": "Chat",
@@ -115,6 +123,23 @@
       "botTabs": "Bot Tabs",
       "currentWorkspace": "Current workspace",
       "close": "Close"
+    }
+  },
+  "app": {
+    "terminalSettings": {
+      "typingHeading": "Typing",
+      "predictiveEcho": "Predictive local echo",
+      "predictiveEchoFooter": "Shows typing before the host replies.",
+      "predictiveEchoOff": "Off",
+      "predictiveEchoOffDetail": "Wait for the host to echo every keystroke.",
+      "predictiveEchoAuto": "Auto",
+      "predictiveEchoAutoDetail": "Predict typing automatically on high-latency links.",
+      "predictiveEchoAlways": "Always",
+      "predictiveEchoAlwaysDetail": "Predict typing once the prompt confirms echo.",
+      "predictiveEchoStyle": "Predicted text style",
+      "predictiveEchoStyleUnderline": "Underline",
+      "predictiveEchoStyleDim": "Dim",
+      "predictiveEchoStyleNone": "None"
     }
   }
 }

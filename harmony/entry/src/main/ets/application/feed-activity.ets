@@ -46,8 +46,15 @@ export class AgentFeedSnapshot {
   }
 }
 
+export interface AgentActivityHostBatch {
+  hostId: string;
+  executionHost: string;
+  panes: string[];
+}
+
 export class AgentActivityBatch {
   readonly byHost: Map<string, string[]> = new Map();
+  readonly byTarget: Map<string, AgentActivityHostBatch> = new Map();
   readonly keys: string[] = [];
 
   collect(rows: HomeRow[], clear: boolean, demo: boolean): void {
@@ -61,6 +68,14 @@ export class AgentActivityBatch {
           const panes = this.byHost.get(row.hostId) ?? [];
           panes.push(row.pane);
           this.byHost.set(row.hostId, panes);
+          const execHost = row.executionHostId ?? '';
+          const targetKey = `${row.hostId}\0${execHost}`;
+          let entry = this.byTarget.get(targetKey);
+          if (!entry) {
+            entry = { hostId: row.hostId, executionHost: execHost, panes: [] };
+            this.byTarget.set(targetKey, entry);
+          }
+          entry.panes.push(row.pane);
           if (row.key) {
             this.keys.push(row.key);
           }

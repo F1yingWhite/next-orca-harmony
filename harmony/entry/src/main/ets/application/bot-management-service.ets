@@ -1,3 +1,4 @@
+import { util } from '@kit.ArkTS';
 import { fetchBotsListDeduped } from './bot-list-reader';
 import { formatShortDateTime } from '../i18n/harmony-date-format';
 import { I18nParams, t } from '../i18n/harmony-i18n';
@@ -22,11 +23,38 @@ import { DirectTransport } from '../transport/direct-transport';
 
 export { BotItemActivityEvent, BotItemDetailResult };
 
+export const BOTS_ITEM_COMMENT_REQUEST_ID_CAPABILITY = 'bots.item-comment-request-id.v1';
+export const BOTS_ITEM_COMMENT_QUESTION_ID_CAPABILITY = 'bots.item-comment-question-id.v1';
+export const BOTS_ITEM_COMMENT_SKIPPED_CAPABILITY = 'bots.item-comment-skipped.v1';
+export const BOTS_ITEM_REASSIGN_CAPABILITY = 'bots.item-reassign.v1';
+
+export type BotSnoozePreset = '1h' | 'tomorrow' | 'next-week';
+
+export function computeBotSnoozeUntil(preset: BotSnoozePreset, nowMs: number = Date.now()): number {
+  if (preset === 'tomorrow') {
+    const d = new Date(nowMs);
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    return d.getTime();
+  }
+  if (preset === 'next-week') {
+    const d = new Date(nowMs);
+    const day = d.getDay();
+    const daysUntilMonday = ((8 - day) % 7) || 7;
+    d.setDate(d.getDate() + daysUntilMonday);
+    d.setHours(9, 0, 0, 0);
+    return d.getTime();
+  }
+  return nowMs + 60 * 60 * 1000;
+}
+
 export interface BotItemRespondExtra {
   questionId?: string;
   requestId?: string;
   skipped?: number[];
   othersLastEventId?: string;
+  until?: number;
+  hostCapabilities?: string[];
 }
 
 export interface CreateBotInput {
@@ -51,6 +79,8 @@ export interface BotSettingsData {
   notifyCouldNotFinish: boolean;
   permissionMode: string;
   model: string;
+  folderWorkspaceId?: string;
+  connectorsSummary?: string[];
 }
 
 export interface BotNotificationsPatchBase {
@@ -186,7 +216,7 @@ export async function loadBotDetailSnapshot(
       }
     : null;
 
-  const itemsParams: Record<string, Object> = { 'botId': botId };
+  const itemsParams: Record<string, Object> = { 'botId': botId, 'summary': true };
   const chatsParams: Record<string, Object> = { 'botId': botId };
 
   const loadItemsTask = async (): Promise<void> => {
@@ -245,6 +275,31 @@ export async function loadBotDetailSnapshot(
         const notifyCouldNotFinish = notifications
           ? notifications['couldNotFinish'] !== false
           : notifEnabled;
+        const folderWorkspaceId = typeof bot['folderWorkspaceId'] === 'string'
+          ? (bot['folderWorkspaceId'] as string).trim()
+          : '';
+        const connectorsSummary: string[] = [];
+        const rawBot = entry as Record<string, Object>;
+        const slackApps = rawBot['slackApps'];
+        if ((Array.isArray(slackApps) && (slackApps as Object[]).length > 0) || rawBot['slack']) {
+          connectorsSummary.push('Slack');
+        }
+        const linearWs = rawBot['linearWorkspaces'];
+        if ((Array.isArray(linearWs) && (linearWs as Object[]).length > 0) || rawBot['linear']) {
+          connectorsSummary.push('Linear');
+        }
+        const discordServers = rawBot['discordServers'];
+        if (Array.isArray(discordServers) && (discordServers as Object[]).length > 0) {
+          connectorsSummary.push('Discord');
+        }
+        const telegramBots = rawBot['telegramBots'];
+        if (Array.isArray(telegramBots) && (telegramBots as Object[]).length > 0) {
+          connectorsSummary.push('Telegram');
+        }
+        const larkApps = rawBot['larkApps'];
+        if (Array.isArray(larkApps) && (larkApps as Object[]).length > 0) {
+          connectorsSummary.push('Lark');
+        }
         settings = {
           botId: botId,
           hostId: hostId,
@@ -258,7 +313,9 @@ export async function loadBotDetailSnapshot(
           notifyTaskComplete: notifyTaskComplete,
           notifyCouldNotFinish: notifyCouldNotFinish,
           permissionMode: typeof bot['permissionMode'] === 'string' ? bot['permissionMode'] as string : '',
-          model: typeof launch?.['model'] === 'string' ? launch['model'] as string : ''
+          model: typeof launch?.['model'] === 'string' ? launch['model'] as string : '',
+          folderWorkspaceId: folderWorkspaceId,
+          connectorsSummary: connectorsSummary
         };
         break;
       }
@@ -281,9 +338,53 @@ export async function loadBotItems(
   client: DirectTransport,
   botId: string
 ): Promise<BotItemEntry[]> {
-  const params: Record<string, Object> = { 'botId': botId };
+  const params: Record<string, Object> = { 'botId': botId, 'summary': true };
   const raw = readResult(await client.request('bots.items.owner.list', params));
   return botItemsFromReply(raw);
+}
+
+export async function markBotItemsOpened(
+  client: DirectTransport,
+  botId: string,
+  seenEventId?: string
+): Promise<void> {
+  if (!botId || !client.isAuthenticated()) {
+    return;
+  }
+  try {
+    const params: Record<string, Object> = { 'botId': botId };
+    if (seenEventId && seenEventId.trim().length > 0) {
+      params['seenEventId'] = seenEventId.trim();
+    }
+    await client.request('bots.items.owner.opened', params);
+  } catch {
+    // Older hosts may not expose bots.items.owner.opened
+  }
+}
+
+export async function markBotChatsSeen(
+  client: DirectTransport,
+  sessionIds: string[]
+): Promise<void> {
+  if (!client.isAuthenticated()) {
+    return;
+  }
+  const clean: string[] = [];
+  for (let i = 0; i < sessionIds.length && clean.length < 100; i++) {
+    const id = sessionIds[i].trim();
+    if (id.length > 0 && !clean.includes(id)) {
+      clean.push(id);
+    }
+  }
+  if (clean.length === 0) {
+    return;
+  }
+  try {
+    const params: Record<string, Object> = { 'sessionIds': clean };
+    await client.request('bots.chats.seen', params);
+  } catch {
+    // Older hosts may not expose bots.chats.seen
+  }
 }
 
 export async function readBotItemOpenAsk(
@@ -630,6 +731,54 @@ export async function readBotItemDetail(
   }
 }
 
+async function resolveOthersLastEventIdForSnooze(
+  client: DirectTransport,
+  itemId: string,
+  provided?: string
+): Promise<string> {
+  const trimmed = (provided ?? '').trim();
+  if (trimmed.length > 0) {
+    return trimmed;
+  }
+  try {
+    const params: Record<string, Object> = { 'item': itemId, 'newest': true };
+    const raw = readResult(await client.request('bots.items.owner.show', params));
+    const itemObj = raw['item'] as Record<string, Object> | undefined;
+    if (itemObj && typeof itemObj['othersLastEventId'] === 'string') {
+      const fromItem = (itemObj['othersLastEventId'] as string).trim();
+      if (fromItem.length > 0) {
+        return fromItem;
+      }
+    }
+    const events = raw['events'];
+    if (Array.isArray(events)) {
+      const list = events as Object[];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const ev = list[i] as Record<string, Object>;
+        if (!ev || typeof ev !== 'object') {
+          continue;
+        }
+        const actor = ev['actor'] as Record<string, Object> | undefined;
+        const actorKind = actor && typeof actor['kind'] === 'string' ? (actor['kind'] as string) : '';
+        const evId = typeof ev['id'] === 'string' ? (ev['id'] as string).trim() : '';
+        if (evId.length > 0 && actorKind !== 'owner') {
+          return evId;
+        }
+      }
+      for (let i = list.length - 1; i >= 0; i--) {
+        const ev = list[i] as Record<string, Object>;
+        const evId = ev && typeof ev['id'] === 'string' ? (ev['id'] as string).trim() : '';
+        if (evId.length > 0) {
+          return evId;
+        }
+      }
+    }
+  } catch {
+    // Fall through if show fails
+  }
+  return '';
+}
+
 export async function respondToBotItem(
   client: DirectTransport,
   itemId: string,
@@ -643,26 +792,38 @@ export async function respondToBotItem(
       'item': itemId,
       'text': trimmed
     };
-    if (extra?.questionId) {
+    const caps = extra?.hostCapabilities;
+    const canQuestionId = !caps || caps.includes(BOTS_ITEM_COMMENT_QUESTION_ID_CAPABILITY);
+    const canRequestId = !caps || caps.includes(BOTS_ITEM_COMMENT_REQUEST_ID_CAPABILITY);
+    const canSkipped = !caps || caps.includes(BOTS_ITEM_COMMENT_SKIPPED_CAPABILITY);
+    if (extra?.questionId && canQuestionId) {
       params['questionId'] = extra.questionId;
     }
-    if (extra?.requestId) {
+    if (extra?.requestId && canRequestId) {
       params['requestId'] = extra.requestId;
     }
-    if (extra?.skipped && extra.skipped.length > 0) {
+    if (extra?.skipped && extra.skipped.length > 0 && canSkipped) {
       params['skipped'] = extra.skipped;
     }
     readResult(await client.request('bots.items.owner.comment', params));
     return;
   }
   if (action === 'snooze' || action === 'unsnooze') {
+    const othersLastEventId = await resolveOthersLastEventIdForSnooze(
+      client,
+      itemId,
+      extra?.othersLastEventId
+    );
     const itemRef: Record<string, Object> = { 'item': itemId };
-    if (extra?.othersLastEventId) {
-      itemRef['othersLastEventId'] = extra.othersLastEventId;
+    if (othersLastEventId.length > 0) {
+      itemRef['othersLastEventId'] = othersLastEventId;
     }
+    const snoozeUntil = extra?.until !== undefined && extra.until > Date.now()
+      ? Math.floor(extra.until)
+      : computeBotSnoozeUntil('1h');
     const params: Record<string, Object | null> = {
       'items': [itemRef],
-      'until': action === 'unsnooze' ? null : (Date.now() + 60 * 60 * 1000)
+      'until': action === 'unsnooze' ? null : snoozeUntil
     };
     readResult(await client.request('bots.items.owner.snooze', params as Object));
     return;
@@ -740,7 +901,8 @@ export async function updateHostBot(
     }
   }
   if (patch.permissionMode !== undefined) {
-    updates['permissionMode'] = patch.permissionMode;
+    const trimmedPerm = patch.permissionMode.trim();
+    updates['permissionMode'] = trimmedPerm.length > 0 ? trimmedPerm : null;
   }
   if (patch.notificationsEnabled !== undefined ||
     patch.notifyNeedsPermission !== undefined ||
@@ -949,4 +1111,650 @@ export function splitBotItemActivityBeforeLiveAsk(
     earlier: events.slice(0, cut),
     recent: events.slice(cut)
   };
+}
+
+// ---------------------------------------------------------------------------
+// Bot Settings Sub-pages: Model Catalog, Soul & Memory, Skills, Tools/MCP, Webhooks
+// ---------------------------------------------------------------------------
+
+export interface BotModelOption {
+  id: string;
+  label: string;
+}
+
+export interface BotHomeFileContent {
+  content: string;
+  diskSignature: string;
+  exists: boolean;
+}
+
+export interface BotFileWriteOutcome {
+  ok: boolean;
+  error: string;
+}
+
+export interface BotMemoryHistoryEntry {
+  id: string;
+  action: string;
+  fact: string;
+  beforeText: string;
+  atLabel: string;
+  undone: boolean;
+}
+
+export interface BotSkillSummaryItem {
+  name: string;
+  description: string;
+  scope: string;
+}
+
+export interface BotToolSummaryItem {
+  name: string;
+  source: 'own' | 'inherited';
+  status: string;
+  detail: string;
+}
+
+export interface BotToolsSummary {
+  own: BotToolSummaryItem[];
+  inherited: BotToolSummaryItem[];
+  hostMcpServers: boolean;
+}
+
+export interface BotWebhookSummaryItem {
+  hookId: string;
+  automationName: string;
+  state: string;
+  url: string;
+  adapter: string;
+  lastCallLabel: string;
+}
+
+function parseBotModelOptions(rawModels: Object | undefined): BotModelOption[] {
+  const out: BotModelOption[] = [];
+  if (!Array.isArray(rawModels)) {
+    return out;
+  }
+  const seen = new Set<string>();
+  const list = rawModels as Object[];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i] as Record<string, Object>;
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
+    const id = typeof item['id'] === 'string' ? (item['id'] as string).trim() : '';
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const label = typeof item['label'] === 'string' && (item['label'] as string).trim()
+      ? (item['label'] as string).trim()
+      : (typeof item['name'] === 'string' && (item['name'] as string).trim() ? (item['name'] as string).trim() : id);
+    out.push({ id: id, label: label });
+  }
+  return out;
+}
+
+export async function loadBotModelCatalog(
+  client: DirectTransport,
+  agent: string,
+  hostCapabilities: string[] = []
+): Promise<BotModelOption[]> {
+  const cleanAgent = agent.trim().toLowerCase();
+  if (!cleanAgent || !client.isAuthenticated()) {
+    return [];
+  }
+  try {
+    const supportsSavedOnly = hostCapabilities.includes('agent-session.model-catalog.saved-only.v1');
+    const firstParams: Record<string, Object> = { 'agent': cleanAgent };
+    if (supportsSavedOnly) {
+      firstParams['savedOnly'] = true;
+    }
+    let raw = readResult(await client.request('agentSession.modelCatalog', firstParams, undefined, 25000));
+    let models = parseBotModelOptions(raw['models']);
+    if (supportsSavedOnly && models.length <= 1) {
+      const fullParams: Record<string, Object> = { 'agent': cleanAgent };
+      raw = readResult(await client.request('agentSession.modelCatalog', fullParams, undefined, 25000));
+      models = parseBotModelOptions(raw['models']);
+    }
+    for (let wait = 0; wait < 2 && raw['listingInProgress'] === true; wait++) {
+      const waitParams: Record<string, Object> = { 'agent': cleanAgent, 'waitForListing': true };
+      raw = readResult(await client.request('agentSession.modelCatalog', waitParams, undefined, 25000));
+      models = parseBotModelOptions(raw['models']);
+    }
+    return models;
+  } catch {
+    return [];
+  }
+}
+
+function normalizeBotHomeWorktree(folderWorkspaceId: string): string {
+  const clean = folderWorkspaceId.trim();
+  if (!clean) {
+    return '';
+  }
+  if (clean.startsWith('id:')) {
+    return clean;
+  }
+  if (clean.startsWith('folder:')) {
+    return 'id:' + clean;
+  }
+  return 'id:folder:' + clean;
+}
+
+export async function readBotHomeFile(
+  client: DirectTransport,
+  folderWorkspaceId: string,
+  relativePath: string
+): Promise<BotHomeFileContent> {
+  const worktree = normalizeBotHomeWorktree(folderWorkspaceId);
+  if (!worktree || !relativePath || !client.isAuthenticated()) {
+    return { content: '', diskSignature: '', exists: false };
+  }
+  try {
+    const params: Record<string, Object> = {
+      'worktree': worktree,
+      'relativePath': relativePath
+    };
+    const res = readResult(await client.request('files.read', params));
+    const content = typeof res['content'] === 'string' ? (res['content'] as string) : '';
+    const sig = typeof res['diskSignature'] === 'string'
+      ? (res['diskSignature'] as string)
+      : (typeof res['signature'] === 'string' ? (res['signature'] as string) : '');
+    return { content: content, diskSignature: sig, exists: true };
+  } catch (err) {
+    const msg = ((err as Error)?.message ?? '').toLowerCase();
+    if (msg.includes('enoent') || msg.includes('not found') || msg.includes('no such file')) {
+      return { content: '', diskSignature: '', exists: false };
+    }
+    throw err as Error;
+  }
+}
+
+export async function writeBotHomeFile(
+  client: DirectTransport,
+  folderWorkspaceId: string,
+  relativePath: string,
+  content: string,
+  expectedSignature?: string
+): Promise<BotFileWriteOutcome> {
+  const worktree = normalizeBotHomeWorktree(folderWorkspaceId);
+  if (!worktree || !relativePath || !client.isAuthenticated()) {
+    return { ok: false, error: 'Host not connected' };
+  }
+  try {
+    if (expectedSignature && expectedSignature.trim().length > 0) {
+      const precondition: Record<string, Object> = {
+        'expectedSignature': expectedSignature.trim()
+      };
+      const params: Record<string, Object> = {
+        'worktree': worktree,
+        'relativePath': relativePath,
+        'content': content,
+        'diskPrecondition': precondition
+      };
+      readResult(await client.request('files.writeIfUnchanged', params));
+      return { ok: true, error: '' };
+    }
+    const writeParams: Record<string, Object> = {
+      'worktree': worktree,
+      'relativePath': relativePath,
+      'content': content
+    };
+    readResult(await client.request('files.write', writeParams));
+    return { ok: true, error: '' };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || 'Failed to save file' };
+  }
+}
+
+export async function editBotMemoryFact(
+  client: DirectTransport,
+  botId: string,
+  text: string,
+  existingFact?: string
+): Promise<boolean> {
+  const trimmed = text.trim();
+  if (!botId || !trimmed || !client.isAuthenticated()) {
+    return false;
+  }
+  const params: Record<string, Object> = {
+    'botId': botId,
+    'text': trimmed
+  };
+  if (existingFact && existingFact.trim().length > 0) {
+    params['fact'] = existingFact.trim();
+  }
+  readResult(await client.request('bots.memory.edit', params));
+  return true;
+}
+
+export async function forgetBotMemoryFact(
+  client: DirectTransport,
+  botId: string,
+  fact: string
+): Promise<boolean> {
+  const trimmed = fact.trim();
+  if (!botId || !trimmed || !client.isAuthenticated()) {
+    return false;
+  }
+  const params: Record<string, Object> = {
+    'botId': botId,
+    'fact': trimmed
+  };
+  readResult(await client.request('bots.memory.forget', params));
+  return true;
+}
+
+export async function loadBotMemoryHistory(
+  client: DirectTransport,
+  botId: string
+): Promise<BotMemoryHistoryEntry[]> {
+  if (!botId || !client.isAuthenticated()) {
+    return [];
+  }
+  try {
+    const params: Record<string, Object> = { 'botId': botId };
+    const res = readResult(await client.request('bots.memory.history', params));
+    const rows = res['rows'];
+    if (!Array.isArray(rows)) {
+      return [];
+    }
+    const out: BotMemoryHistoryEntry[] = [];
+    const list = rows as Object[];
+    for (let i = 0; i < list.length; i++) {
+      const rec = list[i] as Record<string, Object>;
+      if (!rec || typeof rec !== 'object') {
+        continue;
+      }
+      const id = typeof rec['id'] === 'string' ? (rec['id'] as string) : '';
+      if (!id) {
+        continue;
+      }
+      const action = typeof rec['kind'] === 'string'
+        ? (rec['kind'] as string)
+        : (typeof rec['action'] === 'string' ? (rec['action'] as string) : 'edit');
+      const fact = typeof rec['after'] === 'string' && (rec['after'] as string).trim()
+        ? (rec['after'] as string).trim()
+        : (typeof rec['fact'] === 'string' && (rec['fact'] as string).trim()
+          ? (rec['fact'] as string).trim()
+          : (typeof rec['text'] === 'string' ? (rec['text'] as string).trim() : ''));
+      const beforeText = typeof rec['before'] === 'string' ? (rec['before'] as string).trim() : '';
+      const atNum = typeof rec['at'] === 'number'
+        ? (rec['at'] as number)
+        : (typeof rec['createdAt'] === 'number' ? (rec['createdAt'] as number) : 0);
+      out.push({
+        id: id,
+        action: action,
+        fact: fact || beforeText,
+        beforeText: beforeText,
+        atLabel: atNum > 0 ? formatShortDateTime(atNum) : '',
+        undone: rec['undone'] === true
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function undoBotMemoryChange(
+  client: DirectTransport,
+  botId: string,
+  changeId: string
+): Promise<boolean> {
+  if (!botId || !changeId || !client.isAuthenticated()) {
+    return false;
+  }
+  const params: Record<string, Object> = {
+    'botId': botId,
+    'id': changeId
+  };
+  const res = readResult(await client.request('bots.memory.undo', params));
+  return res['undone'] !== false;
+}
+
+export async function loadBotSkillsSummary(
+  client: DirectTransport,
+  botId: string
+): Promise<BotSkillSummaryItem[]> {
+  if (!botId || !client.isAuthenticated()) {
+    return [];
+  }
+  try {
+    const params: Record<string, Object> = {
+      'repoIds': [],
+      'botId': botId
+    };
+    const res = readResult(await client.request('bots.skillProjects.scan', params));
+    const out: BotSkillSummaryItem[] = [];
+    const seen = new Set<string>();
+    const collectSkills = (rawSkills: Object | undefined, scopeLabel: string): void => {
+      if (!Array.isArray(rawSkills)) {
+        return;
+      }
+      const list = rawSkills as Object[];
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        if (typeof entry === 'string' && entry.trim()) {
+          const name = entry.trim();
+          if (!seen.has(`${scopeLabel}:${name}`)) {
+            seen.add(`${scopeLabel}:${name}`);
+            out.push({ name: name, description: '', scope: scopeLabel });
+          }
+        } else if (entry && typeof entry === 'object') {
+          const rec = entry as Record<string, Object>;
+          const name = typeof rec['name'] === 'string'
+            ? (rec['name'] as string).trim()
+            : (typeof rec['id'] === 'string' ? (rec['id'] as string).trim() : '');
+          if (!name || seen.has(`${scopeLabel}:${name}`)) {
+            continue;
+          }
+          seen.add(`${scopeLabel}:${name}`);
+          const desc = typeof rec['description'] === 'string' ? (rec['description'] as string).trim() : '';
+          out.push({ name: name, description: desc, scope: scopeLabel });
+        }
+      }
+    };
+    const own = res['own'] as Record<string, Object> | undefined;
+    if (own && typeof own === 'object') {
+      collectSkills(own['skills'], 'Bot');
+    }
+    const projects = res['projects'];
+    if (Array.isArray(projects)) {
+      const pList = projects as Object[];
+      for (let i = 0; i < pList.length; i++) {
+        const proj = pList[i] as Record<string, Object>;
+        if (!proj || typeof proj !== 'object') {
+          continue;
+        }
+        const pName = typeof proj['name'] === 'string' && (proj['name'] as string).trim()
+          ? (proj['name'] as string).trim()
+          : 'Project';
+        collectSkills(proj['skills'], pName);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function loadBotToolsSummary(
+  client: DirectTransport,
+  botId: string
+): Promise<BotToolsSummary | null> {
+  if (!botId || !client.isAuthenticated()) {
+    return null;
+  }
+  try {
+    const params: Record<string, Object> = { 'botId': botId };
+    const res = readResult(await client.request('bots.tools.list', params));
+    const parseTools = (raw: Object | undefined, source: 'own' | 'inherited'): BotToolSummaryItem[] => {
+      const items: BotToolSummaryItem[] = [];
+      if (!Array.isArray(raw)) {
+        return items;
+      }
+      const arr = raw as Object[];
+      for (let i = 0; i < arr.length; i++) {
+        const rec = arr[i] as Record<string, Object>;
+        if (!rec || typeof rec !== 'object') {
+          continue;
+        }
+        const name = typeof rec['name'] === 'string' ? (rec['name'] as string).trim() : '';
+        if (!name) {
+          continue;
+        }
+        const status = typeof rec['status'] === 'string'
+          ? (rec['status'] as string).trim()
+          : (typeof rec['transport'] === 'string' ? (rec['transport'] as string).trim() : '');
+        const detail = typeof rec['url'] === 'string'
+          ? (rec['url'] as string).trim()
+          : (typeof rec['command'] === 'string' ? (rec['command'] as string).trim() : '');
+        items.push({ name: name, source: source, status: status, detail: detail });
+      }
+      return items;
+    };
+    return {
+      own: parseTools(res['own'], 'own'),
+      inherited: parseTools(res['inherited'], 'inherited'),
+      hostMcpServers: res['hostMcpServers'] === true
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function setBotHostMcpServers(
+  client: DirectTransport,
+  botId: string,
+  enabled: boolean
+): Promise<boolean> {
+  if (!botId || !client.isAuthenticated()) {
+    return false;
+  }
+  const params: Record<string, Object> = {
+    'botId': botId,
+    'enabled': enabled
+  };
+  readResult(await client.request('bots.tools.setHostMcpServers', params));
+  return true;
+}
+
+export async function loadBotWebhooks(
+  client: DirectTransport,
+  botId: string
+): Promise<BotWebhookSummaryItem[]> {
+  if (!botId || !client.isAuthenticated()) {
+    return [];
+  }
+  try {
+    const params: Record<string, Object> = { 'botId': botId };
+    const res = readResult(await client.request('webhooks.list', params));
+    const hooks = res['hooks'];
+    if (!Array.isArray(hooks)) {
+      return [];
+    }
+    const out: BotWebhookSummaryItem[] = [];
+    const arr = hooks as Object[];
+    for (let i = 0; i < arr.length; i++) {
+      const rec = arr[i] as Record<string, Object>;
+      if (!rec || typeof rec !== 'object') {
+        continue;
+      }
+      const hookId = typeof rec['hookId'] === 'string' ? (rec['hookId'] as string).trim() : '';
+      if (!hookId) {
+        continue;
+      }
+      const lastCall = rec['lastCall'] as Record<string, Object> | null | undefined;
+      const lastAt = lastCall && typeof lastCall['at'] === 'number' ? (lastCall['at'] as number) : 0;
+      out.push({
+        hookId: hookId,
+        automationName: typeof rec['automationName'] === 'string' ? (rec['automationName'] as string) : hookId,
+        state: typeof rec['state'] === 'string' ? (rec['state'] as string) : 'live',
+        url: typeof rec['url'] === 'string' ? (rec['url'] as string) : '',
+        adapter: typeof rec['adapter'] === 'string' ? (rec['adapter'] as string) : '',
+        lastCallLabel: lastAt > 0 ? formatShortDateTime(lastAt) : ''
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function setBotWebhookPaused(
+  client: DirectTransport,
+  hookId: string,
+  paused: boolean
+): Promise<boolean> {
+  if (!hookId || !client.isAuthenticated()) {
+    return false;
+  }
+  const params: Record<string, Object> = {
+    'hookId': hookId,
+    'paused': paused
+  };
+  readResult(await client.request('webhooks.pause', params));
+  return true;
+}
+
+export async function sendBotWebhookSample(
+  client: DirectTransport,
+  hookId: string
+): Promise<string> {
+  if (!hookId || !client.isAuthenticated()) {
+    return '';
+  }
+  const params: Record<string, Object> = {
+    'hookId': hookId,
+    'operationId': util.generateRandomUUID(true)
+  };
+  const res = readResult(await client.request('webhooks.sample', params));
+  return typeof res['callId'] === 'string' ? (res['callId'] as string) : 'sent';
+}
+
+// ---------------------------------------------------------------------------
+// Bot Chats Search, Closed Items Pagination, & Item Reassign
+// ---------------------------------------------------------------------------
+
+export interface BotChatSearchOutcome {
+  chats: BotChatEntry[];
+  more: number;
+  fromHost: boolean;
+  error: string;
+}
+
+export function filterBotChatsLocally(
+  chats: BotChatEntry[],
+  query: string
+): BotChatEntry[] {
+  const normalized = normalizeBotSearchQuery(query);
+  if (!normalized) {
+    return chats.slice();
+  }
+  const out: BotChatEntry[] = [];
+  for (let i = 0; i < chats.length; i++) {
+    const chat = chats[i];
+    if (
+      matchesBotSearchText(chat.title, normalized) ||
+      matchesBotSearchText(chat.lastAsked, normalized) ||
+      matchesBotSearchText(chat.lastSaid, normalized)
+    ) {
+      out.push(chat);
+    }
+  }
+  return out;
+}
+
+function isRpcMethodUnsupported(error: Object): boolean {
+  const err = error instanceof RpcRefusal ? error : null;
+  const code = (err?.code ?? '').toLowerCase();
+  const msg = ((error as Error)?.message ?? '').toLowerCase();
+  return code === 'method_not_found' ||
+    code === 'method_not_supported' ||
+    code === 'unsupported' ||
+    msg.includes('method_not_found') ||
+    msg.includes('method_not_supported') ||
+    msg.includes('unknown method');
+}
+
+export async function searchBotChatsOnHost(
+  client: DirectTransport | null,
+  botId: string,
+  query: string,
+  fallbackChats: BotChatEntry[],
+  limit: number = 40
+): Promise<BotChatSearchOutcome> {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return { chats: fallbackChats.slice(), more: 0, fromHost: false, error: '' };
+  }
+  const localMatches = filterBotChatsLocally(fallbackChats, trimmed);
+  if (!client || !botId || !client.isAuthenticated()) {
+    return { chats: localMatches, more: 0, fromHost: false, error: '' };
+  }
+  try {
+    const params: Record<string, Object> = {
+      'botId': botId,
+      'query': trimmed.slice(0, 200),
+      'limit': Math.max(1, Math.min(100, limit))
+    };
+    const raw = readResult(await client.request('bots.chats.search', params));
+    const parsed = botChatsFromReply(raw);
+    const more = typeof raw['more'] === 'number' && Number.isFinite(raw['more'] as number)
+      ? Math.max(0, Math.trunc(raw['more'] as number))
+      : 0;
+    return { chats: parsed, more: more, fromHost: true, error: '' };
+  } catch (err) {
+    if (isRpcMethodUnsupported(err as Object)) {
+      return { chats: localMatches, more: 0, fromHost: false, error: '' };
+    }
+    return {
+      chats: localMatches,
+      more: 0,
+      fromHost: false,
+      error: (err as Error)?.message || 'Search failed'
+    };
+  }
+}
+
+export interface BotItemsPageResult {
+  items: BotItemEntry[];
+  nextClosedCursor: string;
+}
+
+export async function loadBotItemsPage(
+  client: DirectTransport,
+  botId: string,
+  closedCursor?: string,
+  closedOnly: boolean = false
+): Promise<BotItemsPageResult> {
+  const params: Record<string, Object> = {
+    'botId': botId,
+    'summary': true
+  };
+  const cursor = (closedCursor ?? '').trim();
+  if (cursor.length > 0) {
+    params['closedCursor'] = cursor;
+    if (closedOnly) {
+      params['closedOnly'] = true;
+    }
+  }
+  const raw = readResult(await client.request('bots.items.owner.list', params));
+  const items = botItemsFromReply(raw);
+  const nextClosedCursor = typeof raw['nextClosedCursor'] === 'string'
+    ? (raw['nextClosedCursor'] as string).trim()
+    : '';
+  return {
+    items: items,
+    nextClosedCursor: nextClosedCursor
+  };
+}
+
+export interface BotItemReassignAssignee {
+  kind: 'owner' | 'bot';
+  botId?: string;
+}
+
+export async function reassignBotItem(
+  client: DirectTransport,
+  botId: string,
+  itemUid: string,
+  assignee: BotItemReassignAssignee,
+  note?: string
+): Promise<void> {
+  const assigneePayload: Record<string, Object> = assignee.kind === 'bot'
+    ? { 'kind': 'bot', 'botId': (assignee.botId ?? '').trim() }
+    : { 'kind': 'owner' };
+  const params: Record<string, Object> = {
+    'botId': botId,
+    'item': itemUid,
+    'assignee': assigneePayload
+  };
+  const trimmedNote = (note ?? '').trim();
+  if (trimmedNote.length > 0) {
+    params['note'] = trimmedNote;
+  }
+  readResult(await client.request('bots.items.owner.reassign', params));
 }

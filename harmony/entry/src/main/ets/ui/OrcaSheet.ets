@@ -14,9 +14,8 @@ export function orcaSheetOptions(
     height: height,
     dragBar: true,
     showClose: false,
-    blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
-    backgroundColor: $r('app.color.orca_sheet_surface'),
     preferType: useBottomSheet ? SheetType.BOTTOM : SheetType.CENTER,
+    backgroundColor: $r('app.color.orca_sheet_surface'),
     shouldDismiss: (sheetDismiss: SheetDismiss) => {
       sheetDismiss.dismiss();
     }
@@ -41,7 +40,7 @@ export struct OrcaSheetHeader {
     Column() {
       Row({ space: OrcaSpacing.SM }) {
         if (this.cancelLabel) {
-          Button(this.cancelLabel, { type: ButtonType.Normal })
+          Button(this.cancelLabel, { type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL })
             .height(OrcaTouch.ICON_BUTTON)
             .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
             .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM })
@@ -78,7 +77,7 @@ export struct OrcaSheetHeader {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         if (this.actionLabel) {
-          Button(this.actionLabel, { type: ButtonType.Normal })
+          Button(this.actionLabel, { type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL })
             .height(OrcaTouch.ICON_BUTTON)
             .constraintSize({ minWidth: OrcaTouch.ICON_BUTTON })
             .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM })

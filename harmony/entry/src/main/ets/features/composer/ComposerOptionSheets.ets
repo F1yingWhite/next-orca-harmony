@@ -1,10 +1,11 @@
 import { I18nParams, t } from '../../i18n/harmony-i18n';
+import { ChatAgent } from '../../mobile/orca-mobile';
 import { systemKits } from '../../platform/system-kits-facade';
 import { SessionOptionItem, SessionOptionsState } from '../../state/AppStore';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { OrcaLoadingBanner, OrcaSelectRow, OrcaToggleRow } from '../../ui/OrcaFormRows';
 import { OrcaIcons } from '../../ui/OrcaIcons';
-import { OrcaFilterChip, OrcaGroupedCard } from '../../ui/OrcaPrimitives';
+import { OrcaFilterChip, OrcaGroupedCard, OrcaTextField } from '../../ui/OrcaPrimitives';
 import { OrcaSheetHeader } from '../../ui/OrcaSheet';
 import { OrcaIconSize, OrcaRadius, OrcaSpacing, OrcaTypography, safeBottomInset } from '../../ui/OrcaTheme';
 
@@ -165,9 +166,19 @@ export struct ModelEffortSheet {
   @Param optionsLoading: boolean = false;
   @Param currentModelLabel: string = '';
   @Param activeEfforts: string[] = [];
+  @Param supportsRelist: boolean = false;
+  @Param canSwitchHarness: boolean = false;
+  @Param currentAgent: string = '';
+  @Param availableAgents: ChatAgent[] = [];
+  @Param isZh: boolean = false;
 
   @Event onClose: () => void = () => {};
   @Event onSelectModel: (modelId: string, effort?: string) => void = () => {};
+  @Event onRelistModels: () => void = () => {};
+  @Event onToggleFastMode: (enabled: boolean) => void = () => {};
+  @Event onSelectServiceTier: (tierId: string) => void = () => {};
+  @Event onSelectSteering: (mode: string) => void = () => {};
+  @Event onSelectHarness: (agentId: string) => void = () => {};
 
   build() {
     Column({ space: OrcaSpacing.MD }) {
@@ -192,6 +203,28 @@ export struct ModelEffortSheet {
                     message: t('session.composer.loadingModels'),
                     compact: true,
                     inline: true
+                  })
+                } else if (this.supportsRelist) {
+                  Button({ type: ButtonType.Capsule }) {
+                    Row({ space: OrcaSpacing.XXS }) {
+                      SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+                        .fontSize(OrcaIconSize.XS)
+                        .fontColor([$r('app.color.orca_blue')])
+                      Text(this.isZh ? '刷新' : 'Refresh')
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_blue'))
+                    }
+                    .alignItems(VerticalAlign.Center)
+                  }
+                  .height(26)
+                  .padding({ left: 10, right: 10 })
+                  .backgroundColor($r('app.color.orca_composer_control'))
+                  .stateEffect(false)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                  .onClick(() => {
+                    systemKits.haptics.impact('selection');
+                    this.onRelistModels();
                   })
                 }
               }
@@ -292,6 +325,137 @@ export struct ModelEffortSheet {
             .width('100%')
             .alignItems(HorizontalAlign.Start)
           }
+
+          if (this.sessionOptions?.supportsFastMode) {
+            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
+              OrcaToggleRow({
+                title: this.isZh ? '快速模式' : 'Fast Mode',
+                subtitle: this.isZh ? '优先低延迟响应' : 'Prefer faster responses when available',
+                isOn: this.sessionOptions?.fastMode === true,
+                grouped: true,
+                leadingSymbol: OrcaIcons.QUICK_COMMANDS,
+                leadingSymbolColor: this.sessionOptions?.fastMode === true
+                  ? $r('app.color.orca_blue')
+                  : $r('app.color.orca_muted'),
+                onChange: (isOn: boolean) => {
+                  this.onToggleFastMode(isOn);
+                }
+              })
+            }
+          }
+
+          if ((this.sessionOptions?.serviceTiers?.length ?? 0) > 0) {
+            Column({ space: OrcaSpacing.SM }) {
+              Text(this.isZh ? '服务档位' : 'Service Tier')
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_text_tertiary'))
+                .padding({ left: OrcaSpacing.XS })
+              Scroll() {
+                Row({ space: OrcaSpacing.SM }) {
+                  ForEach(this.sessionOptions?.serviceTiers ?? [], (tier: SessionOptionItem) => {
+                    OrcaFilterChip({
+                      label: tier.label,
+                      selected: tier.id === (this.sessionOptions?.currentServiceTier ?? ''),
+                      chipHeight: 36,
+                      onTap: () => {
+                        this.onSelectServiceTier(tier.id);
+                        this.onClose();
+                      }
+                    })
+                  }, (tier: SessionOptionItem) => tier.id)
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%')
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+
+          if (this.sessionOptions?.steering) {
+            Column({ space: OrcaSpacing.SM }) {
+              Text(this.isZh ? '运行中消息投递' : 'Steering Mode')
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_text_tertiary'))
+                .padding({ left: OrcaSpacing.XS })
+              Row({ space: OrcaSpacing.SM }) {
+                OrcaFilterChip({
+                  label: this.isZh ? '实时注入' : 'Inject',
+                  selected: this.sessionOptions.steering === 'inject',
+                  chipHeight: 36,
+                  onTap: () => {
+                    this.onSelectSteering('inject');
+                    this.onClose();
+                  }
+                })
+                OrcaFilterChip({
+                  label: this.isZh ? '排队等待' : 'Queue',
+                  selected: this.sessionOptions.steering === 'queue',
+                  chipHeight: 36,
+                  onTap: () => {
+                    this.onSelectSteering('queue');
+                    this.onClose();
+                  }
+                })
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+
+          if (this.canSwitchHarness && this.availableAgents.length > 1) {
+            Column({ space: OrcaSpacing.XS }) {
+              Row({ space: OrcaSpacing.SM }) {
+                Text(this.isZh ? '下轮切换 Agent' : 'Switch Agent (Next Turn)')
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_text_tertiary'))
+                  .layoutWeight(1)
+                if (this.sessionOptions?.stagedTargetAgent) {
+                  Button(this.isZh ? '取消切换' : 'Cancel switch', { type: ButtonType.Capsule })
+                    .height(26)
+                    .padding({ left: 10, right: 10 })
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_destructive'))
+                    .backgroundColor($r('app.color.orca_composer_control'))
+                    .stateEffect(false)
+                    .onClick(() => {
+                      systemKits.haptics.impact('selection');
+                      this.onSelectHarness('');
+                      this.onClose();
+                    })
+                }
+              }
+              .width('100%')
+              .padding({ left: OrcaSpacing.XS, right: OrcaSpacing.XS })
+              .alignItems(VerticalAlign.Center)
+
+              OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
+                ForEach(this.availableAgents, (agent: ChatAgent, idx: number) => {
+                  OrcaSelectRow({
+                    title: agent.label,
+                    subtitle: agent.id === this.currentAgent
+                      ? (this.isZh ? '当前会话' : 'Current')
+                      : (agent.id === (this.sessionOptions?.stagedTargetAgent ?? '')
+                        ? (this.isZh ? '已预约下轮切换' : 'Staged for next turn')
+                        : ''),
+                    selected: (this.sessionOptions?.stagedTargetAgent || this.currentAgent) === agent.id,
+                    grouped: true,
+                    showDivider: idx < this.availableAgents.length - 1,
+                    onTap: () => {
+                      this.onSelectHarness(agent.id === this.currentAgent ? '' : agent.id);
+                      this.onClose();
+                    }
+                  })
+                }, (agent: ChatAgent) => agent.id)
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
         }
         .width('100%')
         .padding({
@@ -386,14 +550,32 @@ export struct PermissionModeSheet {
 @ComponentV2
 export struct ContextUsageSheet {
   @Param sessionOptions: SessionOptionsState | null = null;
+  @Param supportsThreadGoal: boolean = false;
+  @Param isZh: boolean = false;
+
+  @Local private compactInstructions: string = '';
+  @Local private goalDraft: string = '';
 
   @Event onClose: () => void = () => {};
-  @Event onCompact: () => void = () => {};
+  @Event onCompact: (instructions?: string) => void = () => {};
+  @Event onUpdateThreadGoal: (
+    kind: 'set' | 'status' | 'clear',
+    objective?: string,
+    status?: 'active' | 'paused'
+  ) => void = () => {};
+
+  aboutToAppear(): void {
+    this.goalDraft = this.sessionOptions?.threadGoalObjective ?? '';
+  }
 
   private contextUsedLabel(percent: number): string {
     const params: I18nParams = {};
     params['percent'] = Math.round(percent);
     return t('session.composer.contextUsedDetail', params);
+  }
+
+  private hasThreadGoalSupport(): boolean {
+    return this.supportsThreadGoal || this.sessionOptions?.supportsThreadGoal === true;
   }
 
   build() {
@@ -454,12 +636,26 @@ export struct ContextUsageSheet {
                     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                     .onClick(() => {
                       systemKits.haptics.impact('light');
+                      const custom = this.compactInstructions.trim();
                       this.onClose();
-                      this.onCompact();
+                      this.onCompact(custom.length > 0 ? custom : undefined);
                     })
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
+
+                if (this.sessionOptions.compactInstructionsSupported) {
+                  OrcaTextField({
+                    value: this.compactInstructions,
+                    placeholder: this.isZh ? '压缩指令（可选，例如：保留 API 契约）' : 'Compact instructions (optional)',
+                    fieldHeight: 40,
+                    fieldRadius: OrcaRadius.CONTROL,
+                    showClearButton: true,
+                    onChange: (val: string) => {
+                      this.compactInstructions = val;
+                    }
+                  })
+                }
 
                 if (this.sessionOptions.contextUsage.maxTokens > 0) {
                   Text(t('session.composer.compactDetailHint'))
@@ -469,6 +665,113 @@ export struct ContextUsageSheet {
                 }
               }
               .width('100%')
+            }
+          }
+
+          if (this.hasThreadGoalSupport()) {
+            OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
+              Column({ space: OrcaSpacing.SM }) {
+                Row({ space: OrcaSpacing.SM }) {
+                  SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                    .fontSize(OrcaIconSize.MD)
+                    .fontColor([
+                      this.sessionOptions?.threadGoalObjective
+                        ? (this.sessionOptions?.threadGoalStatus === 'paused'
+                          ? $r('app.color.orca_question')
+                          : $r('app.color.orca_blue'))
+                        : $r('app.color.orca_muted')
+                    ])
+                  Text(this.isZh ? '会话目标 (Goal)' : 'Thread Goal')
+                    .fontSize($r('app.float.orca_rowtitle_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_foreground'))
+                    .layoutWeight(1)
+                  if (this.sessionOptions?.threadGoalObjective) {
+                    Text(
+                      this.sessionOptions?.threadGoalStatus === 'paused'
+                        ? (this.isZh ? '已暂停' : 'Paused')
+                        : (this.isZh ? '进行中' : 'Active')
+                    )
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(
+                        this.sessionOptions?.threadGoalStatus === 'paused'
+                          ? $r('app.color.orca_question')
+                          : $r('app.color.orca_blue')
+                      )
+                  }
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+
+                OrcaTextField({
+                  value: this.goalDraft,
+                  placeholder: this.isZh ? '输入本次对话的持续目标…' : 'Set an ongoing goal for this chat…',
+                  fieldHeight: 42,
+                  fieldRadius: OrcaRadius.CONTROL,
+                  showClearButton: true,
+                  onChange: (val: string) => {
+                    this.goalDraft = val;
+                  }
+                })
+
+                Row({ space: OrcaSpacing.SM }) {
+                  Button(this.isZh ? '保存目标' : 'Set Goal', { type: ButtonType.Capsule })
+                    .height(34)
+                    .padding({ left: 14, right: 14 })
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_button_primary_fg'))
+                    .backgroundColor($r('app.color.orca_button_primary_bg'))
+                    .enabled(this.goalDraft.trim().length > 0)
+                    .opacity(this.goalDraft.trim().length > 0 ? 1 : 0.45)
+                    .stateEffect(false)
+                    .onClick(() => {
+                      const obj = this.goalDraft.trim();
+                      if (obj) {
+                        this.onUpdateThreadGoal('set', obj);
+                        this.onClose();
+                      }
+                    })
+
+                  if (this.sessionOptions?.threadGoalObjective) {
+                    Button(
+                      this.sessionOptions?.threadGoalStatus === 'paused'
+                        ? (this.isZh ? '继续' : 'Resume')
+                        : (this.isZh ? '暂停' : 'Pause'),
+                      { type: ButtonType.Capsule }
+                    )
+                      .height(34)
+                      .padding({ left: 12, right: 12 })
+                      .fontSize($r('app.float.orca_meta_size'))
+                      .fontColor($r('app.color.orca_foreground'))
+                      .backgroundColor($r('app.color.orca_composer_control'))
+                      .stateEffect(false)
+                      .onClick(() => {
+                        const nextStatus: 'active' | 'paused' =
+                          this.sessionOptions?.threadGoalStatus === 'paused' ? 'active' : 'paused';
+                        this.onUpdateThreadGoal('status', undefined, nextStatus);
+                        this.onClose();
+                      })
+
+                    Button(this.isZh ? '清除' : 'Clear', { type: ButtonType.Capsule })
+                      .height(34)
+                      .padding({ left: 12, right: 12 })
+                      .fontSize($r('app.float.orca_meta_size'))
+                      .fontColor($r('app.color.orca_destructive'))
+                      .backgroundColor($r('app.color.orca_composer_control'))
+                      .stateEffect(false)
+                      .onClick(() => {
+                        this.goalDraft = '';
+                        this.onUpdateThreadGoal('clear');
+                        this.onClose();
+                      })
+                  }
+                }
+                .width('100%')
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
           }
         }

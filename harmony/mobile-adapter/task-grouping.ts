@@ -40,7 +40,7 @@ export function groupLinearTaskItems(items: TaskItemEntry[], groupBy: string, or
             : groupBy === 'priority'
               ? [
                   `priority:${i.priority}`,
-                  getLinearPriorityLabel(i.priority),
+                  getLinearPriorityLabel(translate, i.priority),
                   i.priority === 1 ? '#f85149' : '#58a6ff'
                 ]
               : [`team:${i.repoId}`, i.repoName, i.statusColor]

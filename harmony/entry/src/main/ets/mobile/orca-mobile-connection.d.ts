@@ -138,18 +138,19 @@ export function sendMobileTerminalQueryReply(options: {
   subscribedTerminals: TerminalSubscriptionSet
 }): Promise<boolean>
 
-export const ARRIVAL_OBSERVATION_MS: number
-
 export class MobileEndpointHysteresis {
-  constructor(startedAt: number)
-  recordDirectSuccess(now: number): boolean
+  constructor()
+  recordDirectSuccess(now: number, probeStartedAt?: number): boolean
+  recordDirectNotFaster(now: number): void
+  resetStreak(): void
   recordDirectFailure(now: number): void
-  recordMigration(now: number): void
-  recordDirectMigration(now: number): void
+  recordRelayTakeover(now: number, fromLiveDirect: boolean): void
+  recordDirectMigration(): void
   recordNetworkArrival(): void
   arrivalWaitMs(now: number): number
   isArrival(): boolean
-  canProbe(now: number): boolean
+  canProbe(now: number, againstLiveRelay?: boolean): boolean
+  nextProbeDelayMs(now: number, idleIntervalMs: number): number
 }
 
 export function directProbeTimeoutMsForEndpoint(endpoint: string): number
@@ -169,6 +170,7 @@ export class DirectReturnProbe {
       canSchedule: () => boolean
       canAttempt: () => boolean
       adoptsAtOnce: () => boolean
+      sampleRelayRoundTripMs: (signal: object) => Promise<number | null>
       onProbeResult: (reachable: boolean) => void
       beginOperation: () => void
       migrate: (
@@ -184,6 +186,7 @@ export class DirectReturnProbe {
   probeNow(): void
   arrive(): void
   clear(): void
+  pause(): void
   abort(): void
   stop(): void
 }
@@ -199,6 +202,7 @@ export class RelayLeaseRotationTimer {
   )
   scheduleFromLease(leaseExpiresAt: number | null): void
   armRetry(delayMs: number | null): void
+  rearmAfterCooldown(deferral: { reason: string; remainingMs: number }, rotationDue: boolean): void
   readonly pending: boolean
   clear(): void
 }
@@ -235,6 +239,7 @@ export class RelayRetryDelays {
   transportDelayMs(consecutiveFailures: number, floorMs?: number): number
   failureDelayMs(hostOffline: boolean, failures: number, redial: boolean, floorMs: number): number
   hostOfflineDelayMs(consecutiveFailures: number, attachTimeoutRedial?: boolean): number
+  spareDialDelayMs(streak: number, error: Error | null): number
   gateReprobeDelayMs(streak: number): number
 }
 
@@ -279,3 +284,70 @@ export function resolveRelayEndpointWithFetch(args: {
   relayHostId: string
   e2eeFraming: number
 }>
+
+export class RelayDirectorRefusalStreak {
+  constructor(now: () => number)
+  note(error: Error | null): void
+  clear(): void
+  slowDelayMs(delays: RelayRetryDelays, failureCount: number, floorMs: number): number | null
+}
+
+export type NetworkStateReport = {
+  isConnected?: boolean | null
+  isInternetReachable?: boolean | null
+  type?: string | null
+}
+
+export class ConnectivityHandoffs {
+  constructor()
+  note(state: NetworkStateReport): void
+  current(): number
+  isConnected(): boolean
+}
+
+export type RelayOriginKind = 'edge' | 'cell' | 'director' | 'other'
+
+export function relayOriginKind(cellUrl: string, directorUrl?: string): RelayOriginKind
+
+export function readMobileStagedReply(
+  response: object,
+  session: { sendRequest(method: string, params?: object, options?: object): Promise<object> },
+  options?: object,
+  code?: string
+): Promise<object>
+
+export type ConnectionLogEntry = {
+  id: string
+  ts: number
+  level: 'info' | 'success' | 'warn' | 'error'
+  message: string
+  detail?: string
+  code?: string
+  path?: 'lan' | 'tailscale' | 'relay'
+  relayCloseCode?: number
+  relayOriginKind?: RelayOriginKind
+  relayCredentialRejected?: boolean
+  repeatCount?: number
+  firstTs?: number
+}
+
+export type ConnectionDiagnosis = {
+  likelyCause: string
+  nextStep: string
+  reportability: 'none' | 'orca-relay'
+}
+
+export function diagnoseConnection(
+  args: {
+    endpoint: string
+    state: string
+    activePath?: 'lan' | 'tailscale' | 'relay'
+    pendingPath?: 'lan' | 'tailscale' | 'relay' | null
+    entries: readonly ConnectionLogEntry[]
+  },
+  t?: (
+    key: string,
+    fallback: string,
+    options?: Record<string, object | string | number | boolean>
+  ) => string
+): ConnectionDiagnosis

@@ -271,6 +271,30 @@
     {
       "name": "orca_answer_card_destructive_text",
       "value": "#C10012"
+    },
+    {
+      "name": "orca_glass_surface",
+      "value": "#CCFFFFFF"
+    },
+    {
+      "name": "orca_glass_sheet",
+      "value": "#D9F5F5F7"
+    },
+    {
+      "name": "orca_luminous_border",
+      "value": "#66FFFFFF"
+    },
+    {
+      "name": "orca_glow_blue",
+      "value": "#33225BE3"
+    },
+    {
+      "name": "orca_glow_question",
+      "value": "#33D97706"
+    },
+    {
+      "name": "orca_glow_destructive",
+      "value": "#33C10012"
     }
   ]
 }

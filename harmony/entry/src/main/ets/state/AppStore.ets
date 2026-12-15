@@ -86,7 +86,20 @@ import {
 import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
 import { buildDemoShowcaseDataset } from './demo-showcase-data';
 import { FeedActionHooks, FeedStore } from './FeedStore';
-import { SessionContextUsage, SessionOptionItem, SessionOptionsState, SessionStore } from './SessionStore';
+import {
+  ForkChatOutcome,
+  MobileStructuredChatPromptSuggestion,
+  MobileStructuredChatQueuePause,
+  QueuedChatMessageItem,
+  RewindCheckpointAvailability,
+  SessionContextUsage,
+  SessionFindResult,
+  SessionOptionItem,
+  SessionOptionsState,
+  SessionStore,
+  SessionTargetSelection,
+  StructuredMutationOutcome
+} from './SessionStore';
 import { SettingsState, StoreBridge, StoreNotifyScope } from './SettingsState';
 import { TasksFilterPatch, TasksStore } from './TasksStore';
 import { UsageStore } from './UsageStore';
@@ -104,8 +117,26 @@ export {
 export { TaskItemEntry, TaskSectionGroup, TaskHydrationSettings, RepoCatalogOption };
 export { TasksFilterPatch };
 export { BotComputerGroup, HostSummary, connectionStateLabel };
-export { SessionOptionItem, SessionContextUsage, SessionOptionsState };
+export {
+  SessionOptionItem,
+  SessionContextUsage,
+  SessionOptionsState,
+  SessionTargetSelection,
+  RewindCheckpointAvailability,
+  SessionFindResult,
+  StructuredMutationOutcome,
+  ForkChatOutcome,
+  QueuedChatMessageItem,
+  MobileStructuredChatPromptSuggestion,
+  MobileStructuredChatQueuePause
+};
 export { StoreNotifyScope };
+
+let activeAppStoreInstance: AppStore | null = null;
+
+export function getActiveAppStore(): AppStore | null {
+  return activeAppStoreInstance;
+}
 
 const LIVE_SYNC_ACTIVE_MS = 4000;
 const LIVE_SYNC_IDLE_MS = 15000;
@@ -185,6 +216,10 @@ class AppCatalogHooks implements CatalogProjectionHooks {
 
   onAgentsChanged(): void {
     this.owner.feedStore.refreshActiveFeed();
+  }
+
+  onRelayedServersLoaded(hostId: string): void {
+    void this.owner.feedStore.loadFeedBots(hostId, false);
   }
 
   async onCatalogHostLoaded(hostId: string): Promise<void> {
@@ -994,6 +1029,13 @@ export class AppStore {
     this.catalogStore.selectedWorkspace = value;
   }
 
+  get selectedExecutionHost(): string {
+    return this.catalogStore.selectedExecutionHost;
+  }
+  set selectedExecutionHost(value: string) {
+    this.catalogStore.selectedExecutionHost = value;
+  }
+
   get workspaceSearch(): string {
     return this.catalogStore.workspaceSearch;
   }
@@ -1431,6 +1473,7 @@ export class AppStore {
   // Lifecycle & Runtime Wiring
   // -------------------------------------------------------------------------
   async init(context: common.UIAbilityContext, kits: SystemKitsFacade | null): Promise<void> {
+    activeAppStoreInstance = this;
     this.context = context;
     this.kits = kits;
 
@@ -1572,8 +1615,9 @@ export class AppStore {
       this.catalogStore.scheduleCatalogCacheSave(this.feedAgents);
       this.scheduleLiveSync();
       if (this.currentHost?.id === hostId) {
-        this.workspaces = workspaces;
-        this.sessionStore.syncWorkspaceChatTitle(workspaces);
+        const merged = this.catalogStore.mergedHostWorkspaces(hostId);
+        this.workspaces = merged;
+        this.sessionStore.syncWorkspaceChatTitle(merged);
         this.updateComputerCards();
         this.notify('all');
       } else {
@@ -2728,21 +2772,35 @@ export class AppStore {
     return await this.sessionStore.createAgentSession(req);
   }
 
-  async openWorkspaceCard(hostId: string, workspaceId: string, pane: string = ''): Promise<boolean> {
+  async openWorkspaceCard(
+    hostId: string,
+    workspaceId: string,
+    pane: string = '',
+    executionHost?: string
+  ): Promise<boolean> {
     const host = this.hosts.find((h: PairedHost) => h.id === hostId);
     if (!host) {
       return false;
     }
     await this.openHost(host);
-    return await this.openCardPane(workspaceId, pane);
+    return await this.openCardPane(workspaceId, pane, executionHost);
   }
 
-  async setWorkspacePinned(hostId: string, worktreeId: string, pinned: boolean): Promise<boolean> {
-    return await this.catalogStore.setWorkspacePinned(hostId, worktreeId, pinned);
+  async setWorkspacePinned(
+    hostId: string,
+    worktreeId: string,
+    pinned: boolean,
+    executionHost?: string
+  ): Promise<boolean> {
+    return await this.catalogStore.setWorkspacePinned(hostId, worktreeId, pinned, executionHost);
   }
 
-  async archiveWorkspace(hostId: string, worktreeId: string): Promise<boolean> {
-    return await this.catalogStore.archiveWorkspace(hostId, worktreeId);
+  async archiveWorkspace(
+    hostId: string,
+    worktreeId: string,
+    executionHost?: string
+  ): Promise<boolean> {
+    return await this.catalogStore.archiveWorkspace(hostId, worktreeId, executionHost);
   }
 
   async loadCardSettings(hostId: string): Promise<void> {
@@ -2788,8 +2846,8 @@ export class AppStore {
   // -------------------------------------------------------------------------
   // Session & Chat delegation
   // -------------------------------------------------------------------------
-  async openCardPane(workspaceId: string, pane: string): Promise<boolean> {
-    return await this.sessionStore.openCardPane(workspaceId, pane);
+  async openCardPane(workspaceId: string, pane: string, executionHost?: string): Promise<boolean> {
+    return await this.sessionStore.openCardPane(workspaceId, pane, executionHost);
   }
 
   async openCatalogRow(row: HomeRow): Promise<boolean> {
@@ -2832,8 +2890,92 @@ export class AppStore {
     return await this.sessionStore.closeBotChatTab(hostId, botId, chatId);
   }
 
-  async loadSessionOptions(hostId: string, sessionId: string): Promise<SessionOptionsState | null> {
-    return await this.sessionStore.loadSessionOptions(hostId, sessionId);
+  get stagedTargetSelection(): SessionTargetSelection | null {
+    return this.sessionStore.stagedTargetSelection;
+  }
+
+  get queuedMessages(): QueuedChatMessageItem[] {
+    return this.sessionStore.queuedMessages;
+  }
+
+  get queuePause(): MobileStructuredChatQueuePause | null {
+    return this.sessionStore.queuePause;
+  }
+
+  get nextQueuedMessageId(): string {
+    return this.sessionStore.nextQueuedMessageId;
+  }
+
+  get promptSuggestion(): MobileStructuredChatPromptSuggestion | null {
+    return this.sessionStore.promptSuggestion;
+  }
+
+  get commandsVersion(): number {
+    return this.sessionStore.commandsVersion;
+  }
+
+  get queueActionBusyId(): string {
+    return this.sessionStore.queueActionBusyId;
+  }
+
+  canSendAllQueuedMessages(): boolean {
+    return this.sessionStore.canSendAllQueuedMessages();
+  }
+
+  dismissPromptSuggestion(): void {
+    this.sessionStore.dismissPromptSuggestion();
+  }
+
+  async removeQueuedMessage(messageId: string): Promise<boolean> {
+    return await this.sessionStore.removeQueuedMessage(messageId);
+  }
+
+  async sendQueuedMessageNow(messageId: string): Promise<boolean> {
+    return await this.sessionStore.sendQueuedMessageNow(messageId);
+  }
+
+  async sendAllQueuedMessages(): Promise<boolean> {
+    return await this.sessionStore.sendAllQueuedMessages();
+  }
+
+  async resumeQueuedMessages(): Promise<boolean> {
+    return await this.sessionStore.resumeQueuedMessages();
+  }
+
+  hostCapabilities(hostId?: string): string[] {
+    return this.sessionStore.hostCapabilities(hostId);
+  }
+
+  hostSupportsRewind(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsRewind(hostId);
+  }
+
+  hostSupportsRewindFiles(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsRewindFiles(hostId);
+  }
+
+  hostSupportsFork(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsFork(hostId);
+  }
+
+  hostSupportsSwitchProvider(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsSwitchProvider(hostId);
+  }
+
+  hostSupportsThreadGoal(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsThreadGoal(hostId);
+  }
+
+  hostSupportsModelRelist(hostId?: string): boolean {
+    return this.sessionStore.hostSupportsModelRelist(hostId);
+  }
+
+  async loadSessionOptions(
+    hostId: string,
+    sessionId: string,
+    relistModels: boolean = false
+  ): Promise<SessionOptionsState | null> {
+    return await this.sessionStore.loadSessionOptions(hostId, sessionId, relistModels);
   }
 
   async updateSessionOption(
@@ -2845,8 +2987,51 @@ export class AppStore {
     return await this.sessionStore.updateSessionOption(hostId, sessionId, key, value);
   }
 
-  async compactSession(hostId: string, sessionId: string): Promise<boolean> {
-    return await this.sessionStore.compactSession(hostId, sessionId);
+  async compactSession(hostId: string, sessionId: string, instructions?: string): Promise<boolean> {
+    return await this.sessionStore.compactSession(hostId, sessionId, instructions);
+  }
+
+  async setStagedTargetSelection(
+    hostId: string,
+    sessionId: string,
+    target: SessionTargetSelection | null
+  ): Promise<boolean> {
+    return await this.sessionStore.setStagedTargetSelection(hostId, sessionId, target);
+  }
+
+  async probeRewindCheckpoint(
+    hostId: string,
+    sessionId: string,
+    itemId: string
+  ): Promise<RewindCheckpointAvailability> {
+    return await this.sessionStore.probeRewindCheckpoint(hostId, sessionId, itemId);
+  }
+
+  async rewindSessionToItem(
+    hostId: string,
+    sessionId: string,
+    itemId: string,
+    restoreFiles?: boolean
+  ): Promise<StructuredMutationOutcome> {
+    return await this.sessionStore.rewindSessionToItem(hostId, sessionId, itemId, restoreFiles);
+  }
+
+  async forkStructuredChat(throughItemId?: string): Promise<boolean> {
+    return await this.sessionStore.forkStructuredChat(throughItemId);
+  }
+
+  async updateThreadGoal(
+    hostId: string,
+    sessionId: string,
+    kind: 'set' | 'status' | 'clear',
+    objective?: string,
+    status?: 'active' | 'paused'
+  ): Promise<StructuredMutationOutcome> {
+    return await this.sessionStore.updateThreadGoal(hostId, sessionId, kind, objective, status);
+  }
+
+  async findInCurrentChat(query: string, index?: number): Promise<SessionFindResult> {
+    return await this.sessionStore.findInCurrentChat(query, index);
   }
 
   async listWorkspaceFilesAndSkills(hostId: string, worktreeId: string): Promise<string[]> {
@@ -2893,8 +3078,8 @@ export class AppStore {
     await this.sessionStore.sendTerminalBytes(sequence);
   }
 
-  async answerApprovalCard(card: ApprovalCard, choice: ApprovalChoice): Promise<void> {
-    await this.sessionStore.answerApprovalCard(card, choice);
+  async answerApprovalCard(card: ApprovalCard, choice: ApprovalChoice, feedback?: string): Promise<void> {
+    await this.sessionStore.answerApprovalCard(card, choice, feedback);
   }
 
   async answerQuestionCard(card: QuestionCard, answers: QuestionAnswer[]): Promise<void> {

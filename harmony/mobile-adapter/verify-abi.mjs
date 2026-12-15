@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 import ts from 'typescript-api'
 
 const here = import.meta.dirname
@@ -188,6 +188,13 @@ function main() {
   const errors = []
   const src = loadAdapterProgram()
   const dts = loadDtsProgram()
+
+  const adapterPrefix = `${here}${sep}`
+  for (const diag of ts.getPreEmitDiagnostics(src.program)) {
+    if (diag.file && resolve(diag.file.fileName).startsWith(adapterPrefix)) {
+      errors.push(ts.formatDiagnostic(diag, ts.createCompilerHost({})))
+    }
+  }
 
   for (const diag of ts.getPreEmitDiagnostics(dts.program)) {
     errors.push(ts.formatDiagnostic(diag, ts.createCompilerHost({})))

@@ -22,6 +22,7 @@ import { AppStore } from '../../state/AppStore';
 import { BasicDataSource } from '../../state/DataSource';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { showHarmonySnackBar } from '../../ui/Feedback';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import { OrcaInlineBanner, OrcaLoadingBanner } from '../../ui/OrcaFormRows';
 import {
   OrcaFilterChip,
@@ -365,6 +366,7 @@ export struct TasksScreen {
       .value(this.currentHostName())
       .layoutWeight((this.effectiveBreakpoint() === 'lg' || this.effectiveBreakpoint() === 'xl') ? 0 : 1)
       .constraintSize({ minWidth: 110, maxWidth: 180 })
+      .attributeModifier(orcaPointLight('pill'))
       .onSelect((i: number) => {
         const host = this.connectedHostsList[i];
         if (host) {
@@ -695,6 +697,7 @@ export struct TasksScreen {
                           .backgroundColor($r('app.color.orca_card'))
                           .borderRadius(OrcaRadius.CARD)
                           .border({ width: 0.5, color: $r('app.color.orca_border') })
+                          .attributeModifier(orcaPointLight('card'))
                           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
                           .hoverEffect(HoverEffect.Highlight)
                           .accessibilityGroup(true)

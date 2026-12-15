@@ -18,22 +18,172 @@ import {
 } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { systemKits } from '../../platform/system-kits-facade';
-import { CARD_APPEAR_TRANSITION } from '../../ui/OrcaMotion';
+import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaImmersiveSurface } from '../../ui/OrcaImmersiveLight';
+import { CARD_APPEAR_TRANSITION, SPRING_SMOOTH } from '../../ui/OrcaMotion';
 import { OrcaPrimaryButton, OrcaStatusPill, OrcaTextField } from '../../ui/OrcaPrimitives';
 import {
   contentMaxWidth,
   OrcaIconSize,
   OrcaRadius,
-  OrcaShadow,
   OrcaSpacing,
   OrcaTouch,
   OrcaTypography
 } from '../../ui/OrcaTheme';
+import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 
 interface TwoButtonApprovalSplit {
   allow: ApprovalChoice;
   deny: ApprovalChoice;
   moreOptions: ApprovalChoice[];
+}
+
+interface ApprovalSubjectView {
+  kind: 'standard' | 'plan' | 'url';
+  planText: string;
+  planFilePath: string;
+  urlHref: string;
+  urlHost: string;
+  urlSecure: boolean;
+}
+
+interface ParsedApprovalUrl {
+  href: string;
+  host: string;
+  secure: boolean;
+}
+
+function parseSafeHttpUrl(raw: string): ParsedApprovalUrl | null {
+  const trimmed = raw.trim();
+  const match = /^(https?):\/\/([^\/\s?#]+)(?:[^\s]*)?$/i.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+  const scheme = match[1].toLowerCase();
+  const host = match[2].trim();
+  if (!host) {
+    return null;
+  }
+  return {
+    href: trimmed,
+    host: host,
+    secure: scheme === 'https'
+  };
+}
+
+function extractUrlFromText(text: string): ParsedApprovalUrl | null {
+  if (!text) {
+    return null;
+  }
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const candidate = parseSafeHttpUrl(lines[i]);
+    if (candidate) {
+      return candidate;
+    }
+  }
+  const inlineMatch = /https?:\/\/[^\s<>"')]+/i.exec(text);
+  if (inlineMatch) {
+    return parseSafeHttpUrl(inlineMatch[0]);
+  }
+  return null;
+}
+
+function isUrlOpenChoice(choice: ApprovalChoice): boolean {
+  const id = normalizeApprovalSendId(choice.send).toLowerCase();
+  return id === 'open';
+}
+
+function classifyApprovalSubject(card: ApprovalCard): ApprovalSubjectView {
+  const empty: ApprovalSubjectView = {
+    kind: 'standard',
+    planText: '',
+    planFilePath: '',
+    urlHref: '',
+    urlHost: '',
+    urlSecure: false
+  };
+  const rawRec = card as Object as Record<string, Object | undefined>;
+  const subjectObj = rawRec['subject'] as Record<string, Object | undefined> | undefined;
+  if (subjectObj && typeof subjectObj === 'object') {
+    const subjKind = typeof subjectObj['kind'] === 'string' ? (subjectObj['kind'] as string) : '';
+    if (subjKind === 'plan') {
+      const planText = typeof subjectObj['text'] === 'string' && (subjectObj['text'] as string).trim().length > 0
+        ? (subjectObj['text'] as string)
+        : (card.detail || '');
+      const planFilePath = typeof subjectObj['filePath'] === 'string' ? (subjectObj['filePath'] as string).trim() : '';
+      return {
+        kind: 'plan',
+        planText: planText,
+        planFilePath: planFilePath,
+        urlHref: '',
+        urlHost: '',
+        urlSecure: false
+      };
+    }
+    if (subjKind === 'url') {
+      const rawUrl = typeof subjectObj['url'] === 'string' ? (subjectObj['url'] as string) : '';
+      const parsed = parseSafeHttpUrl(rawUrl) ?? extractUrlFromText(card.detail);
+      if (parsed) {
+        return {
+          kind: 'url',
+          planText: '',
+          planFilePath: '',
+          urlHref: parsed.href,
+          urlHost: parsed.host,
+          urlSecure: parsed.secure
+        };
+      }
+    }
+  }
+
+  const hasOpenOption = card.options.some((opt: ApprovalChoice) => isUrlOpenChoice(opt));
+  if (hasOpenOption) {
+    const parsed = extractUrlFromText(card.detail) ?? extractUrlFromText(card.title);
+    if (parsed) {
+      return {
+        kind: 'url',
+        planText: '',
+        planFilePath: '',
+        urlHref: parsed.href,
+        urlHost: parsed.host,
+        urlSecure: parsed.secure
+      };
+    }
+  }
+
+  if (card.inlineAllowed === false && card.detail && card.detail.trim().length > 0) {
+    const urlCandidate = extractUrlFromText(card.detail);
+    const titleLower = (card.title || '').toLowerCase();
+    const looksLikeUrlTitle = titleLower.includes('url') || titleLower.includes('link') || titleLower.includes('open ');
+    if (urlCandidate && (looksLikeUrlTitle || card.detail.trim() === urlCandidate.href)) {
+      return {
+        kind: 'url',
+        planText: '',
+        planFilePath: '',
+        urlHref: urlCandidate.href,
+        urlHost: urlCandidate.host,
+        urlSecure: urlCandidate.secure
+      };
+    }
+    const looksLikePlan =
+      titleLower.includes('plan') ||
+      titleLower.includes('计划') ||
+      titleLower.includes('方案') ||
+      /(?:^|\n)#{1,4}\s+/.test(card.detail) ||
+      (/(?:^|\n)(?:[-*]|\d+\.)\s+/.test(card.detail) && card.detail.length > 60);
+    if (looksLikePlan) {
+      return {
+        kind: 'plan',
+        planText: card.detail,
+        planFilePath: '',
+        urlHref: '',
+        urlHost: '',
+        urlSecure: false
+      };
+    }
+  }
+  return empty;
 }
 
 function normalizeApprovalSendId(send: string): string {
@@ -89,10 +239,14 @@ export struct InlineApprovalCardsView {
   @Param chatFence: number = -1;
   @Param breakpoint: BreakpointType = 'sm';
   @Param language: string = 'en';
+  @Param isDark: boolean = false;
 
-  @Event onAnswer: (card: ApprovalCard, choice: ApprovalChoice) => void = () => {};
+  @Event onAnswer: (card: ApprovalCard, choice: ApprovalChoice, feedback?: string) => void = () => {};
+  @Event onOpenLink: (url: string) => void = () => {};
 
   @Local private expandedDetailKeys: string[] = [];
+  @Local private feedbackCardKey: string = '';
+  @Local private feedbackDraft: string = '';
 
   private isZh(): boolean {
     return this.language.toLowerCase().startsWith('zh');
@@ -125,11 +279,69 @@ export struct InlineApprovalCardsView {
   private toggleDetailExpanded(card: ApprovalCard): void {
     const key = this.cardKey(card);
     systemKits.haptics.impact('selection');
-    if (this.expandedDetailKeys.includes(key)) {
-      this.expandedDetailKeys = this.expandedDetailKeys.filter((k: string) => k !== key);
-    } else {
-      this.expandedDetailKeys = this.expandedDetailKeys.concat(key);
+    try {
+      this.getUIContext().animateTo({ curve: SPRING_SMOOTH }, () => {
+        if (this.expandedDetailKeys.includes(key)) {
+          this.expandedDetailKeys = this.expandedDetailKeys.filter((k: string) => k !== key);
+        } else {
+          this.expandedDetailKeys = this.expandedDetailKeys.concat(key);
+        }
+      });
+    } catch {
+      if (this.expandedDetailKeys.includes(key)) {
+        this.expandedDetailKeys = this.expandedDetailKeys.filter((k: string) => k !== key);
+      } else {
+        this.expandedDetailKeys = this.expandedDetailKeys.concat(key);
+      }
     }
+  }
+
+  private isFeedbackOpen(card: ApprovalCard): boolean {
+    return this.feedbackCardKey === this.cardKey(card);
+  }
+
+  private findDenyChoice(card: ApprovalCard): ApprovalChoice | null {
+    for (let i = 0; i < card.options.length; i++) {
+      if (isDenyChoice(card.options[i])) {
+        return card.options[i];
+      }
+    }
+    return null;
+  }
+
+  private toggleFeedbackForCard(card: ApprovalCard): void {
+    const key = this.cardKey(card);
+    systemKits.haptics.impact('selection');
+    try {
+      this.getUIContext().animateTo({ curve: SPRING_SMOOTH }, () => {
+        if (this.feedbackCardKey === key) {
+          this.feedbackCardKey = '';
+          this.feedbackDraft = '';
+        } else {
+          this.feedbackCardKey = key;
+          this.feedbackDraft = '';
+        }
+      });
+    } catch {
+      if (this.feedbackCardKey === key) {
+        this.feedbackCardKey = '';
+        this.feedbackDraft = '';
+      } else {
+        this.feedbackCardKey = key;
+        this.feedbackDraft = '';
+      }
+    }
+  }
+
+  private submitDeclineWithFeedback(card: ApprovalCard, denyChoice: ApprovalChoice): void {
+    const note = this.feedbackDraft.trim();
+    if (!note || this.sending || (!card.dispatch && this.chatFence < 0)) {
+      return;
+    }
+    this.feedbackCardKey = '';
+    this.feedbackDraft = '';
+    systemKits.haptics.impact('medium');
+    this.onAnswer(card, denyChoice, note);
   }
 
   @Builder
@@ -147,13 +359,23 @@ export struct InlineApprovalCardsView {
   }
 
   @Builder
-  private approvalCardView(card: ApprovalCard, split: TwoButtonApprovalSplit | null) {
+  private approvalCardView(card: ApprovalCard, split: TwoButtonApprovalSplit | null, subject: ApprovalSubjectView) {
     Column({ space: OrcaSpacing.SM }) {
       // Flush title row aligned with card edges; overflow menu holds secondary choices
       Row({ space: OrcaSpacing.SM }) {
-        SymbolGlyph($r('sys.symbol.exclamationmark_shield_fill'))
-          .fontSize(OrcaIconSize.MD)
-          .fontColor([$r('app.color.orca_question')])
+        if (subject.kind === 'plan') {
+          SymbolGlyph(OrcaIcons.PLAN)
+            .fontSize(OrcaIconSize.MD)
+            .fontColor([$r('app.color.orca_blue')])
+        } else if (subject.kind === 'url') {
+          SymbolGlyph($r('sys.symbol.discover'))
+            .fontSize(OrcaIconSize.MD)
+            .fontColor([$r('app.color.orca_blue')])
+        } else {
+          SymbolGlyph($r('sys.symbol.exclamationmark_shield_fill'))
+            .fontSize(OrcaIconSize.MD)
+            .fontColor([$r('app.color.orca_question')])
+        }
         Text(card.title)
           .layoutWeight(1)
           .fontSize($r('app.float.orca_rowtitle_size'))
@@ -162,6 +384,17 @@ export struct InlineApprovalCardsView {
           .fontColor($r('app.color.orca_foreground'))
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (subject.kind === 'plan') {
+          OrcaStatusPill({
+            label: this.isZh() ? '计划' : 'Plan',
+            tone: 'accent'
+          })
+        } else if (subject.kind === 'url') {
+          OrcaStatusPill({
+            label: subject.urlSecure ? 'HTTPS' : 'HTTP',
+            tone: subject.urlSecure ? 'accent' : 'question'
+          })
+        }
         if (split !== null && split.moreOptions.length > 0) {
           Button({ type: ButtonType.Circle }) {
             SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
@@ -181,7 +414,107 @@ export struct InlineApprovalCardsView {
       .constraintSize({ minHeight: 24 })
       .alignItems(VerticalAlign.Center)
 
-      if (card.detail) {
+      if (subject.kind === 'plan' && subject.planText.trim().length > 0) {
+        Column({ space: OrcaSpacing.XS }) {
+          if (subject.planFilePath.length > 0) {
+            Row({ space: OrcaSpacing.XS }) {
+              SymbolGlyph($r('sys.symbol.doc_text'))
+                .fontSize(OrcaIconSize.XS)
+                .fontColor([$r('app.color.orca_muted')])
+              Text(subject.planFilePath)
+                .layoutWeight(1)
+                .fontFamily(OrcaTypography.MONO_FAMILY)
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontColor($r('app.color.orca_muted'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+          }
+          Scroll() {
+            MarkdownMessageView({
+              content: subject.planText,
+              isDark: this.isDark,
+              fontSize: 14,
+              role: 'plan',
+              showBubble: false,
+              quoteEnabled: false,
+              onOpenLink: (url: string) => this.onOpenLink(url)
+            })
+          }
+          .align(Alignment.TopStart)
+          .constraintSize({ maxHeight: this.isDetailExpanded(card) ? 400 : 190 })
+          .width('100%')
+
+          if (this.isDetailLong(subject.planText)) {
+            Row() {
+              Text(
+                this.isDetailExpanded(card)
+                  ? (this.isZh() ? '收起计划' : 'Show less')
+                  : (this.isZh() ? '展开完整计划' : 'Show full plan')
+              )
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+                .padding({ top: 2, bottom: 2 })
+                .responseRegion({ x: -8, y: -12, width: '125%', height: OrcaTouch.ICON_BUTTON })
+                .onClick(() => this.toggleDetailExpanded(card))
+              Blank()
+            }
+            .width('100%')
+          }
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+        .backgroundColor($r('app.color.orca_answer_card_inset'))
+        .borderRadius(OrcaRadius.CONTROL)
+      } else if (subject.kind === 'url' && subject.urlHref.length > 0) {
+        Column({ space: OrcaSpacing.XS }) {
+          Row({ space: OrcaSpacing.SM }) {
+            SymbolGlyph(subject.urlSecure ? $r('sys.symbol.lock_fill') : $r('sys.symbol.exclamationmark_triangle'))
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([
+                subject.urlSecure ? $r('app.color.orca_green') : $r('app.color.orca_question')
+              ])
+            Text(subject.urlHost)
+              .layoutWeight(1)
+              .fontSize($r('app.float.orca_footnote_size'))
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.orca_foreground'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.isZh() ? '打开预览' : 'Preview')
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_blue'))
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.onOpenLink(subject.urlHref);
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Text(subject.urlHref)
+            .width('100%')
+            .fontFamily(OrcaTypography.MONO_FAMILY)
+            .fontSize($r('app.float.orca_codedense_size'))
+            .lineHeight($r('app.float.orca_codedense_line'))
+            .fontColor($r('app.color.orca_answer_card_text_secondary'))
+            .maxLines(this.isDetailExpanded(card) ? 8 : 2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+        .backgroundColor($r('app.color.orca_answer_card_inset'))
+        .borderRadius(OrcaRadius.CONTROL)
+        .onClick(() => {
+          systemKits.haptics.impact('selection');
+          this.onOpenLink(subject.urlHref);
+        })
+      } else if (card.detail) {
         Column({ space: OrcaSpacing.XS }) {
           Scroll() {
             Text(card.detail)
@@ -289,6 +622,9 @@ export struct InlineApprovalCardsView {
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
                 systemKits.haptics.impact('light');
+                if (subject.kind === 'url' && subject.urlHref.length > 0 && isUrlOpenChoice(choice)) {
+                  this.onOpenLink(subject.urlHref);
+                }
                 this.onAnswer(card, choice);
               })
           }, (choice: ApprovalChoice) => choice.send + choice.label)
@@ -296,13 +632,61 @@ export struct InlineApprovalCardsView {
         .width('100%')
         .margin({ top: OrcaSpacing.XXS })
       }
+
+      if (!card.dispatch && this.findDenyChoice(card) !== null) {
+        if (this.isFeedbackOpen(card)) {
+          Row({ space: OrcaSpacing.SM }) {
+            Column() {
+              OrcaTextField({
+                value: this.feedbackDraft,
+                placeholder: this.isZh() ? '告诉智能体改做什么…' : 'Tell the agent what to do instead…',
+                maxLength: 500,
+                fieldRadius: OrcaRadius.CONTROL,
+                fieldBg: $r('app.color.orca_answer_card_inset'),
+                onChange: (val: string) => {
+                  this.feedbackDraft = val;
+                }
+              })
+            }
+            .layoutWeight(1)
+
+            Button(this.isZh() ? '拒绝并发送' : 'Decline', { type: ButtonType.Capsule })
+              .height(40)
+              .padding({ left: 14, right: 14 })
+              .fontSize($r('app.float.orca_buttoncompact_size'))
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor($r('app.color.orca_answer_card_row'))
+              .fontColor($r('app.color.orca_answer_card_destructive_text'))
+              .enabled(!this.sending && this.chatFence >= 0 && this.feedbackDraft.trim().length > 0)
+              .onClick(() => {
+                const deny = this.findDenyChoice(card);
+                if (deny) {
+                  this.submitDeclineWithFeedback(card, deny);
+                }
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ top: OrcaSpacing.XS })
+        } else {
+          Row() {
+            Text(this.isZh() ? '附带说明拒绝…' : 'Decline with note…')
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_muted'))
+              .padding({ top: 2, bottom: 2 })
+              .responseRegion({ x: -8, y: -10, width: '125%', height: OrcaTouch.ICON_BUTTON })
+              .onClick(() => this.toggleFeedbackForCard(card))
+            Blank()
+          }
+          .width('100%')
+        }
+      }
     }
     .width('100%')
     .padding(OrcaSpacing.LG)
-    .backgroundColor($r('app.color.orca_answer_card_surface'))
-    .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
     .borderRadius(OrcaRadius.CARD)
-    .shadow(OrcaShadow.FLOATING)
+    .attributeModifier(orcaImmersiveSurface('card', false, 'hero', 'needs_you'))
     .alignItems(HorizontalAlign.Start)
     .transition(CARD_APPEAR_TRANSITION)
   }
@@ -311,7 +695,7 @@ export struct InlineApprovalCardsView {
     Scroll() {
       Column({ space: OrcaSpacing.SM }) {
         ForEach(this.cards, (card: ApprovalCard) => {
-          this.approvalCardView(card, splitTwoButtonApproval(card))
+          this.approvalCardView(card, splitTwoButtonApproval(card), classifyApprovalSubject(card))
         }, (card: ApprovalCard) => `${card.dispatch ?? ''}:${card.itemId}:${card.revision}`)
       }
       .width('100%')
@@ -633,10 +1017,8 @@ export struct InlineQuestionCardsView {
           }
           .width('100%')
           .padding(14)
-          .backgroundColor($r('app.color.orca_answer_card_surface'))
-          .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
           .borderRadius(OrcaRadius.CARD)
-          .shadow(OrcaShadow.FLOATING)
+          .attributeModifier(orcaImmersiveSurface('card', false, 'hero', 'needs_you'))
           .alignItems(HorizontalAlign.Start)
           .transition(CARD_APPEAR_TRANSITION)
         }, (card: QuestionCard) => card.itemId)
@@ -808,10 +1190,8 @@ export struct InlinePairedServerAsksView {
           }
           .width('100%')
           .padding(14)
-          .backgroundColor($r('app.color.orca_answer_card_surface'))
-          .border({ width: 1, color: $r('app.color.orca_answer_card_border') })
           .borderRadius(OrcaRadius.CARD)
-          .shadow(OrcaShadow.FLOATING)
+          .attributeModifier(orcaImmersiveSurface('card', false, 'hero', 'needs_you'))
           .alignItems(HorizontalAlign.Start)
           .transition(CARD_APPEAR_TRANSITION)
         }, (entry: PairedServerAskEntry) => `${pairedServerAskEntryKey(entry.hostId, entry.card.messageId)}:${entry.card.delivered === true ? 'd' : 'p'}`)

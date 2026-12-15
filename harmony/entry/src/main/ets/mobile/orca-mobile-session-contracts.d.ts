@@ -47,6 +47,15 @@ export type PushNotificationIdentity = {
   notificationSeq: number
 }
 
+export type MobileStructuredChatQueuePause = {
+  reason: string
+}
+
+export type MobileStructuredChatPromptSuggestion = {
+  id: string
+  text: string
+}
+
 export type MobileStructuredChatSnapshot = {
   items: Record<string, object>[]
   fence: number
@@ -56,6 +65,11 @@ export type MobileStructuredChatSnapshot = {
   questions: QuestionCard[]
   status: string
   error?: string
+  queuedMessages?: Record<string, object>[]
+  queuePause?: MobileStructuredChatQueuePause | null
+  nextQueuedMessageId?: string | null
+  promptSuggestion?: MobileStructuredChatPromptSuggestion | null
+  commandsVersion?: number
 }
 
 export type MobileNativeChatSnapshot = {
@@ -77,6 +91,7 @@ export type MobileStructuredChatControllerArgs = {
   capabilities?: string[]
   onUpdate: (snapshot: MobileStructuredChatSnapshot) => void
   onMethodNotFound: () => void
+  onCommandsChanged?: () => void
   subscribeRetryNow?: (retryNow: () => void) => () => void
 }
 

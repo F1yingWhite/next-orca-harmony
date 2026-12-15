@@ -15,6 +15,7 @@ import { AppStore } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaPointLight, orcaStatusGlow } from '../../ui/OrcaImmersiveLight';
 import { OrcaMotion, orcaContextMenuOptions } from '../../ui/OrcaMotion';
 import { OrcaSkeletonCard } from '../../ui/OrcaPrimitives';
 import { OrcaActivityPill, normalizeOrcaLiveState } from '../../ui/OrcaStatusIndicator';
@@ -53,13 +54,43 @@ export interface AgentGroupBucket {
 
 function visibleAgentBucketRows(store: AppStore): HomeRow[] {
   const all = store.catalogStore.agentCatalog(store.catalogStore.catalogHost);
-  return store.catalogStore.agentQuery.trim().length > 0
-    ? all
-    : all.filter((row: HomeRow) => row.group !== 'idle');
+  if (store.catalogStore.agentQuery.trim().length > 0 || store.catalogStore.groupBy !== 'status') {
+    return all;
+  }
+  return all.filter((row: HomeRow) => row.group !== 'idle');
 }
 
-function agentBucketKeyForRow(row: HomeRow): string {
+function agentBucketKeyForRow(row: HomeRow, store: AppStore): string {
+  const searching = store.catalogStore.agentQuery.trim().length > 0;
+  if (!searching && store.catalogStore.groupBy === 'desktop') {
+    return row.hostId || (row.desktopName || 'default');
+  }
+  if (row.group && row.group.length > 0) {
+    return row.group;
+  }
   return row.hostId || (row.desktopName || 'default');
+}
+
+function resolveAgentStatusBucketTitle(bucketKey: string): string {
+  if (bucketKey === 'needs-you') {
+    return t('agents.sections.needsYou');
+  }
+  if (bucketKey === 'failed') {
+    return t('common.status.error');
+  }
+  if (bucketKey === 'working') {
+    return t('common.status.working');
+  }
+  if (bucketKey === 'done') {
+    return t('common.status.done');
+  }
+  if (bucketKey === 'idle') {
+    return t('common.status.idle');
+  }
+  if (bucketKey === 'search') {
+    return t('common.search');
+  }
+  return '';
 }
 
 function isAgentRowOffline(store: AppStore, row: HomeRow): boolean {
@@ -69,7 +100,10 @@ function isAgentRowOffline(store: AppStore, row: HomeRow): boolean {
   return row.offline === true;
 }
 
-function sortAgentBucketRows(rows: HomeRow[]): HomeRow[] {
+function sortAgentBucketRows(rows: HomeRow[], preserveSectionOrder: boolean): HomeRow[] {
+  if (preserveSectionOrder) {
+    return rows.slice();
+  }
   return rows.slice().sort((a: HomeRow, b: HomeRow) => {
     const pDiff = activityRowPriority(a, false) - activityRowPriority(b, false);
     if (pDiff !== 0) {
@@ -107,24 +141,35 @@ struct AgentBucketSectionHeader {
   @Computed
   get bucketRows(): HomeRow[] {
     return visibleAgentBucketRows(this.store).filter(
-      (row: HomeRow) => agentBucketKeyForRow(row) === this.bucketKey
+      (row: HomeRow) => agentBucketKeyForRow(row, this.store) === this.bucketKey
     );
   }
 
   @Computed
   get resolvedTitle(): string {
-    const host = this.store.catalogStore.hosts.find((h: PairedHost) => h.id === this.bucketKey);
+    const statusTitle = resolveAgentStatusBucketTitle(this.bucketKey);
+    if (statusTitle) {
+      return statusTitle;
+    }
+    const candidateHostId = this.bucketKey.startsWith('desktop:')
+      ? this.bucketKey.slice('desktop:'.length)
+      : this.bucketKey;
+    const host = this.store.catalogStore.hosts.find((h: PairedHost) => h.id === candidateHostId);
     if (host) {
       const name = this.store.displayHostName(host.id, host.name);
       return this.store.catalogStore.connectedIds.includes(host.id)
         ? name
         : `${name} · ${t('home.harmony.offline')}`;
     }
-    if (this.bucketKey === 'idle') {
-      return this.baseName || t('common.status.idle');
+    if (this.baseName) {
+      return this.baseName;
+    }
+    const groupTitle = this.bucketRows.find((r: HomeRow) => !!r.groupTitle)?.groupTitle ?? '';
+    if (groupTitle) {
+      return groupTitle;
     }
     const firstHostId = this.bucketRows.find((r: HomeRow) => !!r.hostId)?.hostId ?? '';
-    const resolvedBase = this.baseName ||
+    const resolvedBase =
       this.store.displayHostName(firstHostId, this.bucketRows[0]?.desktopName || '') ||
       t('home.harmony.computer');
     const connected = firstHostId
@@ -173,11 +218,25 @@ struct AgentBucketCardList {
 
   @Computed
   get bucketRows(): HomeRow[] {
+    const preserveOrder = this.store.catalogStore.agentQuery.trim().length > 0 ||
+      this.store.catalogStore.groupBy !== 'desktop';
     return sortAgentBucketRows(
       visibleAgentBucketRows(this.store).filter(
-        (row: HomeRow) => agentBucketKeyForRow(row) === this.bucketKey
-      )
+        (row: HomeRow) => agentBucketKeyForRow(row, this.store) === this.bucketKey
+      ),
+      preserveOrder
     );
+  }
+
+  private hasNeedsYouRow(): boolean {
+    const rows = this.bucketRows;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!isAgentRowOffline(this.store, row) && ((row.needsYou ?? 0) > 0 || row.group === 'needs-you')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   build() {
@@ -209,6 +268,7 @@ struct AgentBucketCardList {
       .borderRadius(OrcaRadius.CARD)
       .border({ width: 0.5, color: $r('app.color.orca_border') })
       .clip(true)
+      .attributeModifier(this.hasNeedsYouRow() ? orcaStatusGlow('needs_you') : orcaPointLight('card'))
     }
     .width('100%')
     .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
@@ -568,6 +628,14 @@ struct AgentRowItem {
         bottom: 0
       })
       .borderColor((this.isRowSelected() || this.isFocused) ? $r('app.color.orca_blue') : Color.Transparent)
+      .attributeModifier(
+        orcaPointLight(
+          'row',
+          !this.rowOffline() && ((this.row.needsYou ?? 0) > 0 || this.row.group === 'needs-you')
+            ? 'needs_you'
+            : 'none'
+        )
+      )
       .stateStyles({
         normal: {
           .backgroundColor(
@@ -652,12 +720,17 @@ export struct AgentsTabView {
 
   @Computed
   get idleAgents(): HomeRow[] {
+    if (this.store.catalogStore.groupBy !== 'status') {
+      return [];
+    }
     return this.store.catalogStore.agentCatalog(this.store.catalogStore.catalogHost).filter((row: HomeRow) => row.group === 'idle');
   }
 
   @Computed
   get agentBuckets(): AgentGroupBucket[] {
     const rows = visibleAgentBucketRows(this.store);
+    const searching = this.store.catalogStore.agentQuery.trim().length > 0;
+    const isDesktopGrouping = !searching && this.store.catalogStore.groupBy === 'desktop';
     const buckets: AgentGroupBucket[] = [];
     const indexByKey: Map<string, number> = new Map();
     const hostNameById: Map<string, string> = new Map();
@@ -666,10 +739,25 @@ export struct AgentsTabView {
     }
     for (const row of rows) {
       const hostId = row.hostId || '';
-      const key = agentBucketKeyForRow(row);
-      const baseName = hostNameById.get(hostId) || this.store.displayHostName(hostId, row.desktopName || '') || t('home.harmony.computer');
-      const connected = hostId ? this.store.catalogStore.connectedIds.includes(hostId) : !row.offline;
-      const title = connected ? baseName : `${baseName} · ${t('home.harmony.offline')}`;
+      const key = agentBucketKeyForRow(row, this.store);
+      const statusTitle = resolveAgentStatusBucketTitle(key);
+      const desktopHostId = key.startsWith('desktop:') ? key.slice('desktop:'.length) : hostId;
+      const isDesktopBucket = isDesktopGrouping || key.startsWith('desktop:') || hostNameById.has(key);
+      const connected = desktopHostId ? this.store.catalogStore.connectedIds.includes(desktopHostId) : !row.offline;
+      let baseName = '';
+      let title = '';
+      if (statusTitle) {
+        baseName = statusTitle;
+        title = statusTitle;
+      } else if (isDesktopBucket) {
+        baseName = hostNameById.get(desktopHostId) ||
+          this.store.displayHostName(desktopHostId, row.groupTitle || row.desktopName || '') ||
+          t('home.harmony.computer');
+        title = connected ? baseName : `${baseName} · ${t('home.harmony.offline')}`;
+      } else {
+        baseName = row.groupTitle || row.place || row.agentType || key;
+        title = baseName;
+      }
       const existingIdx = indexByKey.get(key);
       if (existingIdx !== undefined) {
         buckets[existingIdx].rows.push(row);
@@ -678,8 +766,10 @@ export struct AgentsTabView {
         buckets.push({ key: key, title: title, baseName: baseName, connected: connected, rows: [row] });
       }
     }
-    for (const bucket of buckets) {
-      bucket.rows = sortAgentBucketRows(bucket.rows);
+    if (isDesktopGrouping) {
+      for (const bucket of buckets) {
+        bucket.rows = sortAgentBucketRows(bucket.rows, false);
+      }
     }
     return buckets;
   }
@@ -886,7 +976,7 @@ export struct AgentsTabView {
                     .width('100%')
                   }
                 })
-                .key((bucket: AgentGroupBucket) => `agent-bucket:${bucket.key}:${bucket.connected ? 1 : 0}`)
+                .key((bucket: AgentGroupBucket) => `agent-bucket:${this.store.catalogStore.groupBy}:${bucket.key}:${bucket.connected ? 1 : 0}`)
 
               if (this.idleAgents.length > 0 && !this.store.catalogStore.agentQuery.trim()) {
                 ListItem() {

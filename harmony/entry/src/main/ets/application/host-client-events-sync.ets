@@ -20,7 +20,13 @@ export interface HostClientEventsSyncDeps {
   onAutomationsChanged: (hostId: string) => void;
   onActivityMarksChanged: (hostId: string) => void;
   onWorkspacesChanged: (hostId: string) => void;
+  onRelayedServersChanged?: (hostId: string) => void;
   onPeerMailReturned: (hostId: string) => void;
+  onAgentCliUpdateFinished?: (hostId: string, agent: string) => void;
+  onSshStateChanged?: (hostId: string, targetId: string, state: Record<string, Object> | null) => void;
+  onSettingsChanged?: (hostId: string, keys: string[]) => void;
+  onGitStatusChanged?: (hostId: string, repoId: string, worktreeIds: string[]) => void;
+  onPullRequestChanged?: (hostId: string, worktreeId: string, repoId: string, branch: string) => void;
 }
 
 function readStringArray(raw: Object | undefined): string[] | null {
@@ -137,7 +143,15 @@ export class HostClientEventsSync {
   private readonly automationsTimers: Map<string, number> = new Map();
   private readonly activityMarksTimers: Map<string, number> = new Map();
   private readonly workspacesTimers: Map<string, number> = new Map();
+  private readonly relayedServersTimers: Map<string, number> = new Map();
   private readonly peerMailTimers: Map<string, number> = new Map();
+  private readonly agentCliUpdateTimers: Map<string, number> = new Map();
+  private readonly pendingAgentCliUpdates: Map<string, Set<string>> = new Map();
+  private readonly sshStateTimers: Map<string, number> = new Map();
+  private readonly settingsChangedTimers: Map<string, number> = new Map();
+  private readonly pendingSettingsKeys: Map<string, Set<string>> = new Map();
+  private readonly gitStatusTimers: Map<string, number> = new Map();
+  private readonly pullRequestTimers: Map<string, number> = new Map();
 
   constructor(deps: HostClientEventsSyncDeps) {
     this.deps = deps;
@@ -189,8 +203,22 @@ export class HostClientEventsSync {
     this.activityMarksTimers.clear();
     this.workspacesTimers.forEach((timer: number) => clearTimeout(timer));
     this.workspacesTimers.clear();
+    this.relayedServersTimers.forEach((timer: number) => clearTimeout(timer));
+    this.relayedServersTimers.clear();
     this.peerMailTimers.forEach((timer: number) => clearTimeout(timer));
     this.peerMailTimers.clear();
+    this.agentCliUpdateTimers.forEach((timer: number) => clearTimeout(timer));
+    this.agentCliUpdateTimers.clear();
+    this.pendingAgentCliUpdates.clear();
+    this.sshStateTimers.forEach((timer: number) => clearTimeout(timer));
+    this.sshStateTimers.clear();
+    this.settingsChangedTimers.forEach((timer: number) => clearTimeout(timer));
+    this.settingsChangedTimers.clear();
+    this.pendingSettingsKeys.clear();
+    this.gitStatusTimers.forEach((timer: number) => clearTimeout(timer));
+    this.gitStatusTimers.clear();
+    this.pullRequestTimers.forEach((timer: number) => clearTimeout(timer));
+    this.pullRequestTimers.clear();
   }
 
   clearHost(hostId: string): void {
@@ -200,7 +228,15 @@ export class HostClientEventsSync {
     this.clearTimerFromMap(this.automationsTimers, hostId);
     this.clearTimerFromMap(this.activityMarksTimers, hostId);
     this.clearTimerFromMap(this.workspacesTimers, hostId);
+    this.clearTimerFromMap(this.relayedServersTimers, hostId);
     this.clearTimerFromMap(this.peerMailTimers, hostId);
+    this.clearTimerFromMap(this.agentCliUpdateTimers, hostId);
+    this.pendingAgentCliUpdates.delete(hostId);
+    this.clearTimerFromMap(this.sshStateTimers, hostId);
+    this.clearTimerFromMap(this.settingsChangedTimers, hostId);
+    this.pendingSettingsKeys.delete(hostId);
+    this.clearTimerFromMap(this.gitStatusTimers, hostId);
+    this.clearTimerFromMap(this.pullRequestTimers, hostId);
     this.readyHosts.delete(hostId);
     this.seenReadyOnce.delete(hostId);
     this.unsupportedHosts.delete(hostId);
@@ -295,9 +331,95 @@ export class HostClientEventsSync {
       });
       return;
     }
+    if (type === 'relayHostsChanged' || type === 'relayHostRowsChanged') {
+      this.scheduleSimpleDebounce(this.relayedServersTimers, hostId, () => {
+        if (this.deps.onRelayedServersChanged) {
+          this.deps.onRelayedServersChanged(hostId);
+        } else {
+          this.deps.onWorkspacesChanged(hostId);
+        }
+      });
+      return;
+    }
     if (type === 'peerMailReturned') {
       this.scheduleSimpleDebounce(this.peerMailTimers, hostId, () => {
         this.deps.onPeerMailReturned(hostId);
+      });
+      return;
+    }
+    if (type === 'agentCliUpdateFinished') {
+      const agent = typeof event['agent'] === 'string' ? event['agent'] as string : '';
+      let pending = this.pendingAgentCliUpdates.get(hostId);
+      if (!pending) {
+        pending = new Set<string>();
+        this.pendingAgentCliUpdates.set(hostId, pending);
+      }
+      pending.add(agent);
+      this.scheduleSimpleDebounce(this.agentCliUpdateTimers, hostId, () => {
+        const agents = this.pendingAgentCliUpdates.get(hostId);
+        this.pendingAgentCliUpdates.delete(hostId);
+        if (agents && this.deps.onAgentCliUpdateFinished) {
+          agents.forEach((item: string) => {
+            this.deps.onAgentCliUpdateFinished?.(hostId, item);
+          });
+        }
+      });
+      return;
+    }
+    if (type === 'sshStateChanged') {
+      const targetId = typeof event['targetId'] === 'string' ? event['targetId'] as string : '';
+      const rawState = event['state'];
+      const state = rawState && typeof rawState === 'object' && !Array.isArray(rawState)
+        ? rawState as Record<string, Object>
+        : null;
+      this.scheduleSimpleDebounce(this.sshStateTimers, hostId, () => {
+        if (this.deps.onSshStateChanged) {
+          this.deps.onSshStateChanged(hostId, targetId, state);
+        } else {
+          this.deps.onWorkspacesChanged(hostId);
+        }
+      });
+      return;
+    }
+    if (type === 'settingsChanged') {
+      const keys = readStringArray(event['keys']) ?? [];
+      let pending = this.pendingSettingsKeys.get(hostId);
+      if (!pending) {
+        pending = new Set<string>();
+        this.pendingSettingsKeys.set(hostId, pending);
+      }
+      for (let i = 0; i < keys.length; i++) {
+        pending.add(keys[i]);
+      }
+      this.scheduleSimpleDebounce(this.settingsChangedTimers, hostId, () => {
+        const collected = this.pendingSettingsKeys.get(hostId);
+        this.pendingSettingsKeys.delete(hostId);
+        if (collected && this.deps.onSettingsChanged) {
+          const out: string[] = [];
+          collected.forEach((key: string) => out.push(key));
+          this.deps.onSettingsChanged(hostId, out);
+        }
+      });
+      return;
+    }
+    if (type === 'gitStatusChanged') {
+      const repoId = typeof event['repoId'] === 'string' ? event['repoId'] as string : '';
+      const worktreeIds = readStringArray(event['worktreeIds']) ?? [];
+      this.scheduleSimpleDebounce(this.gitStatusTimers, hostId, () => {
+        this.deps.onGitStatusChanged?.(hostId, repoId, worktreeIds);
+      });
+      return;
+    }
+    if (type === 'pullRequestChanged') {
+      const worktreeId = typeof event['worktreeId'] === 'string' ? event['worktreeId'] as string : '';
+      const repoId = typeof event['repoId'] === 'string' ? event['repoId'] as string : '';
+      const branch = typeof event['branch'] === 'string' ? event['branch'] as string : '';
+      this.scheduleSimpleDebounce(this.pullRequestTimers, hostId, () => {
+        if (this.deps.onPullRequestChanged) {
+          this.deps.onPullRequestChanged(hostId, worktreeId, repoId, branch);
+        } else {
+          this.deps.onWorkspacesChanged(hostId);
+        }
       });
       return;
     }

@@ -54,22 +54,25 @@ class HomeTabsFloatingModifier implements AttributeModifier<HdsTabsAttribute> {
 
   applyNormalAttribute(instance: HdsTabsAttribute): void {
     if (deviceInfo.sdkApiVersion >= 23) {
-      instance.barFloatingStyle({
-        barWidth: {
-          smallWidth: this.smallWidthVp,
-          mediumWidth: this.mediumWidthVp,
-          largeWidth: this.largeWidthVp
-        },
-        barBottomMargin: this.bottomMargin,
-        adaptToHandedness: this.adaptToHandedness,
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      });
-    } else {
-      instance.barBackgroundBlurStyle(BlurStyle.COMPONENT_THICK);
+      if (canIUse('SystemCapability.UIDesign.HDSComponent.Core')) {
+        instance.barFloatingStyle({
+          barWidth: {
+            smallWidth: this.smallWidthVp,
+            mediumWidth: this.mediumWidthVp,
+            largeWidth: this.largeWidthVp
+          },
+          barBottomMargin: this.bottomMargin,
+          adaptToHandedness: this.adaptToHandedness,
+          systemMaterialEffect: {
+            materialType: hdsMaterial.MaterialType.IMMERSIVE,
+            materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+          }
+        });
+        return;
+      }
     }
+    instance.barBackgroundColor($r('app.color.orca_glass_surface'));
+    instance.barBackgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK);
   }
 }
 
@@ -243,7 +246,7 @@ export struct HomeScreen {
   }
 
   private fabMargin(): Margin {
-    const bottomClearance = 68 + Math.max(8, this.metrics.navIndicatorHeightVp);
+    const bottomClearance = 74 + Math.max(8, this.metrics.navIndicatorHeightVp);
     return this.isLeftHanded() ? { left: 20, bottom: bottomClearance } : { right: 20, bottom: bottomClearance };
   }
 
@@ -326,7 +329,7 @@ export struct HomeScreen {
 
   @Builder
   tabBarItem(tab: HomeTabItem) {
-    Column({ space: 3 }) {
+    Column({ space: 2 }) {
       Badge({
         count: this.tabBadgeCount(tab.index),
         maxCount: 99,
@@ -342,7 +345,7 @@ export struct HomeScreen {
           SymbolGlyph(this.activeTab === tab.index ? (tab.symbolSelectedIcon ?? tab.symbolIcon) : tab.symbolIcon)
             .fontSize(21)
             .fontColor([
-              this.activeTab === tab.index ? $r('app.color.orca_foreground') : $r('app.color.orca_muted')
+              this.activeTab === tab.index ? $r('app.color.orca_blue') : $r('app.color.orca_muted')
             ])
         } else {
           Image(this.activeTab === tab.index ? (tab.selectedIcon ?? tab.icon) : tab.icon)
@@ -356,17 +359,21 @@ export struct HomeScreen {
       Text(this.store.tabLabel(tab.index))
         .fontSize($r('app.float.orca_tablabel_size'))
         .fontWeight(this.activeTab === tab.index ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.activeTab === tab.index ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+        .fontColor(this.activeTab === tab.index ? $r('app.color.orca_blue') : $r('app.color.orca_muted'))
         .padding({ left: 2, right: 2 })
         .textAlign(TextAlign.Center)
         .maxLines(1)
         .maxFontScale(1.15)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
-    .width('100%')
-    .height(52)
+    .width('92%')
+    .height(48)
+    .borderRadius(20)
+    .backgroundColor(this.activeTab === tab.index ? $r('app.color.orca_selected') : Color.Transparent)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
+    .animation({ curve: OrcaMotion.SPRING_SNAPPY })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
   }
 
   @Builder

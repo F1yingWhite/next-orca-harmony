@@ -22,6 +22,12 @@ import {
   suggestWorkspaceNameForHost,
   WorkspaceCreateOutcome
 } from '../application/workspace-create-service';
+import {
+  archiveWorkspaceOnClient,
+  renameWorkspaceOnClient,
+  setWorkspacePinnedOnClient,
+  sleepWorkspaceOnClient
+} from '../application/workspace-tools-service';
 import { t } from '../i18n/harmony-i18n';
 import {
   agentSections,
@@ -32,7 +38,8 @@ import {
   FeedCatalog,
   HomeRow,
   PendingAgentActivity,
-  RepoCatalogOption
+  RepoCatalogOption,
+  RepoHostInput
 } from '../mobile/orca-mobile';
 import { CachedHostSummary, CatalogCacheStore, hydrateCachedWorkspace } from '../persistence/catalog-cache-store';
 import { PairedHost } from '../persistence/host-store';
@@ -128,6 +135,7 @@ export interface CatalogProjectionHooks {
   onHostOpened(): void;
   onFeedBotsChanged(): void;
   onAgentsChanged(): void;
+  onRelayedServersLoaded?(hostId: string): void;
   onCatalogHostLoaded(hostId: string): Promise<void>;
   onPairLoadCardSettings(hostId: string): void;
 }
@@ -195,6 +203,7 @@ export class CatalogStore {
   // Host screen state
   @Trace workspaces: Workspace[] = [];
   @Trace selectedWorkspace: string = '';
+  @Trace selectedExecutionHost: string = '';
   @Trace workspaceSearch: string = '';
   @Trace computerGroups: ComputerSection[] = [];
   @Trace foldedSections: string[] = [];
@@ -261,9 +270,90 @@ export class CatalogStore {
     } else {
       this.tooLargeRelayedServersByHost.delete(hostId);
     }
+    if (this.currentHost?.id === hostId) {
+      this.workspaces = this.mergedHostWorkspaces(hostId);
+      this.updateComputerCards();
+    }
+    this.refreshWorkspacesTab();
     this.hooks?.onAgentsChanged();
+    this.hooks?.onRelayedServersLoaded?.(hostId);
     this.refreshAgentCatalog();
     this.bridge.notify();
+  }
+
+  mergedHostWorkspaces(hostId: string): Workspace[] {
+    const base = this.hostCatalogs.get(hostId) ?? [];
+    if (!this.connectedIds.includes(hostId)) {
+      return base;
+    }
+    const relayed = this.relayedWorkspacesByHost.get(hostId);
+    if (!relayed || relayed.length === 0) {
+      return base;
+    }
+    return base.concat(relayed);
+  }
+
+  workspaceExecutionHost(workspace: Workspace | undefined): string {
+    if (!workspace) {
+      return '';
+    }
+    const execId = workspace.raw['executionHostId'];
+    if (typeof execId === 'string' && execId.startsWith('runtime:')) {
+      return execId;
+    }
+    const hostId = workspace.raw['hostId'];
+    if (typeof hostId === 'string' && hostId.startsWith('runtime:')) {
+      return hostId;
+    }
+    return '';
+  }
+
+  resolveExecutionHostForWorkspace(hostId: string, workspaceId: string): string {
+    if (!hostId || !workspaceId) {
+      return '';
+    }
+    const relayed = this.relayedWorkspacesByHost.get(hostId) ?? [];
+    for (let i = 0; i < relayed.length; i++) {
+      if (relayed[i].id === workspaceId) {
+        const execHost = this.workspaceExecutionHost(relayed[i]);
+        if (execHost) {
+          return execHost;
+        }
+      }
+    }
+    const local = this.hostCatalogs.get(hostId) ?? [];
+    for (let i = 0; i < local.length; i++) {
+      if (local[i].id === workspaceId) {
+        return this.workspaceExecutionHost(local[i]);
+      }
+    }
+    return '';
+  }
+
+  findWorkspace(hostId: string, workspaceId: string, executionHost?: string): Workspace | undefined {
+    if (!hostId || !workspaceId) {
+      return undefined;
+    }
+    if (executionHost && executionHost.startsWith('runtime:')) {
+      const relayed = this.relayedWorkspacesByHost.get(hostId) ?? [];
+      const exact = relayed.find((item: Workspace) =>
+        item.id === workspaceId && this.workspaceExecutionHost(item) === executionHost
+      );
+      if (exact) {
+        return exact;
+      }
+    }
+    const local = this.hostCatalogs.get(hostId) ?? [];
+    const localMatch = local.find((item: Workspace) => item.id === workspaceId);
+    if (localMatch && (!executionHost || this.workspaceExecutionHost(localMatch) === executionHost)) {
+      return localMatch;
+    }
+    const relayed = this.relayedWorkspacesByHost.get(hostId) ?? [];
+    const relayedMatch = relayed.find((item: Workspace) => item.id === workspaceId);
+    if (relayedMatch) {
+      return relayedMatch;
+    }
+    return localMatch;
   }
 
   tooLargeRelayedServers(hostId?: string): RelayedServerTooLargeEntry[] {
@@ -1016,7 +1106,7 @@ export class CatalogStore {
 
   private workspaceCount(hostId: string): number {
     return this.filterWorkspacesForDemo(
-      (this.hostCatalogs.get(hostId) ?? []).filter((w: Workspace) => !w.raw['isArchived'])
+      this.mergedHostWorkspaces(hostId).filter((w: Workspace) => !w.raw['isArchived'])
     ).length;
   }
 
@@ -1380,6 +1470,7 @@ export class CatalogStore {
       this.currentHost = host;
       this.setCurrentHostConnectionState('connected');
       this.selectedWorkspace = '';
+      this.selectedExecutionHost = '';
       this.workspaceSearch = '';
       this.foldedSections = [];
       this.unfoldedAgents = [];
@@ -1388,7 +1479,7 @@ export class CatalogStore {
       this.computerSettings = this.hostSettingsMap.get(host.id) ?? {};
       this.computerGroups = [];
       this.allHostBots = false;
-      this.workspaces = this.hostCatalogs.get(host.id) ?? [];
+      this.workspaces = this.mergedHostWorkspaces(host.id);
       this.bridge.clearBanner();
       this.busy = false;
       this.updateComputerCards();
@@ -1401,6 +1492,7 @@ export class CatalogStore {
     this.currentHost = host;
     this.setCurrentHostConnectionState(this.connectedIds.includes(host.id) ? 'connected' : 'connecting');
     this.selectedWorkspace = '';
+    this.selectedExecutionHost = '';
     this.workspaceSearch = '';
     this.foldedSections = [];
     this.unfoldedAgents = [];
@@ -1409,7 +1501,7 @@ export class CatalogStore {
     this.computerSettings = {};
     this.computerGroups = [];
     this.allHostBots = false;
-    this.workspaces = this.hostCatalogs.get(host.id) ?? [];
+    this.workspaces = this.mergedHostWorkspaces(host.id);
     this.bridge.clearBanner();
     this.busy = true;
     this.updateComputerCards();
@@ -1546,6 +1638,60 @@ export class CatalogStore {
     return caps.includes('agent-session.structured.v1');
   }
 
+  private repoHostInputsForHost(hostId: string): RepoHostInput[] {
+    const repos = hostId ? (this.hostReposMap.get(hostId) ?? []) : [];
+    const out: RepoHostInput[] = [];
+    for (const repo of repos) {
+      out.push({
+        id: repo.id,
+        connectionId: repo.connectionId || null,
+        executionHostId: repo.executionHostId || null
+      });
+    }
+    return out;
+  }
+
+  private enrichWorkspacesWithRepoHosts(hostId: string, workspaces: Workspace[]): Workspace[] {
+    const repos = this.hostReposMap.get(hostId);
+    if (!repos || repos.length === 0) {
+      return workspaces;
+    }
+    const repoHostById = new Map<string, string>();
+    for (const repo of repos) {
+      const resolved = repo.executionHostId
+        ? repo.executionHostId
+        : (repo.connectionId ? `ssh:${repo.connectionId}` : '');
+      if (repo.id && resolved) {
+        repoHostById.set(repo.id, resolved);
+      }
+    }
+    if (repoHostById.size === 0) {
+      return workspaces;
+    }
+    return workspaces.map((ws: Workspace): Workspace => {
+      const existingExec = ws.raw['executionHostId'];
+      const existingHost = ws.raw['hostId'];
+      if (
+        (typeof existingExec === 'string' && existingExec.trim().length > 0) ||
+        (typeof existingHost === 'string' && existingHost.trim().length > 0)
+      ) {
+        return ws;
+      }
+      const repoId = typeof ws.raw['repoId'] === 'string' ? (ws.raw['repoId'] as string) : '';
+      const mappedHost = repoId ? repoHostById.get(repoId) : undefined;
+      if (!mappedHost) {
+        return ws;
+      }
+      const clonedRaw: Record<string, Object> = {};
+      const keys = Object.keys(ws.raw);
+      for (const k of keys) {
+        clonedRaw[k] = ws.raw[k];
+      }
+      clonedRaw['executionHostId'] = mappedHost;
+      return new Workspace(ws.id, ws.name, ws.repo, ws.path, ws.status, ws.agents, clonedRaw);
+    });
+  }
+
   private workspaceHostInputs(hostFilter?: string): WorkspaceHostInput[] {
     const targetId = hostFilter !== undefined ? hostFilter : this.catalogHost;
     const targetHosts = targetId
@@ -1553,16 +1699,18 @@ export class CatalogStore {
       : this.hosts;
     const inputs: WorkspaceHostInput[] = [];
     for (const host of targetHosts) {
-      const workspaces = this.hostCatalogs.get(host.id);
-      if (!workspaces) {
+      const hasCatalog = this.hostCatalogs.has(host.id);
+      const workspaces = this.mergedHostWorkspaces(host.id);
+      if (!hasCatalog && workspaces.length === 0) {
         continue;
       }
+      const enriched = this.enrichWorkspacesWithRepoHosts(host.id, this.filterWorkspacesForDemo(workspaces));
       inputs.push({
         hostId: host.id,
         hostName: this.displayHostName(host.id, host.name),
         connected: this.connectedIds.includes(host.id),
         offlineSince: this.hostOfflineSince.get(host.id) ?? 0,
-        workspaces: this.filterWorkspacesForDemo(workspaces),
+        workspaces: enriched,
         bots: this.filterHomeRowsForDemo(this.hostBotsByHost.get(host.id) ?? []),
         ui: this.hostUiMap.get(host.id) ?? {},
         settings: this.hostSettingsMap.get(host.id) ?? {},
@@ -1599,6 +1747,10 @@ export class CatalogStore {
       }
       const repos = await loadReposForHost(this.service.client(hostId));
       this.hostReposMap.set(hostId, repos);
+      this.refreshWorkspacesTab();
+      if (this.currentHost?.id === hostId) {
+        this.updateComputerCards();
+      }
       this.bridge.notify();
       return repos;
     } catch (error) {
@@ -1675,8 +1827,9 @@ export class CatalogStore {
       if (host) {
         this.currentHost = host;
         this.setCurrentHostConnectionState(this.connectedIds.includes(host.id) ? 'connected' : this.connectionState);
-        this.workspaces = this.hostCatalogs.get(host.id) ?? [];
+        this.workspaces = this.mergedHostWorkspaces(host.id);
         this.selectedWorkspace = outcome.worktreeId;
+        this.selectedExecutionHost = this.resolveExecutionHostForWorkspace(host.id, outcome.worktreeId);
       }
       this.refreshWorkspacesTab();
       this.bridge.notify();
@@ -1691,7 +1844,12 @@ export class CatalogStore {
     }
   }
 
-  async setWorkspacePinned(hostId: string, worktreeId: string, pinned: boolean): Promise<boolean> {
+  async setWorkspacePinned(
+    hostId: string,
+    worktreeId: string,
+    pinned: boolean,
+    executionHost?: string
+  ): Promise<boolean> {
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const list = this.hostCatalogs.get(hostId) ?? [];
       for (const ws of list) {
@@ -1708,22 +1866,9 @@ export class CatalogStore {
       return false;
     }
     try {
-      const client = this.service.client(hostId);
-      const updates: Record<string, Object> = { 'isPinned': pinned };
-      if (worktreeId.startsWith('folder:')) {
-        const folderId = worktreeId.slice('folder:'.length);
-        const params: Record<string, Object> = {
-          'folderWorkspaceId': folderId,
-          'updates': updates
-        };
-        readResult(await client.request('folderWorkspace.update', params));
-      } else {
-        const params: Record<string, Object> = {
-          'worktree': 'id:' + worktreeId,
-          'updates': updates
-        };
-        readResult(await client.request('worktree.set', params));
-      }
+      const resolvedExec = executionHost || this.resolveExecutionHostForWorkspace(hostId, worktreeId);
+      const client = this.service.clientForExecutionHost(hostId, resolvedExec);
+      await setWorkspacePinnedOnClient(client, worktreeId, pinned);
       await this.service.refresh(hostId);
       this.kits?.haptics.impact('light');
       return true;
@@ -1733,7 +1878,7 @@ export class CatalogStore {
     }
   }
 
-  async archiveWorkspace(hostId: string, worktreeId: string): Promise<boolean> {
+  async archiveWorkspace(hostId: string, worktreeId: string, executionHost?: string): Promise<boolean> {
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const list = this.hostCatalogs.get(hostId) ?? [];
       for (const ws of list) {
@@ -1750,23 +1895,69 @@ export class CatalogStore {
       return false;
     }
     try {
-      const client = this.service.client(hostId);
-      if (worktreeId.startsWith('folder:')) {
-        const folderId = worktreeId.slice('folder:'.length);
-        const updates: Record<string, Object> = { 'isArchived': true };
-        const params: Record<string, Object> = {
-          'folderWorkspaceId': folderId,
-          'updates': updates
-        };
-        readResult(await client.request('folderWorkspace.update', params));
-      } else {
-        const params: Record<string, Object> = {
-          'worktree': 'id:' + worktreeId
-        };
-        readResult(await client.request('worktree.archive', params));
-      }
+      const resolvedExec = executionHost || this.resolveExecutionHostForWorkspace(hostId, worktreeId);
+      const client = this.service.clientForExecutionHost(hostId, resolvedExec);
+      await archiveWorkspaceOnClient(client, worktreeId);
       await this.service.refresh(hostId);
       this.kits?.haptics.notify('success');
+      return true;
+    } catch (error) {
+      this.bridge.setBanner((error as Error).message, true);
+      return false;
+    }
+  }
+
+  async renameWorkspace(
+    hostId: string,
+    worktreeId: string,
+    displayName: string,
+    executionHost?: string
+  ): Promise<boolean> {
+    const trimmed = displayName.trim();
+    if (!hostId || !worktreeId || !trimmed) {
+      return false;
+    }
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const list = this.hostCatalogs.get(hostId) ?? [];
+      const updated = list.map((ws: Workspace): Workspace => {
+        if (ws.id !== worktreeId) {
+          return ws;
+        }
+        ws.raw['displayName'] = trimmed;
+        return new Workspace(ws.id, trimmed, ws.repo, ws.path, ws.status, ws.agents, ws.raw);
+      });
+      this.hostCatalogs.set(hostId, updated);
+      this.refreshWorkspacesTab();
+      this.kits?.haptics.notify('success');
+      this.bridge.notify();
+      return true;
+    }
+    if (!this.service) {
+      return false;
+    }
+    try {
+      const resolvedExec = executionHost || this.resolveExecutionHostForWorkspace(hostId, worktreeId);
+      const client = this.service.clientForExecutionHost(hostId, resolvedExec);
+      await renameWorkspaceOnClient(client, worktreeId, trimmed);
+      await this.service.refresh(hostId);
+      this.kits?.haptics.notify('success');
+      return true;
+    } catch (error) {
+      this.bridge.setBanner((error as Error).message, true);
+      return false;
+    }
+  }
+
+  async sleepWorkspace(hostId: string, worktreeId: string, executionHost?: string): Promise<boolean> {
+    if (!this.service || !hostId || !worktreeId) {
+      return false;
+    }
+    try {
+      const resolvedExec = executionHost || this.resolveExecutionHostForWorkspace(hostId, worktreeId);
+      const client = this.service.clientForExecutionHost(hostId, resolvedExec);
+      await sleepWorkspaceOnClient(client, worktreeId);
+      await this.service.refresh(hostId);
+      this.kits?.haptics.impact('light');
       return true;
     } catch (error) {
       this.bridge.setBanner((error as Error).message, true);
@@ -1817,13 +2008,15 @@ export class CatalogStore {
       .filter((row: HomeRow) => row.hostId === this.currentHost?.id)
       .map((row: HomeRow) => row.workspace);
     const filteredWorkspaces = this.filterWorkspacesForDemo(this.workspaces);
+    const repoHosts = this.repoHostInputsForHost(this.currentHost?.id ?? '');
     this.computerGroups = computerSections(
       filteredWorkspaces.map((row: Workspace) => row.raw),
       this.workspaceSearch,
       this.computerUi,
       this.computerSettings,
       homes,
-      this.computerPlatform
+      this.computerPlatform,
+      repoHosts
     );
   }
 

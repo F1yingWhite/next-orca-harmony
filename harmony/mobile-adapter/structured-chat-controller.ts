@@ -8,17 +8,15 @@ import {
   type StructuredAgentSessionState
 } from '../../src/shared/agent-session/view/live-read/structured-agent-session-reducer'
 import { structuredAgentSessionHolderId } from '../../src/shared/agent-session/view/structured-agent-session-holder'
-import { runningStructuredAgentSessionTurnId } from '../../src/shared/agent-session/view/structured-agent-session-live-turn'
-import {
-  agentSessionHasOlderTranscript,
-  agentSessionTranscriptRows
-} from '../../src/shared/agent-session/conversation-context/agent-session-context-clear'
 import {
   AGENT_SESSION_HISTORY_MAX_LIMIT,
   type AgentSessionHistoryPage,
   type AgentSessionHistoryResult
 } from '../../src/shared/agent-session/agent-session-wire'
 import {
+  AGENT_SESSION_LIVE_TEXT_VIEWER_RUNTIME_CAPABILITY,
+  AGENT_SESSION_PROMPT_SUGGESTIONS_RUNTIME_CAPABILITY,
+  AGENT_SESSION_SUBSCRIBE_INSTALLS_HOST_RUNTIME_CAPABILITY,
   AGENT_SESSION_TEXT_APPEND_RUNTIME_CAPABILITY,
   AGENT_SESSION_TOOL_OUTPUT_APPEND_RUNTIME_CAPABILITY
 } from '../../src/shared/agent-session/capabilities/agent-session-runtime-capabilities'
@@ -28,81 +26,23 @@ import {
   agentSessionReadRefusalText,
   callAgentSession
 } from '../../mobile/src/session/native-chat/agent-session/mobile-structured-agent-session-rpc'
-import type { AgentSessionRefusalReference } from '../../src/shared/agent-session/failures/agent-session-wire-refusals'
 import { subscribeTranscriptAfterHold } from '../../mobile/src/session/native-chat/agent-session/mobile-structured-transcript-subscription'
-import { promptCards, type ApprovalCard, type QuestionCard } from './session-controls'
+import {
+  buildStructuredChatSnapshot,
+  describeReadError,
+  isMethodNotFoundError,
+  isPermanentReadRefusal,
+  type MobileStructuredChatSnapshot
+} from './structured-chat-helpers'
+
+export { isMethodNotFoundError, type MobileStructuredChatSnapshot }
 
 const STRUCTURED_COALESCE_MS = 48
-
-function isPermanentReadRefusal(refusal: AgentSessionRefusalReference | undefined): boolean {
-  const reason = refusal?.details?.reason
-  return (
-    (refusal?.code === 'structured_agent_session_unsupported' &&
-      (reason === undefined ||
-        reason === 'clientCapabilityMissing' ||
-        reason === 'hostDisabled' ||
-        reason === 'hostUnsupported')) ||
-    (refusal?.code === 'agent_session_identity_required' && reason === 'recordMissing') ||
-    (refusal?.code === 'agent_session_journal_unreadable' &&
-      (reason === 'journalCorrupt' || reason === 'journalWrittenByNewerOrca'))
-  )
-}
-
-function describeReadError(error: unknown): string {
-  const refusal = agentSessionReadFailureRefusal(error)
-  const parts: string[] = []
-  if (refusal) {
-    parts.push(`refusalCode=${refusal.code}`)
-    if (refusal.details?.reason) {
-      parts.push(`reason=${refusal.details.reason}`)
-    }
-  }
-  if (error && typeof error === 'object') {
-    const code = 'code' in error && typeof error.code === 'string' ? error.code : ''
-    const message = 'message' in error && typeof error.message === 'string' ? error.message : ''
-    if (code) {
-      parts.push(`${error instanceof Error ? 'rpcCode' : 'code'}=${code}`)
-    }
-    if (message) {
-      parts.push(`message=${message}`)
-    }
-  } else if (error !== undefined) {
-    parts.push(`raw=${String(error)}`)
-  }
-  return parts.join(' ') || 'unknown'
-}
-
-export type MobileStructuredChatSnapshot = {
-  items: Record<string, object>[]
-  fence: number
-  hasOlder: boolean
-  runningTurnId: string | null
-  approvals: ApprovalCard[]
-  questions: QuestionCard[]
-  status: string
-  error?: string
-}
 
 export type MobileChatSubscriptionController = {
   loadEarlier(): Promise<boolean>
   reacquireHold?: () => void
   dispose(): void
-}
-
-export function isMethodNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return typeof error === 'string' && error.includes('method_not_found')
-  }
-  const rec = error as {
-    code?: unknown
-    message?: unknown
-    error?: { code?: unknown; message?: unknown }
-  }
-  if (rec.code === 'method_not_found' || rec.error?.code === 'method_not_found') {
-    return true
-  }
-  const msg = String(rec.message ?? rec.error?.message ?? '')
-  return msg.includes('method_not_found') || msg.toLowerCase().includes('unknown method')
 }
 
 export function createMobileStructuredChatController(args: {
@@ -111,6 +51,7 @@ export function createMobileStructuredChatController(args: {
   capabilities?: string[]
   onUpdate: (snapshot: MobileStructuredChatSnapshot) => void
   onMethodNotFound: () => void
+  onCommandsChanged?: () => void
   subscribeRetryNow?: (retryNow: () => void) => () => void
 }): MobileChatSubscriptionController {
   const { client, sessionId, capabilities = [], onUpdate, onMethodNotFound } = args
@@ -119,29 +60,14 @@ export function createMobileStructuredChatController(args: {
   let permanentFailure = false
   let fallbackTriggered = false
   let loadingEarlier = false
+  let commandsVersion = 0
   let liveRead: { captureHistoryReadGuard: () => () => boolean; dispose: () => void } | null = null
 
   const emit = () => {
     if (ended) {
       return
     }
-    const visibleItems = [...agentSessionTranscriptRows(state.items)]
-    const hasOlder = agentSessionHasOlderTranscript(visibleItems, state.hasOlder)
-    const prompts = promptCards({
-      items: visibleItems,
-      currentRequests: state.currentRequests,
-      actionablePromptIds: state.actionablePromptIds
-    })
-    onUpdate({
-      items: visibleItems as unknown as Record<string, object>[],
-      fence: state.fence ?? -1,
-      hasOlder,
-      runningTurnId: runningStructuredAgentSessionTurnId(state),
-      approvals: prompts.approvals,
-      questions: prompts.questions,
-      status: state.status,
-      error: state.error
-    })
+    onUpdate(buildStructuredChatSnapshot(state, commandsVersion))
   }
 
   const apply = (action: StructuredAgentSessionAction) => {
@@ -149,10 +75,22 @@ export function createMobileStructuredChatController(args: {
     emit()
   }
 
+  const subscribeInstallsHost = capabilities.includes(
+    AGENT_SESSION_SUBSCRIBE_INSTALLS_HOST_RUNTIME_CAPABILITY
+  )
+  const supportsPromptSuggestions = capabilities.includes(
+    AGENT_SESSION_PROMPT_SUGGESTIONS_RUNTIME_CAPABILITY
+  )
+  const supportsLiveTextViewer = capabilities.includes(
+    AGENT_SESSION_LIVE_TEXT_VIEWER_RUNTIME_CAPABILITY
+  )
   const holderId = structuredAgentSessionHolderId('mobile-chat')
-  let held: Promise<unknown> = Promise.resolve()
+  let held: Promise<unknown> | null = null
   let triggerRetryNow: (() => void) | null = null
-  const acquireHold = (): Promise<unknown> => {
+  const acquireHold = (): Promise<unknown> | null => {
+    if (subscribeInstallsHost) {
+      return null
+    }
     const nextHold = callAgentSession(client, 'agentSession.hold', {
       sessionId,
       holderId
@@ -173,7 +111,14 @@ export function createMobileStructuredChatController(args: {
   liveRead = startStructuredAgentSessionLiveRead({
     applyRequests: apply,
     applyEvent: (event, options) => {
+      const hasCommandsChanged = event.type !== 'end' && event.commandsChanged === true
+      if (hasCommandsChanged) {
+        commandsVersion += 1
+      }
       apply({ type: 'event', event, ...options })
+      if (hasCommandsChanged && !ended) {
+        args.onCommandsChanged?.()
+      }
     },
     applyError: (message, refusal) => {
       const notice = refusal ? agentSessionReadRefusalText(refusal) : message
@@ -217,6 +162,21 @@ export function createMobileStructuredChatController(args: {
     },
     coalesce: { ms: STRUCTURED_COALESCE_MS },
     textAppend: appendRequest ?? undefined,
+    promptSuggestions: supportsPromptSuggestions,
+    liveTextViewer: supportsLiveTextViewer
+      ? {
+          supported: true,
+          shown: () => !ended,
+          subscribeShown: () => () => {},
+          setShown: (viewerId, shown, seq) =>
+            callAgentSession(client, 'agentSession.liveTextShown', {
+              sessionId,
+              viewerId,
+              shown,
+              seq
+            })
+        }
+      : undefined,
     subscribeRetryNow: (retryNow) => {
       triggerRetryNow = retryNow
       const unsubExternal = args.subscribeRetryNow ? args.subscribeRetryNow(retryNow) : () => {}
@@ -300,6 +260,9 @@ export function createMobileStructuredChatController(args: {
       }
       ended = true
       liveRead?.dispose()
+      if (held === null) {
+        return
+      }
       void held
         .then(() =>
           callAgentSession(client, 'agentSession.release', { sessionId, holderId }, undefined, {

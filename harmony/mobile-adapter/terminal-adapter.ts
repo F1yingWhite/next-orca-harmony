@@ -136,3 +136,6 @@ export function phoneKey(id: string, ctrl = false, alt = false, shift = false) {
   })
   return { id, label: b?.label ?? SPECIAL_KEY_LABELS[id] ?? id, bytes: chord?.bytes ?? '' }
 }
+
+export { terminalHostSettingsRead } from '../../mobile/src/terminal/preferences/terminal-host-settings'
+export { computeUnifiedDiffLines } from './unified-diff'

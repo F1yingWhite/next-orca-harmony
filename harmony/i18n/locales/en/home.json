@@ -4,6 +4,9 @@
       "groupBy": "Group by",
       "showWorkers": "Show worker agents",
       "unreadOnly": "Unread only"
+    },
+    "list": {
+      "idleCount": "{{count}} idle"
     }
   },
   "home": {
@@ -287,6 +290,8 @@
       "e2eeVerification": "End-to-End Encrypted Verification",
       "directRelay": "Direct + Orca Relay",
       "directLan": "Direct · LAN",
+      "directTailscale": "Direct · Tailscale",
+      "runtimeAccessLinkError": "This pairing link is for another Orca client, not Orca Mobile. Generate a Mobile pairing code in Settings → Mobile.",
       "compareFingerprint": "Compare this fingerprint with the one shown on Orca desktop. Do not proceed if they do not match.",
       "connectingVerifying": "Connecting & verifying…",
       "fingerprintMatches": "Fingerprint matches, complete pairing"

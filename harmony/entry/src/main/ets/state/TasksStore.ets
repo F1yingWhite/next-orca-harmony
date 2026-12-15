@@ -362,7 +362,12 @@ export class TasksStore {
   }
 
   async loadMoreTasks(): Promise<void> {
-    if (this.tasksLoading || this.tasksLoadingMore || !this.tasksHasMore || this.tasksFilterState.provider !== 'github') {
+    if (
+      this.tasksLoading ||
+      this.tasksLoadingMore ||
+      !this.tasksHasMore ||
+      (this.tasksFilterState.provider !== 'github' && this.tasksFilterState.provider !== 'gitlab')
+    ) {
       return;
     }
     this.tasksPage++;

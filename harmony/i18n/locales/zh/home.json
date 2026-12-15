@@ -5,6 +5,9 @@
       "showWorkers": "显示子智能体",
       "unreadOnly": "仅未读"
     },
+    "list": {
+      "idleCount": "{{count}} 个空闲"
+    },
     "sections": {
       "needsYou": "待你处理"
     }
@@ -294,6 +297,8 @@
       "e2eeVerification": "端到端加密身份核验",
       "directRelay": "直连 + Orca Relay",
       "directLan": "直连 · 局域网",
+      "directTailscale": "直连 · Tailscale",
+      "runtimeAccessLinkError": "此配对链接适用于 Orca 桌面端或 CLI 客户端，而非移动端。请在桌面端“设置 → Mobile”中生成移动端配对码。",
       "compareFingerprint": "请与 Orca 桌面端显示的指纹核对。指纹不符时不要继续。",
       "connectingVerifying": "正在连接并验证…",
       "fingerprintMatches": "指纹一致，完成配对"

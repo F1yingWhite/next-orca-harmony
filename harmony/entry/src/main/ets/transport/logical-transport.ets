@@ -16,6 +16,7 @@ interface LogicalSubscription {
   logicalId: string;
   method: string;
   params: Object;
+  executionHost?: string;
   listener: StreamListener;
   physicalId: string | null;
   attachedGeneration: number;
@@ -237,12 +238,13 @@ export class LogicalRpcTransport extends DirectTransport {
     }
   }
 
-  subscribe(method: string, params: Object, listener: StreamListener): string {
+  subscribe(method: string, params: Object, listener: StreamListener, executionHost?: string): string {
     const logicalId = `logical-sub-${++this.subCounter}-${Date.now()}`;
     const sub: LogicalSubscription = {
       logicalId,
       method,
       params,
+      executionHost,
       listener,
       physicalId: null,
       attachedGeneration: 0,
@@ -299,13 +301,19 @@ export class LogicalRpcTransport extends DirectTransport {
         if (!sub.cancelled && this.generation === targetGeneration) {
           sub.listener(event);
         }
-      });
+      }, sub.executionHost);
     } catch {
       sub.physicalId = null;
     }
   }
 
-  async request(method: string, params?: Object, listener?: StreamListener, timeoutMs?: number): Promise<RpcResponse> {
+  async request(
+    method: string,
+    params?: Object,
+    listener?: StreamListener,
+    timeoutMs?: number,
+    executionHost?: string
+  ): Promise<RpcResponse> {
     this.recordTerminalResize(method, params);
     const idempotent = isIdempotentReadMethod(method);
     const deadline = Date.now() + CUTOVER_WAIT_TIMEOUT_MS;
@@ -325,7 +333,7 @@ export class LogicalRpcTransport extends DirectTransport {
 
     const startGeneration = this.generation;
     try {
-      return await active.request(method, params, listener, timeoutMs);
+      return await active.request(method, params, listener, timeoutMs, executionHost);
     } catch (error) {
       if (!(error instanceof RpcRefusal)) {
         throw error as Error;
@@ -344,7 +352,7 @@ export class LogicalRpcTransport extends DirectTransport {
 
       // If a cutover already swapped `this.physical`, retry once immediately.
       if (this.generation > startGeneration && this.physical && this.physical.isAuthenticated()) {
-        return await this.physical.request(method, params, listener, timeoutMs);
+        return await this.physical.request(method, params, listener, timeoutMs, executionHost);
       }
 
       // Otherwise, if cutover is in progress or this is an idempotent read, wait up to bounded cutover window.
@@ -353,7 +361,7 @@ export class LogicalRpcTransport extends DirectTransport {
         if (remaining > 0) {
           const ready = await this.waitForNextGeneration(startGeneration, remaining);
           if (ready && this.physical && this.physical.isAuthenticated()) {
-            return await this.physical.request(method, params, listener);
+            return await this.physical.request(method, params, listener, timeoutMs, executionHost);
           }
         }
       }

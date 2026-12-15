@@ -392,6 +392,7 @@ export default class EntryAbility extends UIAbility {
       this.layoutFullScreenActive = shouldFullScreen;
       this.syncAvoidAreas(win);
       this.syncWindowMetrics(win);
+      this.syncKeyboardAvoidMode(win);
     }).catch(() => {
       if (this.mainWin !== win) {
         return;
@@ -540,6 +541,7 @@ export default class EntryAbility extends UIAbility {
       this.syncWindowStatus(this.mainWin, true);
       this.syncAvoidAreas(this.mainWin);
       this.syncWindowMetrics(this.mainWin);
+      this.syncKeyboardAvoidMode(this.mainWin);
       this.scheduleInsetResync();
     }
     networkMonitor.start();

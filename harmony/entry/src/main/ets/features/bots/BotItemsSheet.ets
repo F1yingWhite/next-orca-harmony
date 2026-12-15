@@ -7,6 +7,7 @@ import {
   filterOpenBotItems,
   formatBotCountBadge,
   isClosedBotItemStatus,
+  markBotItemsOpened,
   readBotItemDetail,
   readBotItemOpenAsk,
   respondToBotItem
@@ -86,6 +87,13 @@ export struct BotItemsSheet {
   aboutToAppear(): void {
     this.lastItemsRefreshSeq = this.trackedItemsRefreshSeq;
     this.hydrateOpenNeedsYouAsks();
+    if (this.hostId && this.botId && this.store.service) {
+      const client = this.store.service.clientForExecutionHost(
+        this.hostId,
+        this.store.botDetailStore.activeBotExecutionHost
+      );
+      void markBotItemsOpened(client, this.botId);
+    }
   }
 
   private setHydratedAsk(uid: string, ask: BotItemOpenAsk | null): void {
@@ -249,7 +257,10 @@ export struct BotItemsSheet {
     const seq = ++this.detailLoadSeq;
     this.detailLoading = true;
     try {
-      const client = this.store.service.client(this.hostId);
+      const client = this.store.service.clientForExecutionHost(
+        this.hostId,
+        this.store.botDetailStore.activeBotExecutionHost
+      );
       const detail: BotItemDetailResult | null = await readBotItemDetail(client, uid);
       if (seq !== this.detailLoadSeq || this.selectedItemUid !== uid) {
         return;
@@ -318,7 +329,10 @@ export struct BotItemsSheet {
     if (!this.store.service || !this.hostId) {
       return;
     }
-    const client = this.store.service.client(this.hostId);
+    const client = this.store.service.clientForExecutionHost(
+      this.hostId,
+      this.store.botDetailStore.activeBotExecutionHost
+    );
     for (const item of this.needsYouItems) {
       if (item.question && item.question.decisions.length > 0 && !force) {
         continue;
@@ -392,7 +406,13 @@ export struct BotItemsSheet {
     let detail: BotItemDetailResult | null = prefetchedDetail ?? null;
     if (!detail && this.store.service && this.hostId) {
       try {
-        detail = await readBotItemDetail(this.store.service.client(this.hostId), item.uid);
+        detail = await readBotItemDetail(
+          this.store.service.clientForExecutionHost(
+            this.hostId,
+            this.store.botDetailStore.activeBotExecutionHost
+          ),
+          item.uid
+        );
       } catch {
         detail = null;
       }
@@ -431,7 +451,10 @@ export struct BotItemsSheet {
     this.busyItemUid = item.uid;
     try {
       if (action === 'reply' && this.store.service) {
-        const client = this.store.service.client(this.hostId);
+        const client = this.store.service.clientForExecutionHost(
+          this.hostId,
+          this.store.botDetailStore.activeBotExecutionHost
+        );
         if (questionId) {
           const detail = await readBotItemDetail(client, item.uid).catch(() => null);
           if (detail) {
@@ -450,11 +473,13 @@ export struct BotItemsSheet {
           }
         }
         const requestId = this.stableRequestIdFor(item.uid, questionId ?? '', (replyText ?? '').trim());
+        const hostCaps = this.store.service.capabilities.get(this.hostId) ?? [];
         await respondToBotItem(client, item.uid, 'reply', replyText, {
           questionId: questionId || undefined,
           requestId: requestId,
           othersLastEventId: item.othersLastEventId || undefined,
-          skipped: skipped && skipped.length > 0 && this.hostCanSkipAsk() ? skipped : undefined
+          skipped: skipped && skipped.length > 0 && this.hostCanSkipAsk() ? skipped : undefined,
+          hostCapabilities: hostCaps
         });
         this.clearPendingRequestId();
         this.replyDraft = '';
@@ -473,7 +498,9 @@ export struct BotItemsSheet {
           item.uid,
           action,
           replyText,
-          action === 'snooze' ? { othersLastEventId: item.othersLastEventId || undefined } : undefined
+          action === 'snooze' || action === 'unsnooze'
+            ? { othersLastEventId: item.othersLastEventId || undefined }
+            : undefined
         );
         if (ok) {
           this.clearPendingRequestId();

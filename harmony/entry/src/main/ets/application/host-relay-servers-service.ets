@@ -6,14 +6,16 @@ import { Workspace } from './agent-catalog-service';
 
 export const MOBILE_RELAY_HOSTS_LIST_METHOD = 'mobileRelay.hosts.list';
 export const MOBILE_RELAY_HOST_WORKTREES_METHOD = 'mobileRelay.hosts.worktrees';
-export const MOBILE_RELAY_HOST_ROWS_TOO_LARGE_CAPABILITY = 'mobile.relay-host-rows-too-large.v1';
-export const MOBILE_RELAY_HOST_ROWS_SERVER_DELTA_CAPABILITY = 'mobile.relay-host-rows-server-delta.v1';
+export const MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY = 'mobile.desktop-relay.v1';
+export const MOBILE_RELAY_HOST_WORKTREE_DELTAS_RUNTIME_CAPABILITY = 'mobile.relay-host-worktree-deltas.v1';
 
 export interface RelayedServerInfo {
   hostId: string;
   label: string;
+  health: string;
   relay: string;
   installationId: string;
+  managedOverSsh: boolean;
   isWsl: boolean;
   stoppedOnDesktop: boolean;
   unavailableOnDesktop: boolean;
@@ -43,7 +45,7 @@ function parseRelayedServerInfo(raw: Object): RelayedServerInfo | null {
   const rec = raw as Record<string, Object>;
   const hostId = stringField(rec, 'hostId');
   const label = stringField(rec, 'label');
-  if (!hostId) {
+  if (!hostId || !hostId.startsWith('runtime:')) {
     return null;
   }
   const wsl = rec['wsl'];
@@ -51,8 +53,10 @@ function parseRelayedServerInfo(raw: Object): RelayedServerInfo | null {
   return {
     hostId,
     label: label || hostId,
+    health: stringField(rec, 'health', 'disconnected'),
     relay: stringField(rec, 'relay', 'unavailable'),
     installationId: stringField(rec, 'installationId'),
+    managedOverSsh: rec['managedOverSsh'] === true,
     isWsl,
     stoppedOnDesktop: rec['stoppedOnDesktop'] === true,
     unavailableOnDesktop: rec['unavailableOnDesktop'] === true
@@ -69,9 +73,13 @@ function cloneRowWithExecutionHost(
     const key = keys[i];
     copy[key] = rawRow[key];
   }
+  copy['hostId'] = server.hostId;
   copy['executionHost'] = server.label;
   copy['executionHostId'] = server.hostId;
   copy['relayedServer'] = true;
+  if (server.managedOverSsh) {
+    copy['managedOverSsh'] = true;
+  }
   if (server.isWsl) {
     copy['relayedWsl'] = true;
   }
@@ -79,25 +87,36 @@ function cloneRowWithExecutionHost(
 }
 
 function toRelayedWorkspace(rawRow: Record<string, Object>, server: RelayedServerInfo): Workspace | null {
-  const id = stringField(rawRow, 'id') || stringField(rawRow, 'worktreeId');
+  const id = stringField(rawRow, 'worktreeId') || stringField(rawRow, 'id');
   if (!id) {
     return null;
   }
   const enriched = cloneRowWithExecutionHost(rawRow, server);
-  const name = stringField(rawRow, 'name') || stringField(rawRow, 'branch') || id;
-  const repo = stringField(rawRow, 'repoName') || stringField(rawRow, 'repo') || server.label;
+  const name = stringField(rawRow, 'displayName') || stringField(rawRow, 'name') || stringField(rawRow, 'branch') || id;
+  const repo = stringField(rawRow, 'repo') || stringField(rawRow, 'repoName') || server.label;
   const path = stringField(rawRow, 'path');
-  const status = stringField(rawRow, 'status') || stringField(rawRow, 'agentStatus');
+  const status = stringField(rawRow, 'status') || stringField(rawRow, 'agentStatus') || 'idle';
   return new Workspace(id, name, repo, path, status, agentRows([enriched]), enriched);
 }
 
 /**
- * Discovers relayed paired servers and WSL hosts through a paired desktop (`mobileRelay.hosts.*`)
- * and tracks servers whose worktree list outgrew one reply (`tooLarge`), matching upstream 092230022.
+ * Discovers relayed paired servers (SSH-managed Orca servers, remote Orca servers, and WSL hosts)
+ * through a paired desktop (`mobileRelay.hosts.*`).
  */
 export class HostRelayServersService {
+  private readonly hostsByDesktop: Map<string, RelayedServerInfo[]> = new Map();
   private readonly tooLargeByDesktop: Map<string, Set<string>> = new Map();
   private readonly retryTooLargePending: Set<string> = new Set();
+
+  getRelayedHosts(desktopHostId: string): RelayedServerInfo[] {
+    return this.hostsByDesktop.get(desktopHostId) ?? [];
+  }
+
+  getReadyRelayedHosts(desktopHostId: string): RelayedServerInfo[] {
+    return this.getRelayedHosts(desktopHostId).filter((server: RelayedServerInfo) =>
+      server.relay === 'ready' && !server.stoppedOnDesktop && !server.unavailableOnDesktop
+    );
+  }
 
   requestRetryTooLarge(desktopHostId: string): void {
     if (desktopHostId) {
@@ -111,11 +130,13 @@ export class HostRelayServersService {
   }
 
   clearHost(desktopHostId: string): void {
+    this.hostsByDesktop.delete(desktopHostId);
     this.tooLargeByDesktop.delete(desktopHostId);
     this.retryTooLargePending.delete(desktopHostId);
   }
 
   clearAll(): void {
+    this.hostsByDesktop.clear();
     this.tooLargeByDesktop.clear();
     this.retryTooLargePending.clear();
   }
@@ -147,16 +168,21 @@ export class HostRelayServersService {
       return empty;
     }
 
-    const supportsTooLarge = capabilities.includes(MOBILE_RELAY_HOST_ROWS_TOO_LARGE_CAPABILITY);
-    const supportsServerDelta = capabilities.includes(MOBILE_RELAY_HOST_ROWS_SERVER_DELTA_CAPABILITY);
-    const listPairedServers = supportsTooLarge || supportsServerDelta;
+    // Desktop advertises `mobile.desktop-relay.v1` when it can relay phone requests to servers.
+    const relaysToServers = capabilities.length === 0 ||
+      capabilities.includes(MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY);
+    if (!relaysToServers) {
+      this.hostsByDesktop.delete(desktopHostId);
+      this.tooLargeByDesktop.delete(desktopHostId);
+      return empty;
+    }
 
     let rawHosts: Object[];
     try {
-      const emptyParams: Record<string, Object> = {};
-      const listResult = readResult(await client.request(MOBILE_RELAY_HOSTS_LIST_METHOD, emptyParams));
+      const listResult = readResult(await client.request(MOBILE_RELAY_HOSTS_LIST_METHOD));
       const hostsField = listResult['hosts'];
       if (!Array.isArray(hostsField)) {
+        this.hostsByDesktop.delete(desktopHostId);
         return empty;
       }
       rawHosts = hostsField as Object[];
@@ -168,22 +194,18 @@ export class HostRelayServersService {
     const parsedHosts: RelayedServerInfo[] = [];
     for (let i = 0; i < rawHosts.length; i++) {
       const info = parseRelayedServerInfo(rawHosts[i]);
-      if (!info) {
-        continue;
+      if (info) {
+        parsedHosts.push(info);
       }
-      // Older desktops without too-large / server-delta capability only list their WSL hosts on Home.
-      if (!info.isWsl && !listPairedServers) {
-        continue;
-      }
-      parsedHosts.push(info);
     }
+    this.hostsByDesktop.set(desktopHostId, parsedHosts);
 
     if (parsedHosts.length === 0) {
       this.tooLargeByDesktop.delete(desktopHostId);
       return empty;
     }
 
-    const retryTooLarge = supportsTooLarge && this.retryTooLargePending.delete(desktopHostId);
+    const retryTooLarge = this.retryTooLargePending.delete(desktopHostId);
     const workspaces: Workspace[] = [];
     const tooLargeServers: RelayedServerTooLargeEntry[] = [];
 
@@ -203,9 +225,6 @@ export class HostRelayServersService {
       }
 
       const params: Record<string, Object> = { 'hostId': server.hostId };
-      if (retryTooLarge) {
-        params['retryTooLarge'] = true;
-      }
       try {
         const res = readResult(await client.request(MOBILE_RELAY_HOST_WORKTREES_METHOD, params));
         const isTooLarge = res['tooLarge'] === true;

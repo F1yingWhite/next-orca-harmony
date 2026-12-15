@@ -15,9 +15,12 @@ import {
   setOptionRequest,
   terminalChatAction,
   terminalQuickCommandMatchesRepo,
+  terminalQuickCommandMatchesWorkspaceProject,
+  TerminalQuickCommandProjectSetup,
   terminalTranscriptReadable
 } from '../mobile/orca-mobile';
-import { readResult } from '../protocol/reply-readers';
+import { readResult, RpcResponse } from '../protocol/reply-readers';
+import { sha256, utf8 } from '../security/byte-codec';
 import { DirectTransport } from '../transport/direct-transport';
 import { loadSessions, SessionTab, Workspace } from './agent-catalog-service';
 import { sendChat } from './chat-transcript';
@@ -30,16 +33,36 @@ export interface AiVaultScopeWorktree {
   priorWorktreeIds?: string[];
 }
 
+export const AGENT_SESSION_PHONE_REWIND_CAPABILITY = 'agent-session.rewind.phone.v1';
+export const AGENT_SESSION_REWIND_FILES_CAPABILITY = 'agent-session.rewind-files.v1';
+export const AGENT_SESSION_CREATE_FORK_CAPABILITY = 'agentSession.create.fork.v1';
+export const AGENT_SESSION_CREATE_TAB_PLACEMENT_CAPABILITY = 'agentSession.create.tab-placement.v1';
+export const AGENT_SESSION_RENAME_EXPECTED_NAME_CAPABILITY = 'agent-session.rename.expected-name.v1';
+export const AGENT_SESSION_SWITCH_PROVIDER_CAPABILITY = 'agent-session.switch-provider.v2';
+export const AGENT_SESSION_STAGED_TARGET_SELECTION_CAPABILITY = 'agent-session.staged-target-selection.v1';
+export const AGENT_SESSION_PHONE_THREAD_GOAL_CAPABILITY = 'agent-session.thread-goal.phone.v1';
+export const AGENT_SESSION_MODEL_CATALOG_SAVED_ONLY_CAPABILITY = 'agent-session.model-catalog.saved-only.v1';
+export const AGENT_SESSION_MODEL_CATALOG_RELIST_CAPABILITY = 'agent-session.model-catalog.relist.v1';
+export const AGENT_SESSION_FIND_SEARCH_VARIANTS_CAPABILITY = 'agent-session.find-search-variants.v1';
+
 export interface SessionOptionItem {
   id: string;
   label: string;
   efforts?: string[];
+  serviceTiers?: SessionOptionItem[];
 }
 
 export interface SessionContextUsage {
   usedTokens: number;
   maxTokens: number;
   percent: number;
+}
+
+export interface SessionTargetSelection {
+  agent: string;
+  model?: string;
+  effort?: string;
+  permissionMode?: string;
 }
 
 export interface SessionOptionsState {
@@ -52,6 +75,19 @@ export interface SessionOptionsState {
   planFirst: boolean;
   contextUsage: SessionContextUsage | null;
   commands: string[];
+  fastMode?: boolean;
+  supportsFastMode?: boolean;
+  currentServiceTier?: string;
+  serviceTiers?: SessionOptionItem[];
+  steering?: string;
+  compactInstructionsSupported?: boolean;
+  threadGoalObjective?: string;
+  threadGoalStatus?: string;
+  supportsThreadGoal?: boolean;
+  rewindSupported?: boolean;
+  forkSupported?: boolean;
+  stagedTargetAgent?: string;
+  stagedTargetModel?: string;
 }
 
 export interface SessionOptionsLoadContext {
@@ -60,6 +96,52 @@ export interface SessionOptionsLoadContext {
   fallbackModel: string;
   fallbackPermissionMode: string;
   defaultPermissionModes: SessionOptionItem[];
+  hostCapabilities?: string[];
+  relistModels?: boolean;
+}
+
+export interface RewindCheckpointAvailability {
+  canRestoreFiles: boolean;
+  reason: string;
+}
+
+export interface StructuredMutationOutcome {
+  ok: boolean;
+  updatedFence: number;
+  error: string;
+}
+
+export interface ForkChatOutcome {
+  ok: boolean;
+  sessionId: string;
+  error: string;
+}
+
+export interface SessionFindHit {
+  itemId: string;
+  sequence: number;
+  occurrence: number;
+  index: number;
+}
+
+export interface SessionFindEntry {
+  itemId: string;
+  sequence: number;
+  count: number;
+  startIndex: number;
+}
+
+export interface SessionFindResult {
+  totalMatches: number;
+  complete: boolean;
+  match: SessionFindHit | null;
+  covered: SessionFindEntry[];
+}
+
+export interface RenameSessionOptions {
+  expectedName?: string | null;
+  expectedNameSource?: 'user' | null;
+  hostCapabilities?: string[];
 }
 
 export interface TerminalDisplayState {
@@ -75,6 +157,7 @@ export interface QuickCommandMutationDraft {
   agent: string;
   appendEnter: boolean;
   projectScope: boolean;
+  agentPromptMaxLength?: number | null;
 }
 
 export interface AiVaultHistoryResult {
@@ -124,13 +207,95 @@ function parseModelOptionsFromRaw(rawModels: Object | undefined): SessionOptionI
         }
       }
     }
+    const tiersRaw = m['serviceTiers'];
+    const serviceTiers: SessionOptionItem[] = [];
+    if (Array.isArray(tiersRaw)) {
+      for (let j = 0; j < (tiersRaw as Object[]).length; j++) {
+        const tier = (tiersRaw as Object[])[j];
+        if (typeof tier === 'string' && tier.trim()) {
+          serviceTiers.push({ id: tier.trim(), label: tier.trim() });
+        } else if (tier && typeof tier === 'object') {
+          const tRec = tier as Record<string, Object>;
+          const tid = typeof tRec['id'] === 'string'
+            ? (tRec['id'] as string).trim()
+            : (typeof tRec['value'] === 'string' ? (tRec['value'] as string).trim() : '');
+          if (tid) {
+            const tLabel = typeof tRec['label'] === 'string' && (tRec['label'] as string).trim()
+              ? (tRec['label'] as string).trim()
+              : tid;
+            serviceTiers.push({ id: tid, label: tLabel });
+          }
+        }
+      }
+    }
     models.push({
       id: id,
       label: label,
-      efforts: modelEfforts.length > 0 ? modelEfforts : undefined
+      efforts: modelEfforts.length > 0 ? modelEfforts : undefined,
+      serviceTiers: serviceTiers.length > 0 ? serviceTiers : undefined
     });
   }
   return models;
+}
+
+function canonicalizeForFingerprint(value: Object | null | undefined): string {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return JSON.stringify(value ?? null);
+  }
+  if (Array.isArray(value)) {
+    const arr = value as Object[];
+    const parts: string[] = [];
+    for (let i = 0; i < arr.length; i++) {
+      parts.push(canonicalizeForFingerprint(arr[i]));
+    }
+    return `[${parts.join(',')}]`;
+  }
+  const rec = value as Record<string, Object | null | undefined>;
+  const keys = Object.keys(rec).filter((k: string) => rec[k] !== undefined).sort();
+  const parts: string[] = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    parts.push(`${JSON.stringify(k)}:${canonicalizeForFingerprint(rec[k])}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+
+function computeStructuredPayloadFingerprint(
+  method: string,
+  sessionId: string,
+  fields: Record<string, Object | null | undefined>
+): string {
+  const payload: Record<string, Object> = {
+    'method': method,
+    'sessionId': sessionId,
+    'fields': fields as Object
+  };
+  const digest = sha256(utf8(canonicalizeForFingerprint(payload)));
+  const hexParts: string[] = [];
+  for (let i = 0; i < digest.length; i++) {
+    hexParts.push(digest[i].toString(16).padStart(2, '0'));
+  }
+  return hexParts.join('');
+}
+
+function createStructuredOpId(): string {
+  const ts = Math.trunc(Date.now()).toString();
+  const entropy = util.generateRandomUUID(true).replace(/-/g, '').toLowerCase();
+  return `${ts}-${entropy}`;
+}
+
+function buildStructuredEnvelope(
+  method: string,
+  sessionId: string,
+  expectedRuntimeFence: number | null,
+  fields: Record<string, Object | null | undefined>
+): Record<string, Object | null> {
+  return {
+    'sessionId': sessionId,
+    'clientOperationId': createStructuredOpId(),
+    'expectedRuntimeFence': expectedRuntimeFence,
+    'payloadFingerprint': computeStructuredPayloadFingerprint(method, sessionId, fields)
+  };
 }
 
 export async function loadSessionOptions(
@@ -146,8 +311,21 @@ export async function loadSessionOptions(
   let currentEffort = '';
   let currentPermissionMode = context.fallbackPermissionMode || 'default';
   let planFirst = false;
+  let fastMode = false;
+  let supportsFastMode = false;
+  let currentServiceTier = '';
+  let steering = '';
+  let compactInstructionsSupported = false;
+  let threadGoalObjective = '';
+  let threadGoalStatus = '';
+  let supportsThreadGoal = false;
+  let rewindSupported = false;
+  let forkSupported = true;
   let contextUsage: SessionContextUsage | null = null;
   const commands: string[] = [];
+  const hostCaps = context.hostCapabilities ?? [];
+  const supportsSavedOnly = hostCaps.includes(AGENT_SESSION_MODEL_CATALOG_SAVED_ONLY_CAPABILITY);
+  const supportsRelist = hostCaps.includes(AGENT_SESSION_MODEL_CATALOG_RELIST_CAPABILITY);
 
   if (client && sessionId) {
     try {
@@ -174,6 +352,42 @@ export async function loadSessionOptions(
         currentPermissionMode = reportedPerm;
       }
       planFirst = currentObj['interactionMode'] === 'plan';
+      if (typeof currentObj['fastMode'] === 'boolean') {
+        fastMode = currentObj['fastMode'] as boolean;
+      }
+      const fastSupport = raw['fastModeSupport'];
+      if (fastSupport === 'supported' || (fastSupport && typeof fastSupport === 'object' && (fastSupport as Record<string, Object>)['supported'] === true)) {
+        supportsFastMode = true;
+      } else if (typeof currentObj['fastMode'] === 'boolean') {
+        supportsFastMode = true;
+      }
+      if (typeof currentObj['serviceTier'] === 'string' && (currentObj['serviceTier'] as string).trim()) {
+        currentServiceTier = (currentObj['serviceTier'] as string).trim();
+      }
+      if (typeof raw['steering'] === 'string' && (raw['steering'] as string).trim()) {
+        steering = (raw['steering'] as string).trim();
+      }
+      compactInstructionsSupported = raw['compactInstructions'] === true;
+      const goalWrap = (raw['threadGoal'] ?? raw['reportedThreadGoal']) as Record<string, Object> | undefined;
+      if (raw['threadGoal'] !== undefined || hostCaps.includes(AGENT_SESSION_PHONE_THREAD_GOAL_CAPABILITY)) {
+        supportsThreadGoal = raw['threadGoal'] !== undefined;
+      }
+      const goalCurrent = goalWrap?.['current'] as Record<string, Object> | undefined;
+      if (goalCurrent && typeof goalCurrent === 'object') {
+        if (typeof goalCurrent['objective'] === 'string') {
+          threadGoalObjective = (goalCurrent['objective'] as string).trim();
+        }
+        if (typeof goalCurrent['status'] === 'string') {
+          threadGoalStatus = (goalCurrent['status'] as string).trim();
+        }
+      }
+      const rewindRaw = raw['rewind'];
+      if (rewindRaw === 'supported' || (rewindRaw && typeof rewindRaw === 'object' && (rewindRaw as Record<string, Object>)['supported'] === true)) {
+        rewindSupported = true;
+      }
+      if (raw['forkSupport'] === 'unsupported') {
+        forkSupported = false;
+      }
 
       const ctxWrap = raw['contextUsage'] as Record<string, Object> | undefined;
       const ctxCurrent = (ctxWrap?.['current'] ?? ctxWrap) as Record<string, Object> | undefined;
@@ -220,7 +434,7 @@ export async function loadSessionOptions(
       // Fall through to modelCatalog / bot fallback
     }
 
-    if (models.length <= 1 || !modelsKnown || listedModelCount === 0) {
+    if (models.length <= 1 || !modelsKnown || listedModelCount === 0 || context.relistModels === true) {
       const agentId = context.agentId.trim().toLowerCase();
       const workspaceId = context.workspaceId.trim();
       if (agentId) {
@@ -231,10 +445,26 @@ export async function loadSessionOptions(
           scopeLabel: string
         ): Promise<SessionOptionItem[]> => {
           try {
+            const firstScope: Record<string, Object> = {};
+            const baseKeys = Object.keys(baseScope);
+            for (let k = 0; k < baseKeys.length; k++) {
+              firstScope[baseKeys[k]] = baseScope[baseKeys[k]];
+            }
+            if (context.relistModels === true && supportsRelist) {
+              firstScope['relist'] = true;
+            } else if (supportsSavedOnly && context.relistModels !== true) {
+              firstScope['savedOnly'] = true;
+            }
             let catRaw = readResult(
-              await client.request('agentSession.modelCatalog', baseScope, undefined, CATALOG_TIMEOUT_MS)
+              await client.request('agentSession.modelCatalog', firstScope, undefined, CATALOG_TIMEOUT_MS)
             );
             let catModels = parseModelOptionsFromRaw(catRaw['models']);
+            if (firstScope['savedOnly'] === true && catModels.length <= 1) {
+              catRaw = readResult(
+                await client.request('agentSession.modelCatalog', baseScope, undefined, CATALOG_TIMEOUT_MS)
+              );
+              catModels = parseModelOptionsFromRaw(catRaw['models']);
+            }
             for (let wait = 0; wait < CATALOG_MAX_WAITS && catRaw['listingInProgress'] === true; wait++) {
               const waitScope: Record<string, Object> = {};
               const keys = Object.keys(baseScope);
@@ -330,6 +560,9 @@ export async function loadSessionOptions(
   const efforts: string[] = selectedModelItem?.efforts && selectedModelItem.efforts.length > 0
     ? selectedModelItem.efforts.slice()
     : ['low', 'medium', 'high'];
+  const serviceTiers: SessionOptionItem[] = selectedModelItem?.serviceTiers
+    ? selectedModelItem.serviceTiers.slice()
+    : [];
 
   return {
     models: models,
@@ -340,7 +573,18 @@ export async function loadSessionOptions(
     currentPermissionMode: currentPermissionMode,
     planFirst: planFirst,
     contextUsage: contextUsage,
-    commands: commands
+    commands: commands,
+    fastMode: fastMode,
+    supportsFastMode: supportsFastMode,
+    currentServiceTier: currentServiceTier,
+    serviceTiers: serviceTiers,
+    steering: steering,
+    compactInstructionsSupported: compactInstructionsSupported,
+    threadGoalObjective: threadGoalObjective,
+    threadGoalStatus: threadGoalStatus,
+    supportsThreadGoal: supportsThreadGoal,
+    rewindSupported: rewindSupported,
+    forkSupported: forkSupported
   };
 }
 
@@ -640,19 +884,10 @@ export async function loadAgentSlashCatalog(
       }
     }
 
-    // Query picked agent's at-rest command & skill catalog when available on host.
-    if (normalizedAgent || sessionId) {
+    // Query session's on-demand command & skill catalog when available on host (strict CommandsParams: { sessionId }).
+    if (sessionId) {
       try {
-        const cmdParams: Record<string, Object> = {};
-        if (sessionId) {
-          cmdParams['sessionId'] = sessionId;
-        }
-        if (normalizedAgent) {
-          cmdParams['agent'] = normalizedAgent;
-        }
-        if (worktreeId) {
-          cmdParams['worktree'] = worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`;
-        }
+        const cmdParams: Record<string, Object> = { 'sessionId': sessionId };
         const cmdRaw = readResult(await client.request('agentSession.commands', cmdParams));
         appendSlashCommandsFromRaw(cmdRaw['commands'], commands, seen, 'picked', normalizedAgent);
         appendSlashCommandsFromRaw(cmdRaw['skills'], commands, seen, 'picked-skill', normalizedAgent);
@@ -743,6 +978,36 @@ export async function readHostComposerImageUri(
   }
 }
 
+function isMutationAccepted(resp: RpcResponse): boolean {
+  if (!resp.ok || !resp.result || typeof resp.result !== 'object') {
+    return false;
+  }
+  const rec = resp.result as Record<string, Object>;
+  return rec['ok'] === true;
+}
+
+function readMutationRefusalCode(resp: RpcResponse): string {
+  if (!resp.ok) {
+    return resp.error?.code ?? '';
+  }
+  if (!resp.result || typeof resp.result !== 'object') {
+    return '';
+  }
+  const rec = resp.result as Record<string, Object>;
+  const refusal = rec['refusal'] as Record<string, Object> | undefined;
+  return typeof refusal?.['code'] === 'string' ? (refusal['code'] as string) : '';
+}
+
+function isUnsupportedRpcCode(code: string, message: string): boolean {
+  const lower = message.toLowerCase();
+  return code === 'method_not_found' ||
+    code === 'method_not_supported' ||
+    code === 'unsupported' ||
+    lower.includes('method_not_found') ||
+    lower.includes('unknown method') ||
+    lower.includes('method not found');
+}
+
 export async function updateSessionOptionOnClient(
   client: DirectTransport,
   sessionId: string,
@@ -777,15 +1042,22 @@ export async function updateSessionOptionOnClient(
     if (resolvedFence > 0) {
       const req = setOptionRequest(sessionId, resolvedFence, wireKey, wireVal, util.generateRandomUUID());
       let resp = await client.request('agentSession.setOption', req);
-      if (!resp.ok) {
-        const freshFence = await fetchFreshFence();
-        if (freshFence > 0 && freshFence !== resolvedFence) {
-          resolvedFence = freshFence;
-          const retryReq = setOptionRequest(sessionId, freshFence, wireKey, wireVal, util.generateRandomUUID());
-          resp = await client.request('agentSession.setOption', retryReq);
+      if (!isMutationAccepted(resp)) {
+        const refusalCode = readMutationRefusalCode(resp);
+        const shouldRetryFence = !resp.ok ||
+          refusalCode === 'agent_session_fence_mismatch' ||
+          refusalCode === 'fence_mismatch' ||
+          refusalCode === '';
+        if (shouldRetryFence) {
+          const freshFence = await fetchFreshFence();
+          if (freshFence > 0 && freshFence !== resolvedFence) {
+            resolvedFence = freshFence;
+            const retryReq = setOptionRequest(sessionId, freshFence, wireKey, wireVal, util.generateRandomUUID());
+            resp = await client.request('agentSession.setOption', retryReq);
+          }
         }
       }
-      if (resp.ok) {
+      if (isMutationAccepted(resp)) {
         return { ok: true, updatedFence: resolvedFence };
       }
     }
@@ -795,24 +1067,481 @@ export async function updateSessionOptionOnClient(
   return { ok: false, updatedFence: resolvedFence };
 }
 
+function buildCompactCommandParams(
+  sessionId: string,
+  fence: number,
+  instructions?: string
+): Object {
+  const trimmed = (instructions ?? '').trim();
+  if (!trimmed) {
+    return conversationCommandRequest(sessionId, fence, 'compact', util.generateRandomUUID());
+  }
+  const fields: Record<string, Object | null | undefined> = {
+    'command': 'compact',
+    'instructions': trimmed
+  };
+  const params: Record<string, Object | null> = {
+    'envelope': buildStructuredEnvelope('agentSession.conversationCommand', sessionId, fence, fields),
+    'command': 'compact',
+    'instructions': trimmed
+  };
+  return params as Object;
+}
+
 export async function compactSessionOnClient(
   client: DirectTransport,
   sessionId: string,
-  fence: number
+  fence: number,
+  instructions?: string
 ): Promise<boolean> {
-  if (fence >= 0) {
+  let resolvedFence = fence;
+  const trimmedInstructions = (instructions ?? '').trim();
+  const fallbackSlashText = trimmedInstructions ? `/compact ${trimmedInstructions}` : '/compact';
+  if (resolvedFence >= 0) {
     try {
-      const params = conversationCommandRequest(sessionId, fence, 'compact', util.generateRandomUUID());
-      const res = readResult(await client.request('agentSession.conversationCommand', params));
-      if (res['accepted'] !== false && res['state'] !== 'unknown') {
+      const params = buildCompactCommandParams(sessionId, resolvedFence, trimmedInstructions);
+      let resp = await client.request('agentSession.conversationCommand', params);
+      if (isMutationAccepted(resp)) {
         return true;
       }
-    } catch {
+      const refusalCode = readMutationRefusalCode(resp);
+      if (refusalCode === 'agent_session_fence_mismatch' || refusalCode === 'fence_mismatch') {
+        try {
+          const histParams: Record<string, Object> = {
+            'sessionId': sessionId,
+            'direction': 'tail',
+            'limit': 1
+          };
+          const hist = readResult(await client.request('agentSession.history', histParams));
+          const page = hist['page'] as Record<string, Object> | undefined;
+          const freshFence = page && typeof page['fence'] === 'number' ? (page['fence'] as number) : -1;
+          if (freshFence >= 0 && freshFence !== resolvedFence) {
+            resolvedFence = freshFence;
+            const retryParams = buildCompactCommandParams(sessionId, resolvedFence, trimmedInstructions);
+            resp = await client.request('agentSession.conversationCommand', retryParams);
+            if (isMutationAccepted(resp)) {
+              return true;
+            }
+          }
+        } catch {
+          // Ignore fence probe failure
+        }
+      }
+      if (!resp.ok && isUnsupportedRpcCode(resp.error?.code ?? '', resp.error?.message ?? '')) {
+        const outcome = await sendChat(client, sessionId, resolvedFence, fallbackSlashText);
+        return outcome === 'accepted';
+      }
+      return false;
+    } catch (err) {
+      const msg = (err as Error)?.message ?? '';
+      if (!isUnsupportedRpcCode('', msg)) {
+        return false;
+      }
       // Fall back to /compact slash message on older hosts
     }
   }
-  const outcome = await sendChat(client, sessionId, fence, '/compact');
+  const outcome = await sendChat(client, sessionId, resolvedFence, fallbackSlashText);
   return outcome === 'accepted';
+}
+
+function readMutationRefusalMessage(resp: RpcResponse): string {
+  if (!resp.ok) {
+    return resp.error?.message ?? '';
+  }
+  if (!resp.result || typeof resp.result !== 'object') {
+    return '';
+  }
+  const rec = resp.result as Record<string, Object>;
+  const refusal = rec['refusal'] as Record<string, Object> | undefined;
+  if (refusal && typeof refusal['message'] === 'string' && (refusal['message'] as string).trim()) {
+    return refusal['message'] as string;
+  }
+  return typeof refusal?.['code'] === 'string' ? (refusal['code'] as string) : '';
+}
+
+async function fetchSessionFenceFromHistory(client: DirectTransport, sessionId: string): Promise<number> {
+  try {
+    const histParams: Record<string, Object> = {
+      'sessionId': sessionId,
+      'direction': 'tail',
+      'limit': 1
+    };
+    const hist = readResult(await client.request('agentSession.history', histParams));
+    const page = hist['page'] as Record<string, Object> | undefined;
+    if (page && typeof page['fence'] === 'number' && (page['fence'] as number) > 0) {
+      return page['fence'] as number;
+    }
+  } catch {
+    // Ignore history fence probe failure
+  }
+  return -1;
+}
+
+export async function probeRewindCheckpointOnClient(
+  client: DirectTransport,
+  sessionId: string,
+  itemId: string
+): Promise<RewindCheckpointAvailability> {
+  if (!sessionId || !itemId || !client.isAuthenticated()) {
+    return { canRestoreFiles: false, reason: 'unavailable' };
+  }
+  try {
+    const params: Record<string, Object> = {
+      'sessionId': sessionId,
+      'itemId': itemId
+    };
+    const res = readResult(await client.request('agentSession.rewindCheckpoint', params));
+    return {
+      canRestoreFiles: res['canRestoreFiles'] === true,
+      reason: typeof res['reason'] === 'string' ? (res['reason'] as string) : ''
+    };
+  } catch {
+    return { canRestoreFiles: false, reason: 'checkpoint-unavailable' };
+  }
+}
+
+export async function rewindSessionOnClient(
+  client: DirectTransport,
+  sessionId: string,
+  currentFence: number,
+  itemId: string,
+  expectedEpoch: string,
+  restoreFiles?: boolean,
+  supportsFileRewind: boolean = false
+): Promise<StructuredMutationOutcome> {
+  let resolvedFence = currentFence;
+  if (!sessionId || !itemId || !expectedEpoch) {
+    return { ok: false, updatedFence: resolvedFence, error: 'Missing rewind target' };
+  }
+  if (resolvedFence <= 0) {
+    resolvedFence = await fetchSessionFenceFromHistory(client, sessionId);
+  }
+  if (resolvedFence <= 0) {
+    return { ok: false, updatedFence: resolvedFence, error: 'Session fence unavailable' };
+  }
+  const buildParams = (fence: number): Object => {
+    const fields: Record<string, Object | null | undefined> = {
+      'itemId': itemId,
+      'expectedEpoch': expectedEpoch
+    };
+    if (supportsFileRewind && restoreFiles !== undefined) {
+      fields['restoreFiles'] = restoreFiles;
+    }
+    const payload: Record<string, Object | null> = {
+      'envelope': buildStructuredEnvelope('agentSession.rewind', sessionId, fence, fields),
+      'itemId': itemId,
+      'expectedEpoch': expectedEpoch
+    };
+    if (supportsFileRewind && restoreFiles !== undefined) {
+      payload['restoreFiles'] = restoreFiles;
+    }
+    return payload as Object;
+  };
+  try {
+    let resp = await client.request('agentSession.rewind', buildParams(resolvedFence), undefined, 195000);
+    if (!isMutationAccepted(resp)) {
+      const code = readMutationRefusalCode(resp);
+      if (code === 'agent_session_fence_mismatch' || code === 'fence_mismatch') {
+        const freshFence = await fetchSessionFenceFromHistory(client, sessionId);
+        if (freshFence > 0 && freshFence !== resolvedFence) {
+          resolvedFence = freshFence;
+          resp = await client.request('agentSession.rewind', buildParams(resolvedFence), undefined, 195000);
+        }
+      }
+    }
+    if (isMutationAccepted(resp)) {
+      return { ok: true, updatedFence: resolvedFence, error: '' };
+    }
+    return { ok: false, updatedFence: resolvedFence, error: readMutationRefusalMessage(resp) || 'Rewind refused' };
+  } catch (err) {
+    return { ok: false, updatedFence: resolvedFence, error: (err as Error).message || 'Rewind failed' };
+  }
+}
+
+export async function forkStructuredChatOnClient(
+  client: DirectTransport,
+  worktreeId: string,
+  agent: string,
+  sourceSessionId: string,
+  throughItemId: string,
+  afterTabId?: string,
+  hostCapabilities: string[] = []
+): Promise<ForkChatOutcome> {
+  if (!worktreeId || !agent || !sourceSessionId || !throughItemId) {
+    return { ok: false, sessionId: '', error: 'Missing fork context' };
+  }
+  const newSessionId = util.generateRandomUUID(true);
+  const worktreeSelector = worktreeId.startsWith('id:') ? worktreeId : ('id:' + worktreeId);
+  const forkFrom: Record<string, Object> = {
+    'sessionId': sourceSessionId,
+    'throughItemId': throughItemId
+  };
+  const fields: Record<string, Object | null | undefined> = {
+    'worktree': worktreeSelector,
+    'agent': agent,
+    'forkFrom': forkFrom
+  };
+  const params: Record<string, Object | null> = {
+    'envelope': buildStructuredEnvelope('agentSession.create', newSessionId, null, fields),
+    'worktree': worktreeSelector,
+    'agent': agent,
+    'forkFrom': forkFrom
+  };
+  if (afterTabId && hostCapabilities.includes(AGENT_SESSION_CREATE_TAB_PLACEMENT_CAPABILITY)) {
+    const placement: Record<string, Object> = { 'afterTabId': afterTabId };
+    params['tabPlacement'] = placement;
+  }
+  try {
+    const resp = await client.request('agentSession.create', params as Object, undefined, 60000);
+    if (isMutationAccepted(resp)) {
+      const rec = resp.result as Record<string, Object>;
+      const val = rec['value'] as Record<string, Object> | undefined;
+      const createdId = val && typeof val['sessionId'] === 'string' ? (val['sessionId'] as string) : newSessionId;
+      return { ok: true, sessionId: createdId, error: '' };
+    }
+    return { ok: false, sessionId: '', error: readMutationRefusalMessage(resp) || 'Fork refused' };
+  } catch (err) {
+    return { ok: false, sessionId: '', error: (err as Error).message || 'Fork failed' };
+  }
+}
+
+export async function setTargetSelectionOnClient(
+  client: DirectTransport,
+  sessionId: string,
+  currentFence: number,
+  targetSelection: SessionTargetSelection | null
+): Promise<StructuredMutationOutcome> {
+  let resolvedFence = currentFence;
+  if (!sessionId) {
+    return { ok: false, updatedFence: resolvedFence, error: 'Missing sessionId' };
+  }
+  if (resolvedFence <= 0) {
+    resolvedFence = await fetchSessionFenceFromHistory(client, sessionId);
+  }
+  if (resolvedFence <= 0) {
+    return { ok: false, updatedFence: resolvedFence, error: 'Session fence unavailable' };
+  }
+  const wireTarget = buildWireTargetSelection(targetSelection);
+  const buildParams = (fence: number): Object => {
+    const fields: Record<string, Object | null | undefined> = {
+      'targetSelection': wireTarget
+    };
+    const payload: Record<string, Object | null> = {
+      'envelope': buildStructuredEnvelope('agentSession.setTargetSelection', sessionId, fence, fields),
+      'targetSelection': wireTarget
+    };
+    return payload as Object;
+  };
+  try {
+    let resp = await client.request('agentSession.setTargetSelection', buildParams(resolvedFence));
+    if (!isMutationAccepted(resp)) {
+      const code = readMutationRefusalCode(resp);
+      if (code === 'agent_session_fence_mismatch' || code === 'fence_mismatch') {
+        const freshFence = await fetchSessionFenceFromHistory(client, sessionId);
+        if (freshFence > 0 && freshFence !== resolvedFence) {
+          resolvedFence = freshFence;
+          resp = await client.request('agentSession.setTargetSelection', buildParams(resolvedFence));
+        }
+      }
+    }
+    if (isMutationAccepted(resp)) {
+      return { ok: true, updatedFence: resolvedFence, error: '' };
+    }
+    return { ok: false, updatedFence: resolvedFence, error: readMutationRefusalMessage(resp) || 'Switch refused' };
+  } catch (err) {
+    return { ok: false, updatedFence: resolvedFence, error: (err as Error).message || 'Switch failed' };
+  }
+}
+
+function buildWireTargetSelection(target: SessionTargetSelection | null): Record<string, Object> | null {
+  if (!target || !target.agent.trim()) {
+    return null;
+  }
+  const wire: Record<string, Object> = {
+    'agent': target.agent.trim()
+  };
+  const opts: Record<string, Object> = {};
+  let hasOpts = false;
+  if (target.model && target.model.trim()) {
+    opts['model'] = target.model.trim();
+    hasOpts = true;
+  }
+  if (target.effort && target.effort.trim()) {
+    opts['effort'] = target.effort.trim();
+    hasOpts = true;
+  }
+  if (hasOpts) {
+    wire['options'] = opts;
+  }
+  if (target.permissionMode && target.permissionMode.trim()) {
+    wire['permissionMode'] = target.permissionMode.trim();
+  }
+  return wire;
+}
+
+export function buildStructuredSendWithTargetParams(
+  sessionId: string,
+  fence: number,
+  text: string,
+  imagePaths: string[],
+  targetSelection: SessionTargetSelection | null,
+  optionsAgent?: string
+): Object {
+  const blocks: Object[] = [];
+  if (text.trim().length > 0) {
+    const textBlock: Record<string, Object> = {
+      'type': 'text',
+      'text': text.trimEnd()
+    };
+    blocks.push(textBlock);
+  }
+  for (let i = 0; i < imagePaths.length; i++) {
+    const imgBlock: Record<string, Object> = {
+      'type': 'image-ref',
+      'path': imagePaths[i]
+    };
+    blocks.push(imgBlock);
+  }
+  const body: Record<string, Object> = {
+    'kind': 'message',
+    'role': 'user',
+    'blocks': blocks
+  };
+  const wireTarget = buildWireTargetSelection(targetSelection);
+  const fields: Record<string, Object | null | undefined> = {
+    'body': body
+  };
+  if (optionsAgent && optionsAgent.trim()) {
+    fields['optionsAgent'] = optionsAgent.trim();
+  }
+  if (wireTarget) {
+    fields['targetSelection'] = wireTarget;
+  }
+  const payload: Record<string, Object | null> = {
+    'envelope': buildStructuredEnvelope('agentSession.send', sessionId, fence, fields),
+    'body': body
+  };
+  if (optionsAgent && optionsAgent.trim()) {
+    payload['optionsAgent'] = optionsAgent.trim();
+  }
+  if (wireTarget) {
+    payload['targetSelection'] = wireTarget;
+  }
+  return payload as Object;
+}
+
+export async function updateThreadGoalOnClient(
+  client: DirectTransport,
+  sessionId: string,
+  currentFence: number,
+  kind: 'set' | 'status' | 'clear',
+  objective?: string,
+  status?: 'active' | 'paused'
+): Promise<StructuredMutationOutcome> {
+  let resolvedFence = currentFence;
+  if (!sessionId) {
+    return { ok: false, updatedFence: resolvedFence, error: 'Missing sessionId' };
+  }
+  if (resolvedFence <= 0) {
+    resolvedFence = await fetchSessionFenceFromHistory(client, sessionId);
+  }
+  if (resolvedFence <= 0) {
+    return { ok: false, updatedFence: resolvedFence, error: 'Session fence unavailable' };
+  }
+  const change: Record<string, Object> = { 'kind': kind };
+  if (kind === 'set') {
+    const trimmed = (objective ?? '').trim();
+    if (!trimmed) {
+      return { ok: false, updatedFence: resolvedFence, error: 'Objective is empty' };
+    }
+    change['objective'] = trimmed;
+  } else if (kind === 'status') {
+    change['status'] = status === 'paused' ? 'paused' : 'active';
+  }
+  const buildParams = (fence: number): Object => {
+    const fields: Record<string, Object | null | undefined> = { 'change': change };
+    const payload: Record<string, Object | null> = {
+      'envelope': buildStructuredEnvelope('agentSession.threadGoal', sessionId, fence, fields),
+      'change': change
+    };
+    return payload as Object;
+  };
+  try {
+    let resp = await client.request('agentSession.threadGoal', buildParams(resolvedFence));
+    if (!isMutationAccepted(resp)) {
+      const code = readMutationRefusalCode(resp);
+      if (code === 'agent_session_fence_mismatch' || code === 'fence_mismatch') {
+        const freshFence = await fetchSessionFenceFromHistory(client, sessionId);
+        if (freshFence > 0 && freshFence !== resolvedFence) {
+          resolvedFence = freshFence;
+          resp = await client.request('agentSession.threadGoal', buildParams(resolvedFence));
+        }
+      }
+    }
+    if (isMutationAccepted(resp)) {
+      return { ok: true, updatedFence: resolvedFence, error: '' };
+    }
+    return { ok: false, updatedFence: resolvedFence, error: readMutationRefusalMessage(resp) || 'Goal update refused' };
+  } catch (err) {
+    return { ok: false, updatedFence: resolvedFence, error: (err as Error).message || 'Goal update failed' };
+  }
+}
+
+export async function findInSessionTranscriptOnClient(
+  client: DirectTransport,
+  sessionId: string,
+  query: string,
+  index?: number,
+  hostCapabilities: string[] = []
+): Promise<SessionFindResult> {
+  const empty: SessionFindResult = { totalMatches: 0, complete: true, match: null, covered: [] };
+  const trimmed = query.trim();
+  if (!sessionId || !trimmed || !client.isAuthenticated()) {
+    return empty;
+  }
+  const params: Record<string, Object> = {
+    'sessionId': sessionId,
+    'query': trimmed
+  };
+  if (index !== undefined && index >= 0) {
+    params['index'] = Math.floor(index);
+  }
+  if (hostCapabilities.includes(AGENT_SESSION_FIND_SEARCH_VARIANTS_CAPABILITY)) {
+    params['foldSearchVariants'] = true;
+  }
+  const res = readResult(await client.request('agentSession.find', params));
+  const rawMatch = res['match'] as Record<string, Object> | null | undefined;
+  let match: SessionFindHit | null = null;
+  if (rawMatch && typeof rawMatch === 'object' && typeof rawMatch['itemId'] === 'string') {
+    match = {
+      itemId: rawMatch['itemId'] as string,
+      sequence: typeof rawMatch['sequence'] === 'number' ? (rawMatch['sequence'] as number) : 0,
+      occurrence: typeof rawMatch['occurrence'] === 'number' ? (rawMatch['occurrence'] as number) : 0,
+      index: typeof rawMatch['index'] === 'number' ? (rawMatch['index'] as number) : 0
+    };
+  }
+  const covered: SessionFindEntry[] = [];
+  const rawCovered = res['covered'];
+  if (Array.isArray(rawCovered)) {
+    const list = rawCovered as Object[];
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i] as Record<string, Object>;
+      if (entry && typeof entry === 'object' && typeof entry['itemId'] === 'string') {
+        covered.push({
+          itemId: entry['itemId'] as string,
+          sequence: typeof entry['sequence'] === 'number' ? (entry['sequence'] as number) : 0,
+          count: typeof entry['count'] === 'number' ? (entry['count'] as number) : 0,
+          startIndex: typeof entry['startIndex'] === 'number' ? (entry['startIndex'] as number) : 0
+        });
+      }
+    }
+  }
+  return {
+    totalMatches: typeof res['totalMatches'] === 'number' ? (res['totalMatches'] as number) : 0,
+    complete: res['complete'] !== false,
+    match: match,
+    covered: covered
+  };
 }
 
 export async function createStandaloneChatSession(
@@ -918,7 +1647,7 @@ export async function closeWorkspaceTabWithFallback(
   }
   if (!closedRemotely && tab.terminal) {
     try {
-      const termParams: Record<string, Object> = { 'handle': tab.terminal };
+      const termParams: Record<string, Object> = { 'terminal': tab.terminal };
       readResult(await client.request('terminal.close', termParams));
     } catch {
       // Best-effort remote close
@@ -1049,7 +1778,8 @@ export async function clearTerminalBufferOnClient(
 export async function renameSessionOnClient(
   client: DirectTransport,
   tab: SessionTab,
-  trimmedTitle: string
+  trimmedTitle: string,
+  options?: RenameSessionOptions
 ): Promise<void> {
   if (tab.terminal) {
     const subject: Record<string, Object> = { 'terminal': tab.terminal, 'title': trimmedTitle };
@@ -1057,11 +1787,51 @@ export async function renameSessionOnClient(
     return;
   }
   if (tab.providerId) {
-    const renameParams: Record<string, Object> = {
+    const renameParams: Record<string, Object | null> = {
       'sessionId': tab.providerId,
       'name': trimmedTitle
     };
-    readResult(await client.request('agentSession.rename', renameParams));
+    const supportsExpectedName =
+      options?.hostCapabilities?.includes(AGENT_SESSION_RENAME_EXPECTED_NAME_CAPABILITY) === true;
+    if (supportsExpectedName && options?.expectedName !== undefined) {
+      renameParams['expectedName'] = options.expectedName;
+      if (options.expectedNameSource !== undefined) {
+        renameParams['expectedNameSource'] = options.expectedNameSource;
+      }
+    }
+    const res = readResult(await client.request('agentSession.rename', renameParams as Object));
+    if (supportsExpectedName && res['applied'] === false) {
+      throw new Error('The chat was renamed elsewhere.');
+    }
+  }
+}
+
+async function loadProjectHostSetupsForQuickCommands(
+  client: DirectTransport
+): Promise<TerminalQuickCommandProjectSetup[]> {
+  try {
+    const reply = readResult(await client.request('projectHostSetup.list'));
+    const rawSetups = reply['setups'];
+    if (!Array.isArray(rawSetups)) {
+      return [];
+    }
+    const setups: TerminalQuickCommandProjectSetup[] = [];
+    const items = rawSetups as Object[];
+    for (let i = 0; i < items.length; i++) {
+      const rec = items[i] as Record<string, Object>;
+      if (!rec || typeof rec !== 'object') {
+        continue;
+      }
+      const hostId = typeof rec['hostId'] === 'string' ? (rec['hostId'] as string).trim() : '';
+      const projectId = typeof rec['projectId'] === 'string' ? (rec['projectId'] as string).trim() : '';
+      const repoId = typeof rec['repoId'] === 'string' ? (rec['repoId'] as string).trim() : '';
+      if (hostId && projectId && repoId) {
+        setups.push({ hostId: hostId, projectId: projectId, repoId: repoId });
+      }
+    }
+    return setups;
+  } catch {
+    return [];
   }
 }
 
@@ -1070,7 +1840,8 @@ export async function mutateTerminalQuickCommandsOnClient(
   action: 'quick' | 'saveQuick' | 'deleteQuick',
   repoId: string,
   draft?: QuickCommandMutationDraft,
-  deleteCommandId?: Object
+  deleteCommandId?: Object,
+  targetHostId: string = 'local'
 ): Promise<Record<string, Object>[]> {
   const mutation: Record<string, Object> = {};
   if (action === 'saveQuick' && draft) {
@@ -1089,7 +1860,7 @@ export async function mutateTerminalQuickCommandsOnClient(
     if (draft.id) {
       rawDraft['id'] = draft.id;
     }
-    const cmd = draftToQuickCommand(rawDraft);
+    const cmd = draftToQuickCommand(rawDraft, draft.agentPromptMaxLength ?? null);
     if (!cmd) {
       throw new Error(t('application.sessionOptions.invalidQuickCommand'));
     }
@@ -1108,6 +1879,19 @@ export async function mutateTerminalQuickCommandsOnClient(
   const rows = parseNormalizedTerminalQuickCommands(reply['terminalQuickCommands']);
   if (!rows) {
     throw new Error(t('application.sessionOptions.invalidQuickCommandsReply'));
+  }
+  const projectHostSetups = await loadProjectHostSetupsForQuickCommands(client);
+  if (projectHostSetups.length > 0) {
+    const normalizedHostId = targetHostId.trim() || 'local';
+    const normalizedRepoId = repoId.trim() || null;
+    return rows.filter((item: Record<string, Object>) =>
+      terminalQuickCommandMatchesWorkspaceProject(item as Record<string, object>, {
+        commandHostId: 'local',
+        projectHostSetups: projectHostSetups,
+        targetHostId: normalizedHostId,
+        targetRepoId: normalizedRepoId
+      })
+    );
   }
   return rows.filter((item: Record<string, Object>) =>
     terminalQuickCommandMatchesRepo(item, repoId)

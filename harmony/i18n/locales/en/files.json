@@ -22,6 +22,10 @@
     "harmony": {
       "title": "Source Control",
       "noDiff": "(No text diff or binary file)",
+      "binaryDiff": "Binary file changed (text diff unavailable)",
+      "binaryImageDiff": "Image file changed (binary diff)",
+      "tooLargeDiff": "Diff is too large to display on device",
+      "tooLargeDiffWithSize": "Diff is too large to display ({{size}})",
       "committed": "Changes committed",
       "unstage": "Unstage",
       "stage": "Stage",

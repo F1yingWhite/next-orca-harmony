@@ -12,7 +12,13 @@ export class OfficialRelayOuterError extends Error {
   readonly code: number
   readonly rejectedByRelayHello: boolean
   readonly closeReason: string
-  constructor(code: number, rejectedByRelayHello?: boolean, closeReason?: string)
+  readonly originKind: 'edge' | 'cell' | 'director' | 'other'
+  constructor(
+    code: number,
+    rejectedByRelayHello?: boolean,
+    closeReason?: string,
+    originKind?: 'edge' | 'cell' | 'director' | 'other'
+  )
 }
 
 export class RelayHostOfflineStreak {

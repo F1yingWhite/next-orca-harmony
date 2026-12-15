@@ -20,8 +20,14 @@ import {
   NormalizedChatTaskList
 } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
+import {
+  CHAT_TEXT_SIZE_DEFAULT,
+  ChatFontStylePreference,
+  ChatLineSpacingPreference
+} from '../../persistence/settings-store';
 import { systemKits } from '../../platform/system-kits-facade';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaPointLight, orcaPointLightEffect } from '../../ui/OrcaImmersiveLight';
 import { OrcaSkeletonCard } from '../../ui/OrcaPrimitives';
 import { OrcaActivityGlyph } from '../../ui/OrcaStatusIndicator';
 import {
@@ -546,6 +552,13 @@ export struct ChatTimelineRowView {
   @Param compactWidth: boolean = false;
   @Param showSenderHeader: boolean = true;
   @Param isContinuation: boolean = false;
+  @Param canRewind: boolean = false;
+  @Param canForkChat: boolean = false;
+  @Param isSearchMatch: boolean = false;
+  @Param isZh: boolean = false;
+  @Param chatTextSize: number = CHAT_TEXT_SIZE_DEFAULT;
+  @Param chatFontStyle: ChatFontStylePreference = 'system';
+  @Param chatLineSpacing: ChatLineSpacingPreference = 'default';
 
   @Param maskText: (text: string) => string = (text: string) => text;
   @Event onOpenLink: (url: string) => void = () => {};
@@ -553,6 +566,8 @@ export struct ChatTimelineRowView {
   @Event onShareCode: (code: string, lang: string) => void = () => {};
   @Event onOpenBotItems: () => void = () => {};
   @Event onQuoteReply: (quote: ComposerQuote) => void = () => {};
+  @Event onRewindMessage: (row: ChatRow) => void = () => {};
+  @Event onForkFromMessage: (row: ChatRow) => void = () => {};
 
   @Local private expandedReasoning: boolean = false;
   @Local private expandedEvent: boolean = false;
@@ -579,6 +594,50 @@ export struct ChatTimelineRowView {
 
   private masked(text: string): string {
     return this.demoMode ? this.maskText(text) : text;
+  }
+
+  private effectiveMessageFontSize(): number {
+    return Math.max(11, Math.min(28, Math.round(this.chatTextSize || CHAT_TEXT_SIZE_DEFAULT)));
+  }
+
+  private effectiveSecondaryFontSize(): number {
+    return Math.max(11, this.effectiveMessageFontSize() - 1);
+  }
+
+  private effectiveCompactFontSize(): number {
+    return Math.max(11, this.effectiveMessageFontSize() - 2);
+  }
+
+  private effectiveFontFamily(): string {
+    if (this.chatFontStyle === 'mono') {
+      return OrcaTypography.MONO_FAMILY;
+    }
+    if (this.chatFontStyle === 'serif') {
+      return 'serif';
+    }
+    return '';
+  }
+
+  private effectiveLineHeight(baseFontSize: number): number {
+    const mult = this.chatLineSpacing === 'compact' ? 1.32 : (this.chatLineSpacing === 'relaxed' ? 1.7 : 1.48);
+    return Math.round(baseFontSize * mult);
+  }
+
+  private effectiveRowVerticalPadding(): number {
+    if (this.chatLineSpacing === 'compact') {
+      return OrcaSpacing.XS;
+    }
+    if (this.chatLineSpacing === 'relaxed') {
+      return OrcaSpacing.MD;
+    }
+    return OrcaSpacing.SM;
+  }
+
+  private canActOnRow(row: ChatRow): boolean {
+    return !row.pending &&
+      Boolean(row.id) &&
+      !row.id.startsWith('pending:') &&
+      !row.id.endsWith(':reasoning');
   }
 
   private quoteSourceLabel(row: ChatRow): string {
@@ -674,7 +733,7 @@ export struct ChatTimelineRowView {
   private thinkingRowView(row: ChatRow) {
     Column({ space: OrcaSpacing.XSM }) {
       Row({ space: OrcaSpacing.SM }) {
-        SymbolGlyph($r('sys.symbol.AI_brain'))
+        SymbolGlyph($r('sys.symbol.AI_deep_thinking'))
           .fontSize(OrcaIconSize.MD)
           .fontColor([
             this.expandedReasoning ? $r('app.color.orca_blue') : $r('app.color.orca_muted')
@@ -709,6 +768,7 @@ export struct ChatTimelineRowView {
         pressed: { .backgroundColor($r('app.color.orca_pressed')) }
       })
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+      .attributeModifier(orcaPointLight('card'))
       .onClick(() => {
         systemKits.haptics.impact('selection');
         this.getUIContext().animateTo({ curve: curves.springMotion() }, () => {
@@ -721,7 +781,7 @@ export struct ChatTimelineRowView {
           MarkdownMessageView({
             content: this.masked(row.text),
             isDark: this.isDark,
-            fontSize: 13,
+            fontSize: this.effectiveCompactFontSize(),
             role: 'reasoning',
             showBubble: false,
             quoteEnabled: true,
@@ -1024,6 +1084,14 @@ export struct ChatTimelineRowView {
       pressed: { .backgroundColor($r('app.color.orca_pressed')) }
     })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+    .attributeModifier(
+      orcaPointLight(
+        'card',
+        tool.isError || tool.state === 'failed'
+          ? 'destructive'
+          : (tool.state === 'running' ? 'working' : 'none')
+      )
+    )
     .onClick(() => {
       if (tool.inputDetail || tool.output) {
         this.toggleToolExpanded(this.toolKey(rowId, tool, idx));
@@ -1171,7 +1239,7 @@ export struct ChatTimelineRowView {
             MarkdownMessageView({
               content: this.masked(agent.lastMessage),
               isDark: this.isDark,
-              fontSize: 13,
+              fontSize: this.effectiveCompactFontSize(),
               role: 'assistant',
               showBubble: false,
               quoteEnabled: true,
@@ -1194,6 +1262,12 @@ export struct ChatTimelineRowView {
           pressed: { .backgroundColor($r('app.color.orca_pressed')) }
         })
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+        .attributeModifier(
+          orcaPointLight(
+            'card',
+            agent.state === 'failed' ? 'destructive' : (agent.state === 'working' ? 'working' : 'none')
+          )
+        )
         .onClick(() => {
           if (agent.lastMessage) {
             this.toggleSubagentExpanded(`${rowId}:sub:${agent.id || idx}`);
@@ -1378,7 +1452,7 @@ export struct ChatTimelineRowView {
               MarkdownMessageView({
                 content: this.masked(row.automationInstructions || row.text),
                 isDark: this.isDark,
-                fontSize: 13,
+                fontSize: this.effectiveCompactFontSize(),
                 role: 'assistant',
                 showBubble: false,
                 isBot: this.activeBot !== null,
@@ -1423,7 +1497,7 @@ export struct ChatTimelineRowView {
             MarkdownMessageView({
               content: this.masked(row.text),
               isDark: this.isDark,
-              fontSize: 13,
+              fontSize: this.effectiveCompactFontSize(),
               role: 'assistant',
               showBubble: false,
               isBot: this.activeBot !== null,
@@ -1607,7 +1681,7 @@ export struct ChatTimelineRowView {
         MarkdownMessageView({
           content: this.masked(row.text),
           isDark: this.isDark,
-          fontSize: 14,
+          fontSize: this.effectiveSecondaryFontSize(),
           role: 'assistant',
           showBubble: true,
           isBot: sender.isBot,
@@ -1694,7 +1768,7 @@ export struct ChatTimelineRowView {
         MarkdownMessageView({
           content: this.masked(row.text),
           isDark: this.isDark,
-          fontSize: 14,
+          fontSize: this.effectiveSecondaryFontSize(),
           role: 'plan',
           showBubble: false,
           quoteEnabled: true,
@@ -1717,8 +1791,9 @@ export struct ChatTimelineRowView {
           .margin({ top: OrcaSpacing.XXS })
         Text(this.masked(row.text))
           .layoutWeight(1)
-          .fontSize($r('app.float.orca_meta_size'))
-          .lineHeight(18)
+          .fontFamily(this.effectiveFontFamily())
+          .fontSize(this.effectiveCompactFontSize())
+          .lineHeight(this.effectiveLineHeight(this.effectiveCompactFontSize()))
           .fontColor(
             row.messageCategory === 'error'
               ? $r('app.color.orca_destructive')
@@ -1853,7 +1928,7 @@ export struct ChatTimelineRowView {
           MarkdownMessageView({
             content: this.masked(row.text),
             isDark: this.isDark,
-            fontSize: 15,
+            fontSize: this.effectiveMessageFontSize(),
             role: row.role,
             showBubble: true,
             isBot: this.activeBot !== null,
@@ -1919,6 +1994,58 @@ export struct ChatTimelineRowView {
                   rowId: row.id
                 });
               })
+              if (this.canForkChat && this.canActOnRow(row)) {
+                Button({ type: ButtonType.Capsule }) {
+                  Row({ space: OrcaSpacing.XS }) {
+                    SymbolGlyph($r('sys.symbol.arrow_triangle_merge'))
+                      .fontSize(OrcaIconSize.XS)
+                      .fontColor([$r('app.color.orca_muted')])
+                    Text(this.isZh ? '分叉' : 'Fork')
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontColor($r('app.color.orca_muted'))
+                  }
+                  .alignItems(VerticalAlign.Center)
+                }
+                .height(26)
+                .padding({ left: 10, right: 10 })
+                .backgroundColor(Color.Transparent)
+                .stateEffect(false)
+                .stateStyles({
+                  normal: { .backgroundColor(Color.Transparent) },
+                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                .onClick(() => {
+                  systemKits.haptics.impact('selection');
+                  this.onForkFromMessage(row);
+                })
+              }
+              if (this.canRewind && this.canActOnRow(row)) {
+                Button({ type: ButtonType.Capsule }) {
+                  Row({ space: OrcaSpacing.XS }) {
+                    SymbolGlyph(OrcaIcons.CLOCK)
+                      .fontSize(OrcaIconSize.XS)
+                      .fontColor([$r('app.color.orca_muted')])
+                    Text(this.isZh ? '回退' : 'Rewind')
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontColor($r('app.color.orca_muted'))
+                  }
+                  .alignItems(VerticalAlign.Center)
+                }
+                .height(26)
+                .padding({ left: 10, right: 10 })
+                .backgroundColor(Color.Transparent)
+                .stateEffect(false)
+                .stateStyles({
+                  normal: { .backgroundColor(Color.Transparent) },
+                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                .onClick(() => {
+                  systemKits.haptics.impact('selection');
+                  this.onRewindMessage(row);
+                })
+              }
             }
             .padding({ left: OrcaSpacing.XS })
           }
@@ -1973,24 +2100,28 @@ export struct ChatTimelineRowView {
               .borderRadius(OrcaRadius.PILL)
               .onClick(() => this.onOpenBotItems())
             }
-            MarkdownMessageView({
-              content: this.masked(this.row.text),
-              isDark: this.isDark,
-              fontSize: 15,
-              role: this.row.role,
-              showBubble: true,
-              isBot: false,
-              quoteEnabled: true,
-              onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
-              onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
-              onOpenLink: (url: string) => this.onOpenLink(url),
-              onQuoteText: (selected: string) =>
-                this.onQuoteReply({
-                  text: selected,
-                  sourceLabel: this.quoteSourceLabel(this.row),
-                  rowId: this.row.id
-                })
-            })
+            Column() {
+              MarkdownMessageView({
+                content: this.masked(this.row.text),
+                isDark: this.isDark,
+                fontSize: this.effectiveMessageFontSize(),
+                role: this.row.role,
+                showBubble: true,
+                isBot: false,
+                quoteEnabled: true,
+                onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
+                onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
+                onOpenLink: (url: string) => this.onOpenLink(url),
+                onQuoteText: (selected: string) =>
+                  this.onQuoteReply({
+                    text: selected,
+                    sourceLabel: this.quoteSourceLabel(this.row),
+                    rowId: this.row.id
+                  })
+              })
+            }
+            .borderRadius(OrcaRadius.CARD)
+            .attributeModifier(orcaPointLight('card'))
             if (this.row.pending) {
               Row({ space: 5 }) {
                 OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.XS })
@@ -2001,6 +2132,62 @@ export struct ChatTimelineRowView {
               }
               .padding({ right: OrcaSpacing.XS })
               .alignItems(VerticalAlign.Center)
+            } else if (this.canActOnRow(this.row) && (this.canRewind || this.canForkChat)) {
+              Row({ space: OrcaSpacing.XS }) {
+                if (this.canRewind) {
+                  Button({ type: ButtonType.Capsule }) {
+                    Row({ space: OrcaSpacing.XXS }) {
+                      SymbolGlyph(OrcaIcons.CLOCK)
+                        .fontSize(OrcaIconSize.XS)
+                        .fontColor([$r('app.color.orca_muted')])
+                      Text(this.isZh ? '回退到此' : 'Rewind')
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontColor($r('app.color.orca_muted'))
+                    }
+                    .alignItems(VerticalAlign.Center)
+                  }
+                  .height(24)
+                  .padding({ left: 8, right: 8 })
+                  .backgroundColor(Color.Transparent)
+                  .stateEffect(false)
+                  .stateStyles({
+                    normal: { .backgroundColor(Color.Transparent) },
+                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                  })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                  .onClick(() => {
+                    systemKits.haptics.impact('selection');
+                    this.onRewindMessage(this.row);
+                  })
+                }
+                if (this.canForkChat) {
+                  Button({ type: ButtonType.Capsule }) {
+                    Row({ space: OrcaSpacing.XXS }) {
+                      SymbolGlyph($r('sys.symbol.arrow_triangle_merge'))
+                        .fontSize(OrcaIconSize.XS)
+                        .fontColor([$r('app.color.orca_muted')])
+                      Text(this.isZh ? '分叉' : 'Fork')
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontColor($r('app.color.orca_muted'))
+                    }
+                    .alignItems(VerticalAlign.Center)
+                  }
+                  .height(24)
+                  .padding({ left: 8, right: 8 })
+                  .backgroundColor(Color.Transparent)
+                  .stateEffect(false)
+                  .stateStyles({
+                    normal: { .backgroundColor(Color.Transparent) },
+                    pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                  })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+                  .onClick(() => {
+                    systemKits.haptics.impact('selection');
+                    this.onForkFromMessage(this.row);
+                  })
+                }
+              }
+              .padding({ right: OrcaSpacing.XS })
             }
           }
           .opacity(this.row.pending ? 0.78 : 1)
@@ -2021,10 +2208,13 @@ export struct ChatTimelineRowView {
       .padding({
         left: this.compactWidth ? OrcaSpacing.MD : OrcaSpacing.LG,
         right: this.compactWidth ? OrcaSpacing.MD : OrcaSpacing.LG,
-        top: this.row.role === 'user' ? OrcaSpacing.SM : (this.isContinuation ? 0 : OrcaSpacing.SM),
-        bottom: this.row.role === 'user' ? OrcaSpacing.SM : 0
+        top: this.row.role === 'user' ? this.effectiveRowVerticalPadding() : (this.isContinuation ? 0 : this.effectiveRowVerticalPadding()),
+        bottom: this.row.role === 'user' ? this.effectiveRowVerticalPadding() : 0
       })
       .alignItems(this.row.role === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
+      .backgroundColor(this.isSearchMatch ? $r('app.color.orca_accent') : Color.Transparent)
+      .borderRadius(this.isSearchMatch ? OrcaRadius.SURFACE : 0)
+      .visualEffect(this.isSearchMatch ? orcaPointLightEffect('card', 'working') : undefined)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)

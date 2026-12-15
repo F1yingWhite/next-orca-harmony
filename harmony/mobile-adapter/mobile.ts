@@ -63,7 +63,11 @@ export * from './session-message-adapter'
 export * from './chat-task-list-adapter'
 export * from './chat-streaming-preview'
 export * from './markdown-file-link-adapter'
-export { BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY } from '../../src/shared/bot-runtime-capabilities'
+export {
+  BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY,
+  BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY,
+  BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY
+} from '../../src/shared/bot-runtime-capabilities'
 export * from './vpn-candidates-adapter'
 export * from './workspace-list-adapter'
 export * from './usage-adapter'

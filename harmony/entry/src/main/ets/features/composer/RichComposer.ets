@@ -2,11 +2,19 @@ import { common } from '@kit.AbilityKit';
 import { LengthMetrics, window } from '@kit.ArkUI';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
+import { ChatAgent } from '../../mobile/orca-mobile';
 import { PickedAttachment } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
-import { SessionOptionItem, SessionOptionsState } from '../../state/AppStore';
+import {
+  MobileStructuredChatPromptSuggestion,
+  MobileStructuredChatQueuePause,
+  QueuedChatMessageItem,
+  SessionOptionItem,
+  SessionOptionsState
+} from '../../state/AppStore';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaImmersiveSurface, orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import {
   CARD_APPEAR_TRANSITION,
   CONTROL_SWAP_TRANSITION,
@@ -19,11 +27,11 @@ import {
   OrcaFeedback,
   OrcaIconSize,
   OrcaRadius,
-  OrcaShadow,
   OrcaSpacing,
   OrcaTouch,
   OrcaTypography
 } from '../../ui/OrcaTheme';
+import { BotAvatarView } from '../../ui/StatusViews';
 import { AttachmentStrip } from './AttachmentStrip';
 import {
   AddToMessageSheet,
@@ -39,6 +47,20 @@ export interface QuickSlashCommand {
   label: string;
   description?: string;
 }
+
+export interface ComposerBotMention {
+  botId: string;
+  name: string;
+  handle: string;
+  agent: string;
+  avatarUri: string;
+  mascot: string;
+  avatarColor: string;
+  avatarText: string;
+  paused: boolean;
+}
+
+type MentionCategoryFilter = 'all' | 'bots' | 'files' | 'skills';
 
 function defaultSlashCommands(): QuickSlashCommand[] {
   return [
@@ -93,12 +115,25 @@ export struct RichComposer {
   @Param sessionOptions: SessionOptionsState | null = null;
   @Param optionsLoading: boolean = false;
   @Param mentionCandidates: string[] = [];
+  @Param botMentionCandidates: ComposerBotMention[] = [];
   @Param planFirst: boolean = false;
   @Param supportsInteractionMode: boolean = false;
   @Param resolvedThumbnails: Record<string, string> = {};
   @Param loadingThumbnailKeys: string[] = [];
   @Param paneCompact: boolean = false;
   @Param pendingQuote: ComposerQuote | null = null;
+  @Param supportsRelist: boolean = false;
+  @Param canSwitchHarness: boolean = false;
+  @Param currentAgent: string = '';
+  @Param availableAgents: ChatAgent[] = [];
+  @Param supportsThreadGoal: boolean = false;
+  @Param isZh: boolean = false;
+  @Param queuedMessages: QueuedChatMessageItem[] = [];
+  @Param queuePause: MobileStructuredChatQueuePause | null = null;
+  @Param nextQueuedMessageId: string = '';
+  @Param canSendAllQueued: boolean = false;
+  @Param queueActionBusyId: string = '';
+  @Param promptSuggestion: MobileStructuredChatPromptSuggestion | null = null;
 
   @Event onChange: (text: string) => void = () => {};
   @Event onSend: (text: string, attachments: PickedAttachment[], enter: boolean) => void = () => {};
@@ -114,14 +149,33 @@ export struct RichComposer {
   @Event onSelectModel: (modelId: string, effort?: string) => void = () => {};
   @Event onSelectPermission: (modeId: string) => void = () => {};
   @Event onTogglePlanFirst: (next: boolean) => void = () => {};
-  @Event onCompact: () => void = () => {};
+  @Event onCompact: (instructions?: string) => void = () => {};
+  @Event onRelistModels: () => void = () => {};
+  @Event onToggleFastMode: (enabled: boolean) => void = () => {};
+  @Event onSelectServiceTier: (tierId: string) => void = () => {};
+  @Event onSelectSteering: (mode: string) => void = () => {};
+  @Event onSelectHarness: (agentId: string) => void = () => {};
+  @Event onUpdateThreadGoal: (
+    kind: 'set' | 'status' | 'clear',
+    objective?: string,
+    status?: 'active' | 'paused'
+  ) => void = () => {};
   @Event onRequestMentions: () => void = () => {};
   @Event onRefreshOptions: () => void = () => {};
   @Event onClearQuote: () => void = () => {};
+  @Event onRemoveQueuedMessage: (messageId: string) => void = () => {};
+  @Event onSendQueuedMessageNow: (messageId: string) => void = () => {};
+  @Event onSendAllQueuedMessages: () => void = () => {};
+  @Event onResumeQueuedMessages: () => void = () => {};
+  @Event onAcceptPromptSuggestion: (text: string, submit: boolean) => void = () => {};
+  @Event onDismissPromptSuggestion: () => void = () => {};
+  @Event onKeyboardHeightChange: (heightVp: number) => void = () => {};
 
   @Local private slashMenuForced: boolean = false;
   @Local private mentionTrayOpen: boolean = false;
   @Local private mentionFilter: string = '';
+  @Local private mentionCategory: MentionCategoryFilter = 'all';
+  @Local private inlineMentionMode: boolean = false;
   @Local private optionSheetOpen: boolean = false;
   @Local private optionSheetKind: 'model' | 'permission' | 'context' | 'add' = 'model';
   @Local private dragOver: boolean = false;
@@ -129,9 +183,14 @@ export struct RichComposer {
   @Local private keyboardHeightVp: number = 0;
   private readonly textController: TextAreaController = new TextAreaController();
   private trackedWindow: window.Window | null = null;
-  private readonly onKeyboardHeightChange = (heightPx: number): void => {
+  private isDestroyed: boolean = false;
+  private readonly handleWindowKeyboardHeightChange = (heightPx: number): void => {
+    if (this.isDestroyed) {
+      return;
+    }
     if (heightPx <= 0) {
       this.keyboardHeightVp = 0;
+      this.onKeyboardHeightChange(0);
       return;
     }
     try {
@@ -139,14 +198,19 @@ export struct RichComposer {
     } catch {
       this.keyboardHeightVp = heightPx;
     }
+    this.onKeyboardHeightChange(this.keyboardHeightVp);
   };
 
   aboutToAppear(): void {
+    this.isDestroyed = false;
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       void window.getLastWindow(ctx).then((win: window.Window) => {
+        if (this.isDestroyed) {
+          return;
+        }
         this.trackedWindow = win;
-        win.on('keyboardHeightChange', this.onKeyboardHeightChange);
+        win.on('keyboardHeightChange', this.handleWindowKeyboardHeightChange);
       }).catch(() => {});
     } catch {
       // Ignore if host context is unavailable
@@ -154,13 +218,18 @@ export struct RichComposer {
   }
 
   aboutToDisappear(): void {
+    this.isDestroyed = true;
     if (this.trackedWindow) {
       try {
-        this.trackedWindow.off('keyboardHeightChange', this.onKeyboardHeightChange);
+        this.trackedWindow.off('keyboardHeightChange', this.handleWindowKeyboardHeightChange);
       } catch {
         // Ignore if window is already destroyed
       }
       this.trackedWindow = null;
+    }
+    if (this.keyboardHeightVp > 0) {
+      this.keyboardHeightVp = 0;
+      this.onKeyboardHeightChange(0);
     }
   }
 
@@ -237,40 +306,105 @@ export struct RichComposer {
     }
   }
 
-  private setMentionTray(open: boolean): void {
+  private setMentionTray(open: boolean, inlineTriggered: boolean = false): void {
     if (open) {
       this.onRequestMentions();
     }
     try {
       this.getUIContext().animateTo({ curve: SPRING_SMOOTH }, () => {
         this.mentionTrayOpen = open;
+        this.inlineMentionMode = open && inlineTriggered;
         if (!open) {
           this.mentionFilter = '';
+          this.mentionCategory = 'all';
         }
       });
     } catch {
       this.mentionTrayOpen = open;
+      this.inlineMentionMode = open && inlineTriggered;
       if (!open) {
         this.mentionFilter = '';
+        this.mentionCategory = 'all';
       }
     }
   }
 
+  private extractTrailingAtQuery(text: string): string | null {
+    const match = /(?:^|[\s\n])@([^\s@\n]{0,40})$/.exec(text);
+    if (!match) {
+      return null;
+    }
+    return match[1] ?? '';
+  }
+
+  private filteredBotMentions(): ComposerBotMention[] {
+    if (this.mentionCategory === 'files' || this.mentionCategory === 'skills') {
+      return [];
+    }
+    const q = this.mentionFilter.trim().replace(/^@/, '').toLowerCase();
+    const list = this.botMentionCandidates;
+    if (!q) {
+      return list.slice(0, 12);
+    }
+    return list.filter((bot: ComposerBotMention) =>
+      bot.name.toLowerCase().includes(q) ||
+      bot.handle.toLowerCase().includes(q) ||
+      bot.agent.toLowerCase().includes(q)
+    ).slice(0, 12);
+  }
+
   private filteredMentions(): string[] {
-    const q = this.mentionFilter.trim().toLowerCase();
-    const list = this.mentionCandidates;
+    if (this.mentionCategory === 'bots') {
+      return [];
+    }
+    const q = this.mentionFilter.trim().replace(/^@/, '').toLowerCase();
+    const list = this.mentionCandidates.filter((item: string) => {
+      if (this.mentionCategory === 'files') {
+        return !item.startsWith('/');
+      }
+      if (this.mentionCategory === 'skills') {
+        return item.startsWith('/');
+      }
+      return true;
+    });
     if (!q) {
       return list.slice(0, 24);
     }
     return list.filter((item: string) => item.toLowerCase().includes(q)).slice(0, 24);
   }
 
+  private hasMultipleMentionCategories(): boolean {
+    let count = 0;
+    if (this.botMentionCandidates.length > 0) {
+      count++;
+    }
+    if (this.mentionCandidates.some((c: string) => !c.startsWith('/'))) {
+      count++;
+    }
+    if (this.mentionCandidates.some((c: string) => c.startsWith('/'))) {
+      count++;
+    }
+    return count > 1;
+  }
+
   private insertMention(token: string): void {
     systemKits.haptics.impact('selection');
     const current = this.value;
+    if (this.inlineMentionMode) {
+      const match = /(?:^|[\s\n])@([^\s@\n]{0,40})$/.exec(current);
+      if (match) {
+        const atPos = current.lastIndexOf('@');
+        if (atPos >= 0) {
+          const prefix = current.slice(0, atPos);
+          this.onChange(`${prefix}${token} `);
+          this.setMentionTray(false, false);
+          return;
+        }
+      }
+    }
     const needsSpace = current.length > 0 && !current.endsWith(' ') && !current.endsWith('\n');
     this.onChange(`${current}${needsSpace ? ' ' : ''}${token} `);
-    this.setMentionTray(false);
+    this.setMentionTray(false, false);
   }
 
   private currentModelLabel(): string {
@@ -365,10 +499,17 @@ export struct RichComposer {
     } else if (this.optionSheetKind === 'context') {
       ContextUsageSheet({
         sessionOptions: this.sessionOptions,
+        supportsThreadGoal: this.supportsThreadGoal,
+        isZh: this.isZh,
         onClose: () => {
           this.optionSheetOpen = false;
         },
-        onCompact: () => this.onCompact()
+        onCompact: (instructions?: string) => this.onCompact(instructions),
+        onUpdateThreadGoal: (
+          kind: 'set' | 'status' | 'clear',
+          objective?: string,
+          status?: 'active' | 'paused'
+        ) => this.onUpdateThreadGoal(kind, objective, status)
       })
     } else {
       ModelEffortSheet({
@@ -376,10 +517,20 @@ export struct RichComposer {
         optionsLoading: this.optionsLoading,
         currentModelLabel: this.currentModelLabel(),
         activeEfforts: this.activeModelEfforts(),
+        supportsRelist: this.supportsRelist,
+        canSwitchHarness: this.canSwitchHarness,
+        currentAgent: this.currentAgent,
+        availableAgents: this.availableAgents,
+        isZh: this.isZh,
         onClose: () => {
           this.optionSheetOpen = false;
         },
-        onSelectModel: (modelId: string, effort?: string) => this.onSelectModel(modelId, effort)
+        onSelectModel: (modelId: string, effort?: string) => this.onSelectModel(modelId, effort),
+        onRelistModels: () => this.onRelistModels(),
+        onToggleFastMode: (enabled: boolean) => this.onToggleFastMode(enabled),
+        onSelectServiceTier: (tierId: string) => this.onSelectServiceTier(tierId),
+        onSelectSteering: (mode: string) => this.onSelectSteering(mode),
+        onSelectHarness: (agentId: string) => this.onSelectHarness(agentId)
       })
     }
   }
@@ -489,9 +640,7 @@ export struct RichComposer {
         .width('100%')
         .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 10, bottom: 10 })
         .borderRadius(OrcaRadius.CARD)
-        .backgroundColor($r('app.color.orca_composer_surface'))
-        .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
-        .shadow(OrcaShadow.RAISED)
+        .attributeModifier(orcaImmersiveSurface('card', false, 'card'))
         .transition(CARD_APPEAR_TRANSITION)
       }
 
@@ -515,57 +664,481 @@ export struct RichComposer {
               .stateEffect(false)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
               .onClick(() => {
-                this.setMentionTray(false);
+                this.setMentionTray(false, false);
               })
           }
           .width('100%')
 
-          OrcaTextField({
-            value: this.mentionFilter,
-            placeholder: t('session.composer.filterMentions'),
-            fieldHeight: 38,
-            fieldRadius: OrcaRadius.CONTROL,
-            showClearButton: true,
-            onChange: (val: string) => {
-              this.mentionFilter = val;
-            }
-          })
-
-          Scroll() {
-            Row({ space: OrcaSpacing.SM }) {
-              ForEach(this.filteredMentions(), (token: string) => {
-                Button(token, { type: ButtonType.Capsule })
-                  .height(32)
-                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-                  .fontFamily(OrcaTypography.MONO_FAMILY)
-                  .fontSize($r('app.float.orca_meta_size'))
-                  .fontColor($r('app.color.orca_skill_token'))
-                  .backgroundColor($r('app.color.orca_composer_control'))
-                  .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
-                  .responseRegion({ x: 0, y: -6, width: '100%', height: OrcaTouch.ICON_BUTTON })
-                  .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-                  .stateEffect(false)
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-                  .hoverEffect(HoverEffect.Highlight)
-                  .onClick(() => this.insertMention(token))
-              }, (token: string) => token)
-            }
+          if (!this.inlineMentionMode) {
+            OrcaTextField({
+              value: this.mentionFilter,
+              placeholder: t('session.composer.filterMentions'),
+              fieldHeight: 38,
+              fieldRadius: OrcaRadius.CONTROL,
+              showClearButton: true,
+              onChange: (val: string) => {
+                this.mentionFilter = val;
+              }
+            })
           }
-          .scrollable(ScrollDirection.Horizontal)
-          .scrollBar(BarState.Off)
-          .fadingEdge(true)
-          .width('100%')
+
+          if (this.hasMultipleMentionCategories()) {
+            Row({ space: OrcaSpacing.XS }) {
+              ForEach(
+                ['all', 'bots', 'files', 'skills'] as MentionCategoryFilter[],
+                (cat: MentionCategoryFilter) => {
+                  if (
+                    cat === 'all' ||
+                    (cat === 'bots' && this.botMentionCandidates.length > 0) ||
+                    (cat === 'files' && this.mentionCandidates.some((c: string) => !c.startsWith('/'))) ||
+                    (cat === 'skills' && this.mentionCandidates.some((c: string) => c.startsWith('/')))
+                  ) {
+                    Button(
+                      cat === 'all'
+                        ? (this.isZh ? '全部' : 'All')
+                        : (cat === 'bots'
+                          ? (this.isZh ? '机器人' : 'Bots')
+                          : (cat === 'files'
+                            ? (this.isZh ? '文件' : 'Files')
+                            : (this.isZh ? '技能' : 'Skills'))),
+                      { type: ButtonType.Capsule }
+                    )
+                      .height(26)
+                      .padding({ left: 10, right: 10 })
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontWeight(this.mentionCategory === cat ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(
+                        this.mentionCategory === cat
+                          ? $r('app.color.orca_button_primary_fg')
+                          : $r('app.color.orca_muted')
+                      )
+                      .backgroundColor(
+                        this.mentionCategory === cat
+                          ? $r('app.color.orca_button_primary_bg')
+                          : $r('app.color.orca_composer_control')
+                      )
+                      .stateEffect(false)
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                      .onClick(() => {
+                        systemKits.haptics.impact('selection');
+                        this.mentionCategory = cat;
+                      })
+                  }
+                },
+                (cat: MentionCategoryFilter) => cat
+              )
+            }
+            .width('100%')
+          }
+
+          if (this.filteredBotMentions().length > 0) {
+            Column({ space: OrcaSpacing.XS }) {
+              ForEach(this.filteredBotMentions().slice(0, 5), (bot: ComposerBotMention) => {
+                Row({ space: OrcaSpacing.SM }) {
+                  BotAvatarView({
+                    avatarUri: bot.avatarUri,
+                    mascot: bot.mascot,
+                    avatarColor: bot.avatarColor,
+                    avatarText: bot.avatarText,
+                    avatarSize: 26
+                  })
+                  Column({ space: 1 }) {
+                    Row({ space: OrcaSpacing.XS }) {
+                      Text(bot.handle)
+                        .fontFamily(OrcaTypography.MONO_FAMILY)
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_blue'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (bot.name && `@${bot.name}` !== bot.handle) {
+                        Text(bot.name)
+                          .fontSize($r('app.float.orca_badge_size'))
+                          .fontColor($r('app.color.orca_muted'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      }
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
+
+                    if (bot.agent || bot.paused) {
+                      Text(
+                        bot.paused
+                          ? (this.isZh ? `${bot.agent || 'Bot'} · 已暂停` : `${bot.agent || 'Bot'} · Paused`)
+                          : bot.agent
+                      )
+                        .fontSize($r('app.float.orca_badge_size'))
+                        .fontColor($r('app.color.orca_text_tertiary'))
+                        .maxLines(1)
+                    }
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  Text(this.isZh ? '提及' : 'Mention')
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_blue'))
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 40 })
+                .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.MD, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+                .backgroundColor($r('app.color.orca_composer_control'))
+                .borderRadius(OrcaRadius.SURFACE)
+                .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+                .alignItems(VerticalAlign.Center)
+                .stateStyles({
+                  normal: { .backgroundColor($r('app.color.orca_composer_control')) },
+                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                .onClick(() => this.insertMention(bot.handle))
+              }, (bot: ComposerBotMention) => `${bot.botId}:${bot.handle}`)
+            }
+            .width('100%')
+          }
+
+          if (this.filteredMentions().length > 0) {
+            Scroll() {
+              Row({ space: OrcaSpacing.SM }) {
+                ForEach(this.filteredMentions(), (token: string) => {
+                  Button(token, { type: ButtonType.Capsule })
+                    .height(32)
+                    .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+                    .fontFamily(OrcaTypography.MONO_FAMILY)
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .fontColor(token.startsWith('/') ? $r('app.color.orca_skill_token') : $r('app.color.orca_foreground'))
+                    .backgroundColor($r('app.color.orca_composer_control'))
+                    .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+                    .responseRegion({ x: 0, y: -6, width: '100%', height: OrcaTouch.ICON_BUTTON })
+                    .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+                    .stateEffect(false)
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                    .hoverEffect(HoverEffect.Highlight)
+                    .onClick(() => this.insertMention(token))
+                }, (token: string) => token)
+              }
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .fadingEdge(true)
+            .width('100%')
+          }
+
+          if (this.filteredBotMentions().length === 0 && this.filteredMentions().length === 0) {
+            Text(this.isZh ? '没有匹配的机器人、文件或技能' : 'No matching bots, files, or skills')
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontColor($r('app.color.orca_muted'))
+              .padding({ top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+          }
         }
         .width('100%')
         .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 10, bottom: 10 })
         .borderRadius(OrcaRadius.CARD)
-        .backgroundColor($r('app.color.orca_composer_surface'))
-        .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
-        .shadow(OrcaShadow.RAISED)
+        .attributeModifier(orcaImmersiveSurface('card', false, 'card'))
+        .transition(CARD_APPEAR_TRANSITION)
+      }
+
+      if (this.queuedMessages.length > 0 || this.queuePause !== null) {
+        Column({ space: OrcaSpacing.XS }) {
+          Row({ space: OrcaSpacing.SM }) {
+            SymbolGlyph(OrcaIcons.CLOCK)
+              .fontSize(OrcaIconSize.XS)
+              .fontColor([
+                this.queuePause !== null ? $r('app.color.orca_question') : $r('app.color.orca_blue')
+              ])
+            Text(
+              this.queuePause !== null
+                ? (this.isZh
+                  ? `排队已暂停 (${this.queuedMessages.length})`
+                  : `Queue paused (${this.queuedMessages.length})`)
+                : (this.isZh
+                  ? `已排队 ${this.queuedMessages.length} 条消息`
+                  : `${this.queuedMessages.length} queued`)
+            )
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(
+                this.queuePause !== null ? $r('app.color.orca_question') : $r('app.color.orca_foreground')
+              )
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            if (this.queuePause !== null) {
+              Button(this.isZh ? '恢复发送' : 'Resume', { type: ButtonType.Capsule })
+                .height(24)
+                .padding({ left: 10, right: 10 })
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_button_primary_fg'))
+                .backgroundColor($r('app.color.orca_blue'))
+                .enabled(this.queueActionBusyId.length === 0)
+                .stateEffect(false)
+                .onClick(() => {
+                  systemKits.haptics.impact('light');
+                  this.onResumeQueuedMessages();
+                })
+            }
+
+            if (this.canSendAllQueued) {
+              Button(this.isZh ? '全部发送' : 'Send all', { type: ButtonType.Capsule })
+                .height(24)
+                .padding({ left: 10, right: 10 })
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+                .backgroundColor($r('app.color.orca_composer_control'))
+                .enabled(this.queueActionBusyId.length === 0)
+                .stateEffect(false)
+                .onClick(() => {
+                  systemKits.haptics.impact('light');
+                  this.onSendAllQueuedMessages();
+                })
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          ForEach(this.queuedMessages, (item: QueuedChatMessageItem) => {
+            Row({ space: OrcaSpacing.XS }) {
+              Column({ space: 2 }) {
+                Text(
+                  item.text ||
+                    (item.imageCount > 0
+                      ? (this.isZh ? `[${item.imageCount} 张图片]` : `[${item.imageCount} image(s)]`)
+                      : item.messageId)
+                )
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .fontColor($r('app.color.orca_foreground'))
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                if (item.targetAgent || item.paused || item.returnedReason || item.messageId === this.nextQueuedMessageId) {
+                  Text(
+                    [
+                      item.messageId === this.nextQueuedMessageId ? (this.isZh ? '下一条' : 'Next') : '',
+                      item.targetAgent ? `→ ${item.targetAgent}` : '',
+                      item.paused ? (this.isZh ? '已暂停' : 'Held') : '',
+                      item.returnedReason
+                    ].filter((s: string) => s.length > 0).join(' · ')
+                  )
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor(
+                      item.paused || item.returnedReason
+                        ? $r('app.color.orca_question')
+                        : $r('app.color.orca_muted')
+                    )
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                }
+              }
+              .layoutWeight(1)
+              .constraintSize({ minWidth: 0 })
+              .alignItems(HorizontalAlign.Start)
+
+              Button(this.isZh ? '立即发' : 'Send now', { type: ButtonType.Capsule })
+                .height(24)
+                .padding({ left: 8, right: 8 })
+                .fontSize($r('app.float.orca_badge_size'))
+                .fontColor($r('app.color.orca_blue'))
+                .backgroundColor($r('app.color.orca_composer_control'))
+                .enabled(this.queueActionBusyId.length === 0)
+                .opacity(this.queueActionBusyId === item.messageId ? 0.5 : 1)
+                .stateEffect(false)
+                .onClick(() => {
+                  systemKits.haptics.impact('light');
+                  this.onSendQueuedMessageNow(item.messageId);
+                })
+
+              Button({ type: ButtonType.Circle }) {
+                SymbolGlyph(OrcaIcons.CLOSE)
+                  .fontSize(10)
+                  .fontColor([$r('app.color.orca_muted')])
+              }
+              .width(24)
+              .height(24)
+              .padding(0)
+              .backgroundColor($r('app.color.orca_composer_control'))
+              .enabled(this.queueActionBusyId.length === 0)
+              .stateEffect(false)
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.onRemoveQueuedMessage(item.messageId);
+              })
+            }
+            .width('100%')
+            .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.XS, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+            .backgroundColor($r('app.color.orca_chat_panel'))
+            .borderRadius(OrcaRadius.SURFACE)
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+            .alignItems(VerticalAlign.Center)
+          }, (item: QueuedChatMessageItem) => `${item.messageId}:${item.state}:${item.paused ? 1 : 0}:${item.text}`)
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 8, bottom: 8 })
+        .borderRadius(OrcaRadius.CARD)
+        .attributeModifier(
+          orcaImmersiveSurface('card', false, 'pill', this.queuePause !== null ? 'needs_you' : 'none')
+        )
+        .transition(CARD_APPEAR_TRANSITION)
+      }
+
+      if (this.promptSuggestion !== null && this.value.trim().length === 0 && !this.sending) {
+        Row({ space: OrcaSpacing.XS }) {
+          Row({ space: OrcaSpacing.XS }) {
+            SymbolGlyph(OrcaIcons.AGENT)
+              .fontSize(OrcaIconSize.XS)
+              .fontColor([$r('app.color.orca_blue')])
+            Text(this.promptSuggestion.text)
+              .fontSize($r('app.float.orca_meta_size'))
+              .fontColor($r('app.color.orca_foreground'))
+              .layoutWeight(1)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .layoutWeight(1)
+          .constraintSize({ minWidth: 0 })
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => {
+            if (this.promptSuggestion) {
+              systemKits.haptics.impact('selection');
+              this.onAcceptPromptSuggestion(this.promptSuggestion.text, false);
+            }
+          })
+
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.arrow_up'))
+              .fontSize(OrcaIconSize.XS)
+              .fontColor([$r('app.color.orca_button_primary_fg')])
+          }
+          .width(26)
+          .height(26)
+          .padding(0)
+          .backgroundColor($r('app.color.orca_blue'))
+          .stateEffect(false)
+          .onClick(() => {
+            if (this.promptSuggestion) {
+              systemKits.haptics.impact('light');
+              this.onAcceptPromptSuggestion(this.promptSuggestion.text, true);
+            }
+          })
+
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph(OrcaIcons.CLOSE)
+              .fontSize(10)
+              .fontColor([$r('app.color.orca_muted')])
+          }
+          .width(24)
+          .height(24)
+          .padding(0)
+          .backgroundColor(Color.Transparent)
+          .stateEffect(false)
+          .onClick(() => {
+            systemKits.haptics.impact('selection');
+            this.onDismissPromptSuggestion();
+          })
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.XS, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+        .borderRadius(OrcaRadius.CARD)
+        .attributeModifier(orcaImmersiveSurface('card', false, 'pill'))
+        .alignItems(VerticalAlign.Center)
         .transition(CARD_APPEAR_TRANSITION)
       }
 
       Column({ space: OrcaSpacing.SM }) {
+        if (this.sessionOptions?.stagedTargetAgent) {
+          Row({ space: OrcaSpacing.XSM }) {
+            SymbolGlyph(OrcaIcons.AGENT)
+              .fontSize(OrcaIconSize.XS)
+              .fontColor([$r('app.color.orca_blue')])
+            Text(
+              this.isZh
+                ? `下轮切换至 ${this.sessionOptions.stagedTargetAgent}`
+                : `Next turn: ${this.sessionOptions.stagedTargetAgent}`
+            )
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_blue'))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Button(this.isZh ? '取消' : 'Cancel', { type: ButtonType.Capsule })
+              .height(22)
+              .padding({ left: 8, right: 8 })
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontColor($r('app.color.orca_muted'))
+              .backgroundColor($r('app.color.orca_composer_control'))
+              .stateEffect(false)
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.onSelectHarness('');
+              })
+          }
+          .width('100%')
+          .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS })
+          .alignItems(VerticalAlign.Center)
+        }
+
+        if (this.sessionOptions?.threadGoalObjective) {
+          Row({ space: OrcaSpacing.XSM }) {
+            SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+              .fontSize(OrcaIconSize.XS)
+              .fontColor([
+                this.sessionOptions.threadGoalStatus === 'paused'
+                  ? $r('app.color.orca_question')
+                  : $r('app.color.orca_blue')
+              ])
+            Text(this.sessionOptions.threadGoalObjective)
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontColor($r('app.color.orca_foreground'))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .onClick(() => {
+                this.optionSheetKind = 'context';
+                this.optionSheetOpen = true;
+              })
+            Button(
+              this.sessionOptions.threadGoalStatus === 'paused'
+                ? (this.isZh ? '继续' : 'Resume')
+                : (this.isZh ? '暂停' : 'Pause'),
+              { type: ButtonType.Capsule }
+            )
+              .height(22)
+              .padding({ left: 8, right: 8 })
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontColor($r('app.color.orca_blue'))
+              .backgroundColor($r('app.color.orca_composer_control'))
+              .stateEffect(false)
+              .onClick(() => {
+                const nextStatus: 'active' | 'paused' =
+                  this.sessionOptions?.threadGoalStatus === 'paused' ? 'active' : 'paused';
+                this.onUpdateThreadGoal('status', undefined, nextStatus);
+              })
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph(OrcaIcons.CLOSE)
+                .fontSize(10)
+                .fontColor([$r('app.color.orca_muted')])
+            }
+            .width(22)
+            .height(22)
+            .padding(0)
+            .backgroundColor($r('app.color.orca_composer_control'))
+            .stateEffect(false)
+            .onClick(() => {
+              this.onUpdateThreadGoal('clear');
+            })
+          }
+          .width('100%')
+          .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.XSM, top: OrcaSpacing.XXS })
+          .alignItems(VerticalAlign.Center)
+        }
+
         if (this.sessionOptions?.contextUsage && this.sessionOptions.contextUsage.percent >= 80) {
           Row({ space: OrcaSpacing.XSM }) {
             SymbolGlyph(OrcaIcons.COMPACT)
@@ -707,6 +1280,15 @@ export struct RichComposer {
             this.onChange(text);
             if (!text.startsWith('/') && this.slashMenuForced) {
               this.setSlashMenu(false);
+            }
+            const trailingAt = this.extractTrailingAtQuery(text);
+            if (trailingAt !== null && (this.botMentionCandidates.length > 0 || this.mentionCandidates.length > 0)) {
+              if (!this.mentionTrayOpen) {
+                this.setMentionTray(true, true);
+              }
+              this.mentionFilter = trailingAt;
+            } else if (this.inlineMentionMode && this.mentionTrayOpen) {
+              this.setMentionTray(false, false);
             }
           })
 
@@ -934,6 +1516,35 @@ export struct RichComposer {
               this.optionSheetKind = 'context';
               this.optionSheetOpen = true;
             })
+          } else if (this.supportsThreadGoal || this.sessionOptions?.supportsThreadGoal) {
+            Button({ type: ButtonType.Circle }) {
+              Stack({ alignContent: Alignment.Center }) {
+                SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                  .fontSize(OrcaIconSize.MD)
+                  .fontColor([
+                    this.sessionOptions?.threadGoalObjective
+                      ? $r('app.color.orca_blue')
+                      : $r('app.color.orca_muted')
+                  ])
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .width(34)
+            .height(34)
+            .padding(0)
+            .flexShrink(0)
+            .backgroundColor($r('app.color.orca_composer_control'))
+            .border({ width: 0.5, color: $r('app.color.orca_composer_border') })
+            .responseRegion({ x: -5, y: -5, width: OrcaTouch.ICON_BUTTON, height: OrcaTouch.ICON_BUTTON })
+            .stateEffect(false)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .onClick(() => {
+              systemKits.haptics.impact('light');
+              this.onRefreshOptions();
+              this.optionSheetKind = 'context';
+              this.optionSheetOpen = true;
+            })
           }
 
           if (this.planFirst && !this.paneCompact) {
@@ -1038,6 +1649,9 @@ export struct RichComposer {
             })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
             .hoverEffect(HoverEffect.Scale)
+            .attributeModifier(
+              orcaPointLight(this.isDictating ? 'fab' : 'pill', this.isDictating ? 'destructive' : 'none')
+            )
             .accessibilityText(
               this.isDictating
                 ? t('session.composer.stopDictation')
@@ -1084,6 +1698,7 @@ export struct RichComposer {
             })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
             .hoverEffect(HoverEffect.Scale)
+            .attributeModifier(orcaPointLight('fab', 'destructive'))
             .accessibilityText(
               this.stopping ? t('chat.stopButton.stoppingState') : t('chat.stopButton.stopAgent')
             )
@@ -1130,6 +1745,7 @@ export struct RichComposer {
             })
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
             .hoverEffect(HoverEffect.Scale)
+            .attributeModifier(orcaPointLight('fab', 'working'))
             .accessibilityText(this.sending ? t('session.composer.sending') : t('session.composer.sendMessage'))
             .onClick(() => {
               systemKits.haptics.impact('light');
@@ -1150,12 +1766,9 @@ export struct RichComposer {
         bottom: OrcaSpacing.SM
       })
       .borderRadius(OrcaRadius.FLOATING)
-      .backgroundColor($r('app.color.orca_composer_surface'))
-      .border({
-        width: this.dragOver ? 1.5 : 0.5,
-        color: this.dragOver ? $r('app.color.orca_blue') : $r('app.color.orca_composer_border')
-      })
-      .shadow(OrcaShadow.HAIRLINE)
+      .attributeModifier(
+        orcaImmersiveSurface('composer', false, 'card', this.dragOver ? 'working' : 'none')
+      )
       .allowDrop([uniformTypeDescriptor.UniformDataType.PLAIN_TEXT])
       .onDragEnter(() => {
         this.dragOver = true;

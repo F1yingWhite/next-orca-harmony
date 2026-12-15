@@ -5,6 +5,7 @@ import { appLog } from '../platform/diagnostic-log-service';
 import { systemKits } from '../platform/system-kits-facade';
 import { avatarCacheKey, botAvatarRegistry } from '../state/BotAvatarRegistry';
 import { getWindowMetrics } from '../state/WindowMetricsState';
+import { orcaImmersiveSurface, orcaPointLight } from './OrcaImmersiveLight';
 import { BANNER_TRANSITION, OrcaMotion, TOP_BANNER_TRANSITION } from './OrcaMotion';
 import {
   OrcaBadgeIconButton,
@@ -318,10 +319,8 @@ export struct OfflineBanner {
         right: this.inset ? OrcaSpacing.LG : 0,
         bottom: OrcaSpacing.MD
       })
-      .backgroundColor($r('app.color.orca_card'))
-      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
       .borderRadius(OrcaRadius.CARD)
-      .border({ width: 0.5, color: $r('app.color.orca_border') })
+      .attributeModifier(orcaImmersiveSurface('banner', false, 'pill', 'needs_you'))
       .alignItems(VerticalAlign.Center)
       .transition(BANNER_TRANSITION)
     }
@@ -392,6 +391,7 @@ export struct PageHeaderBar {
   @Param showBack: boolean = true;
   @Param backA11y: string = '';
   @Param includeStatusBarInset: boolean = true;
+  @Param frosted: boolean = false;
   @BuilderParam trailing: () => void = this.emptyTrailing;
   @Event onBack: () => void = () => {};
 
@@ -458,6 +458,7 @@ export struct PageHeaderBar {
       right: OrcaSpacing.MD + this.cutoutRightVp(),
       top: this.topInset()
     })
+    .attributeModifier(this.frosted ? orcaImmersiveSurface('bar', false) : undefined)
   }
 }
 
@@ -670,6 +671,7 @@ export struct OrcaSearchHeader {
                 .height(36)
                 .borderRadius(18)
                 .backgroundColor($r('app.color.orca_card'))
+                .attributeModifier(orcaPointLight('pill'))
                 .cancelButton({ style: CancelButtonStyle.INPUT })
                 .onChange((q: string) => {
                   this.onSearchChange(q);
@@ -689,6 +691,7 @@ export struct OrcaSearchHeader {
                 .height(38)
                 .borderRadius(19)
                 .backgroundColor($r('app.color.orca_card'))
+                .attributeModifier(orcaPointLight('pill'))
                 .cancelButton({ style: CancelButtonStyle.INPUT })
                 .onChange((q: string) => {
                   this.onSearchChange(q);
@@ -755,6 +758,7 @@ export struct OrcaSearchHeader {
             .borderRadius(19)
             .layoutWeight(1)
             .backgroundColor($r('app.color.orca_card'))
+            .attributeModifier(orcaPointLight('pill'))
             .cancelButton({ style: CancelButtonStyle.INPUT })
             .onChange((q: string) => {
               this.onSearchChange(q);

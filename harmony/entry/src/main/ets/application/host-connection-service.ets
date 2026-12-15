@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { t } from '../i18n/harmony-i18n';
+import { ConnectionLogEntry } from '../mobile/orca-mobile';
 import { LocalNotificationController } from '../notifications/local-notification-controller';
 import { HostStore, PairedHost } from '../persistence/host-store';
 import { evaluateCompat } from '../protocol/protocol-version';
@@ -8,6 +9,7 @@ import { PairingOffer } from '../security/pairing-codec';
 import { ConnectionState, DirectTransport } from '../transport/direct-transport';
 import { DECISIVE_PROBE_TIMEOUT_MS, LAN_RESUME_PROBE_TIMEOUT_MS } from '../transport/liveness-watchdog';
 import { LogicalRpcTransport } from '../transport/logical-transport';
+import { scopeTransportToExecutionHost } from '../transport/scoped-execution-host-transport';
 import { DialCancelToken, MultipathDialer } from '../transport/multipath-dialer';
 import { appLifecycleBus, networkMonitor } from '../transport/network-monitor';
 import { PathHealthStore } from '../transport/path-health';
@@ -34,6 +36,9 @@ import {
   HostRelayServersService,
   RelayedServerTooLargeEntry
 } from './host-relay-servers-service';
+import { extractHostDesktopIdentity, HostDesktopIdentity } from './host-updates-service';
+
+const MAX_CONNECTION_DIAG_EVENTS = 60;
 
 export class HostConnectionService {
   readonly hosts: HostStore;
@@ -58,6 +63,9 @@ export class HostConnectionService {
 
   readonly capabilities: Map<string, string[]> = new Map();
   readonly activePaths: Map<string, ConnectionPath> = new Map();
+  readonly hostIdentities: Map<string, HostDesktopIdentity> = new Map();
+  private readonly connectionEvents: Map<string, ConnectionLogEntry[]> = new Map();
+  private diagEventSeq: number = 0;
   onHostsChanged: () => void = () => {};
   onStateChange: (hostId: string, state: ConnectionState) => void = () => {};
   onPathChange: (hostId: string, path: ConnectionPath) => void = () => {};
@@ -71,7 +79,13 @@ export class HostConnectionService {
   onAutomationsChanged: (hostId: string) => void = () => {};
   onActivityMarksChanged: (hostId: string) => void = () => {};
   onWorkspacesChanged: (hostId: string) => void = () => {};
+  onRelayedServersChanged: (hostId: string) => void = () => {};
   onPeerMailReturned: (hostId: string) => void = () => {};
+  onAgentCliUpdateFinished: (hostId: string, agent: string) => void = () => {};
+  onSshStateChanged: (hostId: string, targetId: string, state: Record<string, Object> | null) => void = () => {};
+  onSettingsChanged: (hostId: string, keys: string[]) => void = () => {};
+  onGitStatusChanged: (hostId: string, repoId: string, worktreeIds: string[]) => void = () => {};
+  onPullRequestChanged: (hostId: string, worktreeId: string, repoId: string, branch: string) => void = () => {};
   onError: (hostId: string, message: string) => void = () => {};
   onReconnected: (hostId: string) => void = () => {};
 
@@ -139,7 +153,28 @@ export class HostConnectionService {
       onAutomationsChanged: (hostId: string): void => this.onAutomationsChanged(hostId),
       onActivityMarksChanged: (hostId: string): void => this.onActivityMarksChanged(hostId),
       onWorkspacesChanged: (hostId: string): void => this.onWorkspacesChanged(hostId),
-      onPeerMailReturned: (hostId: string): void => this.onPeerMailReturned(hostId)
+      onRelayedServersChanged: (hostId: string): void => {
+        void this.refreshRelayedServers(hostId);
+        this.onRelayedServersChanged(hostId);
+      },
+      onPeerMailReturned: (hostId: string): void => this.onPeerMailReturned(hostId),
+      onAgentCliUpdateFinished: (hostId: string, agent: string): void => {
+        this.onAgentCliUpdateFinished(hostId, agent);
+      },
+      onSshStateChanged: (hostId: string, targetId: string, state: Record<string, Object> | null): void => {
+        this.onSshStateChanged(hostId, targetId, state);
+        this.onWorkspacesChanged(hostId);
+      },
+      onSettingsChanged: (hostId: string, keys: string[]): void => {
+        this.onSettingsChanged(hostId, keys);
+      },
+      onGitStatusChanged: (hostId: string, repoId: string, worktreeIds: string[]): void => {
+        this.onGitStatusChanged(hostId, repoId, worktreeIds);
+      },
+      onPullRequestChanged: (hostId: string, worktreeId: string, repoId: string, branch: string): void => {
+        this.onPullRequestChanged(hostId, worktreeId, repoId, branch);
+        this.onWorkspacesChanged(hostId);
+      }
     });
 
     this.dialService = new HostDialService({
@@ -200,6 +235,52 @@ export class HostConnectionService {
     return this.pathHealth.getAllSnapshots(hostId);
   }
 
+  getHostIdentity(hostId: string): HostDesktopIdentity | undefined {
+    return this.hostIdentities.get(hostId);
+  }
+
+  getConnectionEvents(hostId: string): ConnectionLogEntry[] {
+    return this.connectionEvents.get(hostId) ?? [];
+  }
+
+  private recordConnectionEvent(hostId: string, entry: ConnectionLogEntry): void {
+    let list = this.connectionEvents.get(hostId);
+    if (!list) {
+      list = [];
+      this.connectionEvents.set(hostId, list);
+    }
+    list.push(entry);
+    if (list.length > MAX_CONNECTION_DIAG_EVENTS) {
+      list.splice(0, list.length - MAX_CONNECTION_DIAG_EVENTS);
+    }
+  }
+
+  private pushHostDiagEvent(
+    hostId: string,
+    level: 'info' | 'success' | 'warn' | 'error',
+    code: string,
+    message: string,
+    path?: ConnectionPath,
+    detail?: string,
+    relayCloseCode?: number,
+    relayOriginKind?: 'edge' | 'cell' | 'director' | 'other',
+    relayCredentialRejected?: boolean
+  ): void {
+    const entry: ConnectionLogEntry = {
+      id: `diag-${++this.diagEventSeq}`,
+      ts: Date.now(),
+      level,
+      code,
+      message,
+      path,
+      detail,
+      relayCloseCode,
+      relayOriginKind,
+      relayCredentialRejected
+    };
+    this.recordConnectionEvent(hostId, entry);
+  }
+
   resetHostPathHealth(hostId: string): void {
     this.pathHealth.resetHost(hostId);
   }
@@ -210,6 +291,11 @@ export class HostConnectionService {
       throw new Error(t('application.hostConnection.notConnected'));
     }
     return client;
+  }
+
+  clientForExecutionHost(hostId: string, executionHost?: string): DirectTransport {
+    const base = this.client(hostId);
+    return scopeTransportToExecutionHost(base, executionHost);
   }
 
   logicalClient(hostId: string): LogicalRpcTransport {
@@ -266,6 +352,10 @@ export class HostConnectionService {
   async refresh(hostId: string): Promise<void> {
     const client = this.client(hostId);
     const status = readStatus(await client.request('status.get'));
+    const identity = extractHostDesktopIdentity(status);
+    if (identity.appVersion || identity.hostPlatform || identity.machineName) {
+      this.hostIdentities.set(hostId, identity);
+    }
     const caps = stringArrayField(status, 'capabilities');
     this.capabilities.set(hostId, caps);
     this.onCapabilities(hostId, caps);
@@ -281,6 +371,22 @@ export class HostConnectionService {
         this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
       }
     }).catch(() => {});
+  }
+
+  async refreshRelayedServers(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !client.isAuthenticated()) {
+      return;
+    }
+    const caps = this.capabilities.get(hostId) ?? [];
+    try {
+      const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
+      if (!this.shuttingDown && !this.removed.has(hostId)) {
+        this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
+      }
+    } catch {
+      // Ignore transient relay server refresh failures.
+    }
   }
 
   async retryTooLargeRelayedServers(hostId: string): Promise<void> {
@@ -335,6 +441,8 @@ export class HostConnectionService {
     }
     this.clients.delete(host.id);
     this.activePaths.delete(host.id);
+    this.hostIdentities.delete(host.id);
+    this.connectionEvents.delete(host.id);
     await this.notifications.removeHost(host);
     await this.hosts.removeHost(host);
     this.onHostsChanged();
@@ -358,6 +466,8 @@ export class HostConnectionService {
     });
     this.clients.clear();
     this.activePaths.clear();
+    this.hostIdentities.clear();
+    this.connectionEvents.clear();
   }
 
   private onNetworkChanged(snapshot: NetworkSnapshot): void {
@@ -374,6 +484,9 @@ export class HostConnectionService {
     const hosts = this.listHosts();
     for (let i = 0; i < hosts.length; i++) {
       const host = hosts[i];
+      if (networkMoved) {
+        this.pushHostDiagEvent(host.id, 'info', 'network-changed', `Network changed (${snapshot.bearer})`);
+      }
       if (this.removed.has(host.id) || this.pathHealth.isAuthBlocked(host.id)) {
         continue;
       }
@@ -434,7 +547,7 @@ export class HostConnectionService {
       return;
     }
     this.foreground = false;
-    this.directProbe.stopAllProbes(false);
+    this.directProbe.pauseDirectReturnProbes();
     this.dialService.clearBackgroundTimers();
     this.notificationSync.clearBackgroundTimers();
     this.clientEventsSync.clearBackgroundTimers();
@@ -450,6 +563,7 @@ export class HostConnectionService {
     const hosts = this.listHosts();
     for (let i = 0; i < hosts.length; i++) {
       const host = hosts[i];
+      this.pushHostDiagEvent(host.id, 'info', 'app-resumed', 'App resumed');
       const blocked = this.removed.has(host.id) || this.pathHealth.isAuthBlocked(host.id);
       this.relayLease.consumeBackgroundGraceOnForeground(host.id, blocked);
       if (blocked) {
@@ -474,7 +588,7 @@ export class HostConnectionService {
         const pref = host.connectionPreference ?? 'auto';
         if (activePath === 'relay') {
           if (pref === 'auto') {
-            this.directProbe.startDirectReturnProbe(host.id);
+            this.directProbe.resumeOrStartDirectReturnProbe(host.id);
           }
           // Arm 750ms foreground hedge if Relay socket stays silent.
           this.dialService.armForegroundHedge(host, logical);
@@ -498,7 +612,22 @@ export class HostConnectionService {
         this.onStateChange(hostId, state);
         if (state === 'connected') {
           this.dialService.resetAuthRejectionCount(hostId);
+          const connectedPath = this.activePaths.get(hostId);
+          this.pushHostDiagEvent(
+            hostId,
+            'success',
+            connectedPath === 'relay' ? 'relay-connected' : 'direct-connected',
+            'Authenticated',
+            connectedPath
+          );
         } else if (state === 'auth-failed') {
+          this.pushHostDiagEvent(
+            hostId,
+            'error',
+            'authentication-rejected',
+            'Device authentication rejected',
+            this.activePaths.get(hostId)
+          );
           const nextCount = this.dialService.incrementAuthRejection(hostId);
           if (nextCount >= AUTH_REJECTION_BUDGET) {
             this.pathHealth.markAuthBlocked(hostId);
@@ -512,8 +641,30 @@ export class HostConnectionService {
           }
         } else if (state === 'disconnected') {
           const prevPhysical = logical?.getLastPhysical();
-          if (prevPhysical instanceof RelayTransport && prevPhysical.lastOuterError?.isGoingAway()) {
-            this.dialService.noteRelayGoingAway(hostId);
+          if (prevPhysical instanceof RelayTransport && prevPhysical.lastOuterError) {
+            const outerErr = prevPhysical.lastOuterError;
+            this.pushHostDiagEvent(
+              hostId,
+              'warn',
+              'relay-session-failed',
+              outerErr.message || 'Active relay session failed',
+              'relay',
+              outerErr.closeReason,
+              outerErr.code,
+              outerErr.originKind,
+              outerErr.isAuthFailure()
+            );
+            if (outerErr.isGoingAway()) {
+              this.dialService.noteRelayGoingAway(hostId);
+            }
+          } else {
+            this.pushHostDiagEvent(
+              hostId,
+              'warn',
+              'socket-closed',
+              'Connection closed',
+              this.activePaths.get(hostId)
+            );
           }
           this.pathHealth.notePromotedPathDisconnected(hostId);
           this.directProbe.stopDirectReturnProbe(hostId);

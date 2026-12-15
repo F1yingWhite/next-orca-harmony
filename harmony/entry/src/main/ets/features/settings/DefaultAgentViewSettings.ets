@@ -1,3 +1,4 @@
+import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import { DefaultAgentViewPreference } from '../../persistence/settings-store';
 import { AppStore } from '../../state/AppStore';
@@ -16,10 +17,6 @@ export struct DefaultAgentViewSettings {
   @Param breakpoint: BreakpointType = 'sm';
   @Event onBack: () => void = () => {};
 
-  private isZh(): boolean {
-    return this.store.language.toLowerCase().startsWith('zh');
-  }
-
   private selectedView(): DefaultAgentViewPreference {
     return this.store.settingsState.defaultAgentView;
   }
@@ -32,20 +29,16 @@ export struct DefaultAgentViewSettings {
 
   build() {
     OrcaSettingsPage({
-      title: this.isZh() ? '智能体默认视图' : 'Default Agent View',
+      title: t('settings.harmony.defaultAgentView.title'),
       breakpoint: this.breakpoint,
       onBack: () => this.onBack()
     }) {
       OrcaSettingsSection({
-        footer: this.isZh()
-          ? '打开智能体会话时默认进入所选视图，也可在会话顶部随时切换。'
-          : 'Opens agent sessions in the selected view by default. You can switch anytime from the session header.'
+        footer: t('settings.harmony.defaultAgentView.footer')
       }) {
         OrcaSelectRow({
-          title: this.isZh() ? '聊天界面' : 'Chat UI',
-          subtitle: this.isZh()
-            ? '阅读排版清晰的消息和代码。'
-            : 'Read formatted messages and code.',
+          title: t('settings.harmony.defaultAgentView.chatTitle'),
+          subtitle: t('settings.harmony.defaultAgentView.chatSubtitle'),
           leadingSymbol: OrcaIcons.CHAT,
           leadingSymbolColor: $r('app.color.orca_blue'),
           selected: this.selectedView() === 'chat',
@@ -55,10 +48,8 @@ export struct DefaultAgentViewSettings {
         })
         OrcaSettingsDivider({ insetLeft: 60 })
         OrcaSelectRow({
-          title: 'TUI',
-          subtitle: this.isZh()
-            ? '在终端中操控智能体。'
-            : 'Control the agent in the terminal.',
+          title: t('settings.harmony.defaultAgentView.tuiTitle'),
+          subtitle: t('settings.harmony.defaultAgentView.tuiSubtitle'),
           leadingSymbol: OrcaIcons.TUI,
           leadingSymbolColor: $r('app.color.orca_foreground'),
           selected: this.selectedView() === 'terminal',

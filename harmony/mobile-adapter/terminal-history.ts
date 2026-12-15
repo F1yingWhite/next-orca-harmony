@@ -1,5 +1,6 @@
 import type { AiVaultSession } from '../../src/shared/ai-vault/contracts/ai-vault-types'
 import { translate } from '../../mobile/src/i18n/mobile-i18n'
+import type { RpcClient } from '../../mobile/src/transport/rpc/rpc-client-contract'
 import type { UnvalidatedRpcRequestPort } from '../../mobile/src/transport/rpc/unvalidated-rpc-request-port'
 import { prepareMobileHistoryResumeTarget } from '../../mobile/src/agent-history/mobile-history-resume-target-preparation'
 import { prepareMobileAiVaultSessionResume } from '../../mobile/src/agent-history/ai-vault-resume-preparation'
@@ -34,9 +35,9 @@ export async function resumeTerminalHistory(
     throw new Error(response.error.message)
   }
   const host = readMobileAiVaultResumeHost(response.result)
-  // The Android resume metadata reader calls only unary operations on its client.
+  // The resume metadata reader calls only unary sendRequest operations on its client.
   const target = await prepareMobileHistoryResumeTarget({
-    client: port,
+    client: port as RpcClient,
     session,
     worktreeId: workspace,
     worktrees,

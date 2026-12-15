@@ -268,7 +268,7 @@ export class HarmonyLiveViewService implements LiveViewService {
     try {
       this.cachedBundleName = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
     } catch {
-      this.cachedBundleName = 'io.github.warecast.nextorca';
+      this.cachedBundleName = 'com.flyingwhite.podpilot';
     }
     return this.cachedBundleName;
   }

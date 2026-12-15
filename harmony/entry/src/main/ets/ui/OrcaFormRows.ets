@@ -1,4 +1,5 @@
 import { systemKits } from '../platform/system-kits-facade';
+import { OrcaStatusGlowTone, orcaPointLight, orcaStatusGlow } from './OrcaImmersiveLight';
 import { OrcaPillTone, OrcaToneColors, resolveOrcaPillColors } from './OrcaPrimitives';
 import { OrcaFeedback, OrcaIconSize, OrcaRadius, OrcaSpacing, OrcaTouch, OrcaTypography } from './OrcaTheme';
 
@@ -104,6 +105,7 @@ export struct OrcaToggleRow {
       .backgroundColor(this.grouped ? Color.Transparent : $r('app.color.orca_card'))
       .borderRadius(this.grouped ? 0 : OrcaRadius.SURFACE)
       .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
+      .attributeModifier(orcaPointLight('row'))
       .hoverEffect(HoverEffect.Highlight)
       .accessibilityGroup(true)
       .accessibilityText(this.a11yLabel || this.title)
@@ -171,6 +173,7 @@ export struct OrcaSelectRow {
         }
       })
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+      .attributeModifier(orcaPointLight('row'))
       .hoverEffect(HoverEffect.Highlight)
       .accessibilityGroup(true)
       .accessibilityText(this.a11yLabel || this.title)
@@ -254,6 +257,16 @@ export struct OrcaInlineBanner {
     return this.tone === 'error' ? $r('app.color.orca_destructive') : $r('app.color.orca_foreground');
   }
 
+  private resolvedGlowTone(): OrcaStatusGlowTone {
+    if (this.tone === 'error') {
+      return 'destructive';
+    }
+    if (this.tone === 'warning') {
+      return 'needs_you';
+    }
+    return 'none';
+  }
+
   build() {
     if (this.message || this.title) {
       Row({ space: OrcaSpacing.SM }) {
@@ -308,6 +321,7 @@ export struct OrcaInlineBanner {
       .backgroundColor($r('app.color.orca_card'))
       .borderRadius(this.cardRadius)
       .border({ width: 0.5, color: this.resolvedBorderColor() })
+      .attributeModifier(this.resolvedGlowTone() !== 'none' ? orcaStatusGlow(this.resolvedGlowTone()) : undefined)
       .alignItems(this.title && this.message ? VerticalAlign.Top : VerticalAlign.Center)
     }
   }

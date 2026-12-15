@@ -1,8 +1,14 @@
 import { translate } from '../../mobile/src/i18n/mobile-i18n'
 import {
+  buildRepoHostIdByRepoId,
   getTranslatedHostContextLabel,
   resolveWorktreeHostId
 } from '../../mobile/src/worktree/row-presentation/worktree-host-context-labels'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  normalizeExecutionHostId,
+  type ExecutionHostId
+} from '../../src/shared/execution-host/execution-host'
 import {
   hostPlatformSchema,
   hostViewSettingsSchema
@@ -48,13 +54,20 @@ function asWorkspaceHostScope(value: string | undefined): WorkspaceHostScope | u
   return isWorkspaceHostScope(value) ? value : undefined
 }
 
+export type RepoHostInput = {
+  id: string
+  connectionId?: string | null
+  executionHostId?: string | null
+}
+
 export function computerSections(
   rows: Worktree[],
   search: string,
   ui: unknown,
   settings: unknown,
   botHomes: string[],
-  platform: unknown
+  platform: unknown,
+  repos?: readonly RepoHostInput[]
 ) {
   const parsed = hostViewSettingsSchema.safeParse(ui)
   const view = parsed.success
@@ -73,7 +86,22 @@ export function computerSections(
   const details = getWorktreeCardDetails(view.worktreeCardProperties, style)
   const now = Date.now()
   const hostPlatform = hostPlatformSchema.parse(platform)
-  const repoHosts = new Map()
+  const repoHosts: Map<string, ExecutionHostId> = repos
+    ? buildRepoHostIdByRepoId(repos)
+    : new Map<string, ExecutionHostId>()
+  for (const row of rows) {
+    if (!row.repoId || repoHosts.has(row.repoId)) {
+      continue
+    }
+    const relayedRow = row as Worktree & { executionHostId?: unknown }
+    const inferred =
+      normalizeExecutionHostId(
+        typeof relayedRow.executionHostId === 'string' ? relayedRow.executionHostId : undefined
+      ) ?? normalizeExecutionHostId(row.hostId)
+    if (inferred) {
+      repoHosts.set(row.repoId, inferred)
+    }
+  }
   const homes = new Set(botHomes)
   const groups = buildSections(
     translate,
@@ -129,6 +157,24 @@ export function computerSections(
             activityAt = at
           }
         }
+        const relayedRow = row as Worktree & { executionHost?: unknown; executionHostId?: unknown }
+        const resolvedHostId = resolveWorktreeHostId(row, repoHosts)
+        const rawExecutionHostId =
+          typeof relayedRow.executionHostId === 'string' &&
+          relayedRow.executionHostId.trim().length > 0
+            ? relayedRow.executionHostId.trim()
+            : typeof row.hostId === 'string' && row.hostId.trim().length > 0
+              ? row.hostId.trim()
+              : ''
+        const executionHostId = rawExecutionHostId.startsWith('runtime:')
+          ? rawExecutionHostId
+          : resolvedHostId !== LOCAL_EXECUTION_HOST_ID
+            ? resolvedHostId
+            : ''
+        const executionHostLabel =
+          typeof relayedRow.executionHost === 'string' && relayedRow.executionHost.trim().length > 0
+            ? relayedRow.executionHost.trim()
+            : ''
         return {
           id: row.worktreeId,
           title: row.displayName,
@@ -143,14 +189,13 @@ export function computerSections(
               ? row.comment?.trim() || row.path
               : (row.branch?.replace(/^refs\/heads\//, '') ?? '')
             : '',
-          host: details.host
-            ? (item.hostContextLabel ??
-              getTranslatedHostContextLabel(
-                resolveWorktreeHostId(row, repoHosts),
-                { hostPlatform },
-                translate
-              ))
-            : '',
+          host:
+            executionHostLabel ||
+            (details.host
+              ? (item.hostContextLabel ??
+                getTranslatedHostContextLabel(resolvedHostId, { hostPlatform }, translate))
+              : ''),
+          executionHostId,
           compactAgents:
             view.agentActivityDisplayMode !== 'full' &&
             agents.filter((agent) => agent.depth === 0).length > 1,

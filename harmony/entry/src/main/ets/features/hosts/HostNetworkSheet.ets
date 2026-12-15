@@ -1,5 +1,5 @@
 import { formatShortDateTime } from '../../i18n/harmony-date-format';
-import { HarmonyI18nKey, t } from '../../i18n/harmony-i18n';
+import { HarmonyI18nKey, t, tDynamic } from '../../i18n/harmony-i18n';
 import { isTailscaleEndpoint } from '../../mobile/orca-mobile';
 import { ROUTE_SETTINGS_TAILSCALE } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
@@ -19,6 +19,7 @@ import {
 } from '../../transport/transport-types';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaInlineBanner } from '../../ui/OrcaFormRows';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import {
   OrcaGroupedCard,
   OrcaPrimaryButton,
@@ -77,6 +78,8 @@ export struct HostNetworkSheet {
   @Event onClose: () => void = () => {};
   @Event onOpenTailscaleSettings: (() => void) | undefined = undefined;
 
+  @Local private hostNameInput: string = '';
+  @Local private renamingHost: boolean = false;
   @Local private vpnInput: string = '';
   @Local private candidates: string[] = [];
   @Local private discovering: boolean = false;
@@ -156,10 +159,12 @@ export struct HostNetworkSheet {
     this.statusNote = '';
     this.statusIsError = false;
     if (host) {
-      this.vpnInput = this.store.displayEndpoint(host.vpnEndpoint ?? '', host.id);
+      this.hostNameInput = host.name;
+      this.vpnInput = host.vpnEndpoint ?? '';
       this.selectedPref = host.connectionPreference ?? 'auto';
       void this.loadRelayMeta(host);
     } else {
+      this.hostNameInput = '';
       this.vpnInput = '';
       this.selectedPref = 'auto';
       this.resumeExpiresAt = 0;
@@ -209,6 +214,35 @@ export struct HostNetworkSheet {
       }
     } finally {
       this.discovering = false;
+    }
+  }
+
+  private async saveHostName(): Promise<void> {
+    const host = this.currentHost();
+    const clean = this.hostNameInput.trim();
+    if (!host || !clean || clean === host.name || this.renamingHost) {
+      return;
+    }
+    this.renamingHost = true;
+    try {
+      const renamed = await this.store.service?.hosts.renameHost(host.id, clean);
+      if (renamed) {
+        this.store.service?.onHostsChanged();
+        this.hostNameInput = clean;
+        showToastMessage(
+          tDynamic(
+            'hosts.networkSheet.hostRenamed',
+            undefined,
+            this.store.language.toLowerCase().startsWith('zh') ? '已更新设备名称' : 'Host renamed'
+          ),
+          1800,
+          this.getUIContext()
+        );
+      }
+    } catch (error) {
+      showHarmonySnackBar(this.getUIContext(), (error as Error).message, true);
+    } finally {
+      this.renamingHost = false;
     }
   }
 
@@ -312,8 +346,10 @@ export struct HostNetworkSheet {
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.orca_foreground'))
                   Blank()
-                  if (this.activePath(this.currentHost()!) === 'tailscale') {
-                    OrcaStatusPill({ label: 'Tailscale', tone: 'accent' })
+                  if (this.activePath(this.currentHost()!) === 'lan') {
+                    OrcaStatusPill({ label: t('hosts.networkSheet.lanShort'), tone: 'done' })
+                  } else if (this.activePath(this.currentHost()!) === 'tailscale') {
+                    OrcaStatusPill({ label: 'Tailscale', tone: 'purple' })
                   } else if (this.activePath(this.currentHost()!) === 'relay') {
                     OrcaStatusPill({ label: 'E2EE', tone: 'accent' })
                   }
@@ -325,6 +361,60 @@ export struct HostNetworkSheet {
                   .fontFamily(OrcaTypography.MONO_FAMILY)
                   .fontColor($r('app.color.orca_muted'))
                   .wordBreak(WordBreak.BREAK_ALL)
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+            }
+
+            // 1.5 Local Host Display Name
+            OrcaGroupedCard({ cardPadding: OrcaSpacing.LG }) {
+              Column({ space: 10 }) {
+                Text(
+                  tDynamic(
+                    'hosts.networkSheet.hostName',
+                    undefined,
+                    this.store.language.toLowerCase().startsWith('zh') ? '设备名称' : 'Computer Name'
+                  )
+                )
+                  .fontSize($r('app.float.orca_sectionheader_size'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.orca_muted'))
+                  .width('100%')
+
+                Row({ space: OrcaSpacing.SM }) {
+                  Column() {
+                    OrcaTextField({
+                      value: this.hostNameInput,
+                      placeholder: this.currentHost()!.name,
+                      fieldHeight: OrcaTouch.ICON_BUTTON,
+                      fieldRadius: OrcaRadius.CONTROL,
+                      fieldBg: $r('app.color.orca_surface_raised'),
+                      showClearButton: true,
+                      onChange: (val: string) => {
+                        this.hostNameInput = val;
+                      },
+                      onSubmit: () => {
+                        void this.saveHostName();
+                      }
+                    })
+                  }
+                  .layoutWeight(1)
+
+                  OrcaPrimaryButton({
+                    label: t('terminal.panels.save'),
+                    fullWidth: false,
+                    buttonHeight: OrcaTouch.ICON_BUTTON,
+                    horizontalPadding: OrcaSpacing.LG,
+                    loading: this.renamingHost,
+                    isEnabled: !this.renamingHost &&
+                      this.hostNameInput.trim().length > 0 &&
+                      this.hostNameInput.trim() !== this.currentHost()!.name,
+                    onTap: () => {
+                      void this.saveHostName();
+                    }
+                  })
+                }
+                .width('100%')
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
@@ -372,6 +462,7 @@ export struct HostNetworkSheet {
                         )
                         .borderRadius(OrcaRadius.PILL)
                         .hoverEffect(HoverEffect.Highlight)
+                        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                         .onClick(() => {
                           if (this.switchingPref) {
                             return;
@@ -388,6 +479,7 @@ export struct HostNetworkSheet {
                 .borderRadius(OrcaRadius.PILL)
                 .backgroundColor($r('app.color.orca_panel'))
                 .border({ width: 0.5, color: $r('app.color.orca_border') })
+                .attributeModifier(orcaPointLight('pill'))
 
                 Text(t(this.selectedPrefOption().descKey))
                   .fontSize($r('app.float.orca_meta_size'))
@@ -451,7 +543,7 @@ export struct HostNetworkSheet {
                       label: isTailscaleEndpoint(this.currentHost()!.vpnEndpoint!)
                         ? 'Tailscale'
                         : t('hosts.networkSheet.privateMeshShort'),
-                      tone: 'accent'
+                      tone: isTailscaleEndpoint(this.currentHost()!.vpnEndpoint!) ? 'purple' : 'accent'
                     })
                   }
                 }
@@ -517,7 +609,7 @@ export struct HostNetworkSheet {
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                         if (isTailscaleEndpoint(ep)) {
-                          OrcaStatusPill({ label: 'TS', tone: 'accent' })
+                          OrcaStatusPill({ label: 'TS', tone: 'purple' })
                         }
                       }
                       .width('100%')
@@ -525,6 +617,8 @@ export struct HostNetworkSheet {
                       .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
                       .borderRadius(OrcaRadius.CONTROL)
                       .backgroundColor($r('app.color.orca_surface_raised'))
+                      .border({ width: 0.5, color: $r('app.color.orca_border') })
+                      .attributeModifier(orcaPointLight('row'))
                       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                       .hoverEffect(HoverEffect.Highlight)
                       .accessibilityGroup(true)

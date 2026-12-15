@@ -6,6 +6,7 @@ import {
   cancelChatTurn,
   ChatProjectionCache,
   ChatRow,
+  formatSessionFileReference,
   projectChatPageFromEntries,
   readChat,
   sendChat,
@@ -15,6 +16,7 @@ import {
 import {
   filterOpenBotChats,
   loadBotChats,
+  markBotChatsSeen,
   openBotHomeChat,
   resetBotHomeChat as resetBotHomeChatOnHost,
   startBotHomeChat,
@@ -22,6 +24,35 @@ import {
 } from '../application/home-catalog';
 import { HostConnectionService } from '../application/host-connection-service';
 import { SendOutcome, SessionCommandService } from '../application/session-command-service';
+import {
+  AGENT_SESSION_CREATE_FORK_CAPABILITY,
+  AGENT_SESSION_MODEL_CATALOG_RELIST_CAPABILITY,
+  AGENT_SESSION_PHONE_REWIND_CAPABILITY,
+  AGENT_SESSION_PHONE_THREAD_GOAL_CAPABILITY,
+  AGENT_SESSION_REWIND_FILES_CAPABILITY,
+  AGENT_SESSION_STAGED_TARGET_SELECTION_CAPABILITY,
+  AGENT_SESSION_SWITCH_PROVIDER_CAPABILITY,
+  buildStructuredSendWithTargetParams,
+  closeBotSessionOnClient,
+  closeWorkspaceTabWithFallback,
+  compactSessionOnClient,
+  findInSessionTranscriptOnClient,
+  ForkChatOutcome,
+  forkStructuredChatOnClient,
+  loadSessionOptions as loadSessionOptionsOnClient,
+  probeRewindCheckpointOnClient,
+  RewindCheckpointAvailability,
+  rewindSessionOnClient,
+  SessionContextUsage,
+  SessionFindResult,
+  SessionOptionItem,
+  SessionOptionsState,
+  SessionTargetSelection,
+  setTargetSelectionOnClient,
+  StructuredMutationOutcome,
+  updateSessionOptionOnClient,
+  updateThreadGoalOnClient
+} from '../application/session-options-service';
 import { AgentSessionCreateOutcome, createAgentSessionOnHost } from '../application/workspace-create-service';
 import { t } from '../i18n/harmony-i18n';
 import {
@@ -33,19 +64,20 @@ import {
   approvalRequest,
   BotChatEntry,
   chatAgents,
-  conversationCommandRequest,
   createChatParams,
   createMobileNativeChatController,
   createMobileStructuredChatController,
   HomeRow,
   MessageAttachmentRef,
+  messageOutcome,
   MobileChatSubscriptionController,
   MobileNativeChatSnapshot,
+  MobileStructuredChatPromptSuggestion,
+  MobileStructuredChatQueuePause,
   MobileStructuredChatSnapshot,
   QuestionAnswer,
   QuestionCard,
   questionRequest,
-  setOptionRequest,
   workerCapability,
   workerFrame,
   workerParty
@@ -53,11 +85,13 @@ import {
 import { DraftStore } from '../persistence/draft-store';
 import { findNotificationPaneTab } from '../notifications/notification-route';
 import { PairedHost } from '../persistence/host-store';
+import { DirectTransport } from '../transport/direct-transport';
 import { executeWithReconnectRetry } from '../transport/logical-transport';
 import { appLifecycleBus } from '../transport/network-monitor';
 import { AgentSessionCreateRequest, PickedAttachment, SystemKitsFacade } from '../platform/contracts';
 import { BotSettingsPatch } from '../application/home-catalog';
-import { readResult, RpcRefusal } from '../protocol/reply-readers';
+import { readResult, RpcRefusal, RpcResponse } from '../protocol/reply-readers';
+import { sha256, utf8 } from '../security/byte-codec';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { BotDetailStore } from './BotDetailStore';
 import { CatalogStore } from './CatalogStore';
@@ -70,34 +104,130 @@ import {
 import { FeedStore } from './FeedStore';
 import { SettingsState, StoreBridge } from './SettingsState';
 
-export interface SessionOptionItem {
-  id: string;
-  label: string;
-  efforts?: string[];
+export interface QueuedChatMessageItem {
+  messageId: string;
+  text: string;
+  imageCount: number;
+  state: string;
+  paused: boolean;
+  steers: boolean;
+  targetAgent: string;
+  returnedReason: string;
+  batchRevision: string;
+  batchBlock: string;
 }
 
-export interface SessionContextUsage {
-  usedTokens: number;
-  maxTokens: number;
-  percent: number;
+const AGENT_SESSION_QUEUED_MESSAGES_CAPABILITY = 'agent-session.queued-messages.v2';
+const AGENT_SESSION_QUEUE_BATCH_CAPABILITY = 'agent-session.queue-batch.v1';
+
+function canonicalizeQueuePayload(value: Object | null | undefined): string {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return JSON.stringify(value ?? null);
+  }
+  if (Array.isArray(value)) {
+    const arr = value as Object[];
+    const parts: string[] = [];
+    for (let i = 0; i < arr.length; i++) {
+      parts.push(canonicalizeQueuePayload(arr[i]));
+    }
+    return `[${parts.join(',')}]`;
+  }
+  const rec = value as Record<string, Object | null | undefined>;
+  const keys = Object.keys(rec).filter((k: string) => rec[k] !== undefined).sort();
+  const parts: string[] = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    parts.push(`${JSON.stringify(k)}:${canonicalizeQueuePayload(rec[k])}`);
+  }
+  return `{${parts.join(',')}}`;
 }
 
-export interface SessionOptionsState {
-  models: SessionOptionItem[];
-  efforts: string[];
-  permissionModes: SessionOptionItem[];
-  currentModel: string;
-  currentEffort: string;
-  currentPermissionMode: string;
-  planFirst: boolean;
-  contextUsage: SessionContextUsage | null;
-  commands: string[];
+function buildQueueMutationEnvelope(
+  method: string,
+  sessionId: string,
+  fence: number,
+  fields: Record<string, Object | null | undefined>
+): Record<string, Object | null> {
+  const payload: Record<string, Object> = {
+    'method': method,
+    'sessionId': sessionId,
+    'fields': fields as Object
+  };
+  const digest = sha256(utf8(canonicalizeQueuePayload(payload)));
+  const hexParts: string[] = [];
+  for (let i = 0; i < digest.length; i++) {
+    hexParts.push(digest[i].toString(16).padStart(2, '0'));
+  }
+  const ts = Math.trunc(Date.now()).toString();
+  const entropy = util.generateRandomUUID(true).replace(/-/g, '').toLowerCase();
+  return {
+    'sessionId': sessionId,
+    'clientOperationId': `${ts}-${entropy}`,
+    'expectedRuntimeFence': fence,
+    'payloadFingerprint': hexParts.join('')
+  };
 }
 
-interface CatalogQueryScope {
-  label: string;
-  params: Record<string, Object>;
+function parseQueuedChatMessages(raw: Record<string, object>[] | undefined): QueuedChatMessageItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return [];
+  }
+  const out: QueuedChatMessageItem[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const rec = raw[i] as Record<string, Object>;
+    if (!rec || typeof rec !== 'object') {
+      continue;
+    }
+    const messageId = typeof rec['messageId'] === 'string' ? (rec['messageId'] as string).trim() : '';
+    if (!messageId) {
+      continue;
+    }
+    const body = rec['body'] as Record<string, Object> | undefined;
+    const blocks = body?.['blocks'];
+    const textParts: string[] = [];
+    let imageCount = 0;
+    if (Array.isArray(blocks)) {
+      const bArr = blocks as Object[];
+      for (let b = 0; b < bArr.length; b++) {
+        const block = bArr[b] as Record<string, Object>;
+        if (!block || typeof block !== 'object') {
+          continue;
+        }
+        if (block['type'] === 'text' && typeof block['text'] === 'string' && (block['text'] as string).trim()) {
+          textParts.push((block['text'] as string).trim());
+        } else if (block['type'] === 'image-ref' || block['type'] === 'image') {
+          imageCount++;
+        }
+      }
+    }
+    out.push({
+      messageId: messageId,
+      text: textParts.join('\n').trim(),
+      imageCount: imageCount,
+      state: typeof rec['state'] === 'string' ? (rec['state'] as string) : 'waiting',
+      paused: rec['paused'] === true,
+      steers: rec['steers'] === true,
+      targetAgent: typeof rec['targetAgent'] === 'string' ? (rec['targetAgent'] as string) : '',
+      returnedReason: typeof rec['returnedReason'] === 'string' ? (rec['returnedReason'] as string) : '',
+      batchRevision: typeof rec['batchRevision'] === 'string' ? (rec['batchRevision'] as string) : '',
+      batchBlock: typeof rec['batchBlock'] === 'string' ? (rec['batchBlock'] as string) : ''
+    });
+  }
+  return out;
 }
+
+export {
+  SessionOptionItem,
+  SessionContextUsage,
+  SessionOptionsState,
+  SessionTargetSelection,
+  RewindCheckpointAvailability,
+  SessionFindResult,
+  StructuredMutationOutcome,
+  ForkChatOutcome,
+  MobileStructuredChatPromptSuggestion,
+  MobileStructuredChatQueuePause
+};
 
 @ObservedV2
 export class SessionStore {
@@ -119,8 +249,20 @@ export class SessionStore {
   @Trace draft: string = '';
   @Trace sending: boolean = false;
   @Trace runningTurnId: string = '';
+  @Trace awaitingTurnStart: boolean = false;
   @Trace stoppingTurn: boolean = false;
   @Trace terminalEpoch: number = 0;
+  @Trace stagedTargetSelection: SessionTargetSelection | null = null;
+  @Trace queuedMessages: QueuedChatMessageItem[] = [];
+  @Trace queuePause: MobileStructuredChatQueuePause | null = null;
+  @Trace nextQueuedMessageId: string = '';
+  @Trace promptSuggestion: MobileStructuredChatPromptSuggestion | null = null;
+  @Trace commandsVersion: number = 0;
+  @Trace queueActionBusyId: string = '';
+
+  private dismissedSuggestionId: string = '';
+  private awaitingTurnTimer: number = -1;
+  private awaitingTurnBaselineAssistantKey: string = '';
 
   private chatRevision: number = 0;
   private chatTimer: number = -1;
@@ -134,6 +276,10 @@ export class SessionStore {
   private workerHost: string = '';
   private sessionOpenToken: number = 0;
   private pendingUserMessages: Map<string, ChatRow[]> = new Map();
+  private attentionEpochBySession: Map<string, string> = new Map();
+  private acknowledgedAttentionSeq: Map<string, number> = new Map();
+  private attentionAckInFlight: Set<string> = new Set();
+  private markedBotChatsSeen: Set<string> = new Set();
 
   private service: HostConnectionService | null = null;
   private drafts: DraftStore | null = null;
@@ -227,7 +373,24 @@ export class SessionStore {
     );
   }
 
-  async openCardPane(workspaceId: string, pane: string): Promise<boolean> {
+  private sessionClient(hostId: string, executionHost?: string): DirectTransport {
+    const resolved = executionHost !== undefined ? executionHost : this.catalogStore.selectedExecutionHost;
+    return this.service!.clientForExecutionHost(hostId, resolved);
+  }
+
+  private resolveBotExecutionHost(hostId: string, botId: string): string {
+    const hostBots = this.catalogStore.hostBotsByHost.get(hostId) ?? [];
+    const match = hostBots.find((row: HomeRow) => row.botId === botId);
+    if (match?.executionHostId) {
+      return match.executionHostId;
+    }
+    if (this.botDetailStore.activeBotHostId === hostId && this.botDetailStore.activeBotId === botId) {
+      return this.botDetailStore.activeBotExecutionHost;
+    }
+    return '';
+  }
+
+  async openCardPane(workspaceId: string, pane: string, executionHost?: string): Promise<boolean> {
     const hostId = this.catalogStore.currentHost?.id;
     if (hostId && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const tabs = getDemoShowcaseSessions(workspaceId, this.settingsState.language);
@@ -238,6 +401,7 @@ export class SessionStore {
         this.botDetailStore.clearActiveBotState();
         this.sessions = tabs;
         this.catalogStore.selectedWorkspace = workspaceId;
+        this.catalogStore.selectedExecutionHost = '';
         this.prepareSession(tab);
         return true;
       }
@@ -246,17 +410,23 @@ export class SessionStore {
     if (!hostId || !this.service) {
       return false;
     }
-    const workspace = this.catalogStore.workspaces.find((item: Workspace) => item.id === workspaceId);
+    const resolvedExecutionHost = executionHost !== undefined
+      ? executionHost
+      : this.catalogStore.resolveExecutionHostForWorkspace(hostId, workspaceId);
+    const workspace = this.catalogStore.findWorkspace(hostId, workspaceId, resolvedExecutionHost);
     const botMatch = this.findBotMatchForSession(hostId, workspaceId, pane);
     const extractedId = this.extractSessionIdFromPane(pane);
     if (!workspace && !botMatch && !extractedId) {
       return false;
     }
+    const effectiveExecutionHost = resolvedExecutionHost || botMatch?.executionHostId || '';
+    this.catalogStore.selectedExecutionHost = effectiveExecutionHost;
     const matchedBotId = botMatch?.botId ?? '';
     if (!botMatch || !matchedBotId) {
       this.botDetailStore.clearActiveBotState();
     } else if (this.botDetailStore.activeBotId !== matchedBotId || this.botDetailStore.activeBotHostId !== hostId) {
       this.botDetailStore.activeBotHostId = hostId;
+      this.botDetailStore.activeBotExecutionHost = effectiveExecutionHost;
       this.botDetailStore.activeBotId = matchedBotId;
       this.botDetailStore.activeBotRow = botMatch;
       void this.botDetailStore.loadBotDetail(hostId, matchedBotId);
@@ -265,7 +435,7 @@ export class SessionStore {
     try {
       let tabs: SessionTab[] = [];
       try {
-        tabs = await loadSessions(this.service.client(hostId), workspaceId);
+        tabs = await loadSessions(this.sessionClient(hostId, effectiveExecutionHost), workspaceId);
       } catch {
         tabs = [];
       }
@@ -306,6 +476,7 @@ export class SessionStore {
     const bot = this.botDetailStore;
     const sameBot = bot.activeBotHostId === hostId && bot.activeBotId === row.botId;
     bot.activeBotHostId = hostId;
+    bot.activeBotExecutionHost = row.executionHostId ?? '';
     bot.activeBotId = row.botId ?? '';
     bot.activeBotRow = row;
     if (row.botId && (!sameBot || !bot.botDetailLoading)) {
@@ -324,10 +495,13 @@ export class SessionStore {
       return false;
     }
 
+    const resolvedExecutionHost = row.executionHostId ||
+      this.catalogStore.resolveExecutionHostForWorkspace(host.id, row.workspace || '');
     const token = ++this.sessionOpenToken;
     const prevHostId = this.catalogStore.currentHost?.id ?? '';
     this.catalogStore.currentHost = host;
     this.catalogStore.selectedWorkspace = row.workspace || '';
+    this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
     if (!row.botId) {
       this.botDetailStore.clearActiveBotState();
     }
@@ -397,7 +571,7 @@ export class SessionStore {
       }
       if (row.botId && this.service && this.catalogStore.currentHost?.id === host.id) {
         this.bindBotRow(host.id, row);
-        const client = this.service.client(host.id);
+        const client = this.sessionClient(host.id, resolvedExecutionHost);
         const opened = await openBotHomeChat(client, row.botId);
         if (token !== this.sessionOpenToken) {
           return false;
@@ -427,6 +601,7 @@ export class SessionStore {
       }
       if (resolvedBotSession && this.catalogStore.currentHost?.id === host.id && (row.botSession || row.botId || this.extractSessionIdFromPane(row.pane))) {
         this.catalogStore.selectedWorkspace = row.workspace || '';
+        this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
         const paneKey = (row.botId && resolvedBotSession !== row.botSession)
           ? ('chat:' + resolvedBotSession)
           : (row.pane || ('chat:' + resolvedBotSession));
@@ -436,7 +611,7 @@ export class SessionStore {
         this.prepareSession(botTab);
         return true;
       }
-      const opened = await this.openCardPane(row.workspace, row.pane);
+      const opened = await this.openCardPane(row.workspace, row.pane, resolvedExecutionHost);
       if (token === this.sessionOpenToken) {
         this.sessionOpening = false;
         this.bridge.notifyImmediate('all');
@@ -466,7 +641,8 @@ export class SessionStore {
       if (!this.catalogStore.connectedIds.includes(req.hostId)) {
         await this.service.openHost(host);
       }
-      const client = this.service.client(req.hostId);
+      const resolvedExecutionHost = this.catalogStore.resolveExecutionHostForWorkspace(req.hostId, req.worktreeId);
+      const client = this.sessionClient(req.hostId, resolvedExecutionHost);
       const caps = this.service.capabilities.get(req.hostId) ?? [];
       const outcome: AgentSessionCreateOutcome = await createAgentSessionOnHost(
         client,
@@ -475,6 +651,7 @@ export class SessionStore {
         caps
       );
       this.catalogStore.currentHost = host;
+      this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
       this.catalogStore.setCurrentHostConnectionState(
         this.catalogStore.connectedIds.includes(host.id) ? 'connected' : this.catalogStore.connectionState
       );
@@ -515,9 +692,12 @@ export class SessionStore {
     this.catalogStore.selectedWorkspace = workspaceId;
     this.bridge.clearBanner();
     this.bridge.notify();
+    const resolvedExecutionHost = this.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId) ||
+      this.catalogStore.selectedExecutionHost;
+    this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
     const agent = (agentId || '').trim() || this.catalogStore.defaultAgentForHost(host.id);
     const id = util.generateRandomUUID();
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id, resolvedExecutionHost);
     let submitted = false;
     try {
       const probe: Record<string, Object> = { 'agent': agent, 'worktree': 'id:' + workspaceId };
@@ -561,7 +741,7 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id);
     try {
       const params: Record<string, Object> = { 'worktree': workspaceId };
       try {
@@ -591,7 +771,7 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id);
     try {
       const params: Record<string, Object> = {
         'worktree': workspaceId,
@@ -613,7 +793,7 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id);
     const cleaned = (title ?? '').trim().replace(/[^a-zA-Z0-9_\u4e00-\u9fa5-]+/g, '-');
     const stamp = Date.now().toString(36);
     const fileName = cleaned ? `${cleaned}.md` : `note-${stamp}.md`;
@@ -669,7 +849,9 @@ export class SessionStore {
       if (this.catalogStore.currentHost?.id !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
         await this.openHostFn(host);
       }
-      const client = this.service.client(host.id);
+      const botExecHost = this.resolveBotExecutionHost(host.id, botId);
+      this.catalogStore.selectedExecutionHost = botExecHost;
+      const client = this.sessionClient(host.id, botExecHost);
       const sessionId = await resetBotHomeChatOnHost(client, botId);
       if (!sessionId) {
         return false;
@@ -704,8 +886,10 @@ export class SessionStore {
       if (this.catalogStore.currentHost?.id !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
         await this.openHostFn(host);
       }
-      const client = this.service.client(host.id);
       const targetBotId = peerBotId || botId;
+      const botExecHost = this.resolveBotExecutionHost(host.id, targetBotId);
+      this.catalogStore.selectedExecutionHost = botExecHost;
+      const client = this.sessionClient(host.id, botExecHost);
       const sessionId = await startBotSession(client, targetBotId);
       if (!sessionId) {
         return false;
@@ -751,29 +935,8 @@ export class SessionStore {
     this.bridge.notifyImmediate('all');
 
     if (this.service && this.catalogStore.connectedIds.includes(targetHostId)) {
-      const client = this.service.client(targetHostId);
-      let closedRemotely = false;
-      try {
-        const params: Record<string, Object> = {
-          'worktree': targetWorktreeId ? ('id:' + targetWorktreeId) : '',
-          'tabId': tab.id
-        };
-        if (tab.paneKey) {
-          params['paneKey'] = tab.paneKey;
-        }
-        await client.request('session.tabs.close', params);
-        closedRemotely = true;
-      } catch {
-        // Fall back to terminal.close when tab is terminal-backed
-      }
-      if (!closedRemotely && tab.terminal) {
-        try {
-          const termParams: Record<string, Object> = { 'handle': tab.terminal };
-          await client.request('terminal.close', termParams);
-        } catch {
-          // Best-effort remote close
-        }
-      }
+      const client = this.sessionClient(targetHostId);
+      await closeWorkspaceTabWithFallback(client, targetWorktreeId, tab);
       if (targetWorktreeId) {
         try {
           const refreshed = await loadSessions(client, targetWorktreeId);
@@ -830,24 +993,10 @@ export class SessionStore {
     this.bridge.notifyImmediate('all');
 
     if (this.service && this.catalogStore.connectedIds.includes(targetHostId)) {
-      const client = this.service.client(targetHostId);
-      try {
-        const params: Record<string, Object> = { 'sessionId': chatId };
-        await client.request('agentSession.close', params);
-      } catch {
-        const botWorktree = targetBotId ? `bot:${targetBotId}` : '';
-        if (botWorktree) {
-          try {
-            const fallbackParams: Record<string, Object> = {
-              'worktree': botWorktree,
-              'tabId': chatId
-            };
-            await client.request('session.tabs.close', fallbackParams);
-          } catch {
-            // Best-effort close
-          }
-        }
-      }
+      const client = this.sessionClient(targetHostId);
+      const rawBotWorkspace = this.botDetailStore.activeBotRow?.workspace || this.catalogStore.selectedWorkspace || '';
+      const validBotWorkspace = rawBotWorkspace && !rawBotWorkspace.startsWith('bot:') ? rawBotWorkspace : '';
+      await closeBotSessionOnClient(client, targetBotId, chatId, validBotWorkspace);
       if (targetBotId) {
         void this.botDetailStore.loadBotDetail(targetHostId, targetBotId);
       }
@@ -855,53 +1004,235 @@ export class SessionStore {
     return true;
   }
 
-  private parseModelOptionsFromRaw(rawModels: Object | undefined): SessionOptionItem[] {
-    const models: SessionOptionItem[] = [];
-    if (!Array.isArray(rawModels)) {
-      return models;
+  hostCapabilities(hostId?: string): string[] {
+    const resolvedHostId = hostId ?? this.catalogStore.currentHost?.id ?? '';
+    if (!resolvedHostId || !this.service) {
+      return [];
     }
-    for (let i = 0; i < (rawModels as Object[]).length; i++) {
-      const m = (rawModels as Object[])[i] as Record<string, Object>;
-      if (!m || typeof m !== 'object') {
-        continue;
+    return this.service.capabilities.get(resolvedHostId) ?? [];
+  }
+
+  hostSupportsRewind(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_PHONE_REWIND_CAPABILITY);
+  }
+
+  hostSupportsRewindFiles(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_REWIND_FILES_CAPABILITY);
+  }
+
+  hostSupportsFork(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_CREATE_FORK_CAPABILITY);
+  }
+
+  hostSupportsSwitchProvider(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_SWITCH_PROVIDER_CAPABILITY);
+  }
+
+  hostSupportsThreadGoal(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_PHONE_THREAD_GOAL_CAPABILITY);
+  }
+
+  hostSupportsModelRelist(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_MODEL_CATALOG_RELIST_CAPABILITY);
+  }
+
+  hostSupportsQueuedMessages(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_QUEUED_MESSAGES_CAPABILITY);
+  }
+
+  hostSupportsQueueBatch(hostId?: string): boolean {
+    return this.hostCapabilities(hostId).includes(AGENT_SESSION_QUEUE_BATCH_CAPABILITY);
+  }
+
+  canSendAllQueuedMessages(): boolean {
+    if (!this.hostSupportsQueueBatch() || this.queuedMessages.length < 2) {
+      return false;
+    }
+    const first = this.queuedMessages[0];
+    if (!first || !first.batchRevision || first.batchBlock.length > 0) {
+      return false;
+    }
+    return !this.runningTurnId &&
+      !this.stoppingTurn &&
+      this.approvals.length === 0 &&
+      this.questions.length === 0 &&
+      this.queueActionBusyId.length === 0;
+  }
+
+  dismissPromptSuggestion(): void {
+    if (this.promptSuggestion) {
+      this.dismissedSuggestionId = this.promptSuggestion.id;
+      this.promptSuggestion = null;
+      this.bridge.notifyImmediate('chat');
+    }
+  }
+
+  private async runQueuedMessageMutation(
+    method: string,
+    fields: Record<string, Object | null | undefined>,
+    busyKey: string
+  ): Promise<boolean> {
+    const host = this.catalogStore.currentHost;
+    const session = this.currentSession;
+    if (!host || !session || session.terminal || !session.providerId || !this.service) {
+      return false;
+    }
+    if (!this.catalogStore.connectedIds.includes(host.id) || this.queueActionBusyId) {
+      return false;
+    }
+    const client = this.sessionClient(host.id);
+    const rev = this.chatRevision;
+    this.queueActionBusyId = busyKey;
+    this.bridge.notifyImmediate('chat');
+    try {
+      let resolvedFence = this.chatFence;
+      if (resolvedFence <= 0) {
+        await this.resolveSessionEpoch(host.id, session.providerId);
+        if (rev !== this.chatRevision) {
+          return false;
+        }
+        resolvedFence = this.chatFence;
       }
-      const id = typeof m['id'] === 'string' ? (m['id'] as string).trim() : '';
-      if (!id) {
-        continue;
+      if (resolvedFence <= 0) {
+        return false;
       }
-      const label = typeof m['label'] === 'string' && (m['label'] as string).trim()
-        ? (m['label'] as string).trim()
-        : (typeof m['name'] === 'string' && (m['name'] as string).trim() ? (m['name'] as string).trim() : id);
-      const effortsRaw = m['efforts'] ?? m['chatEfforts'] ?? m['reasoningEfforts'];
-      const modelEfforts: string[] = [];
-      if (Array.isArray(effortsRaw)) {
-        for (let j = 0; j < (effortsRaw as Object[]).length; j++) {
-          const ef = (effortsRaw as Object[])[j];
-          if (typeof ef === 'string' && ef.trim()) {
-            if (!modelEfforts.includes(ef.trim())) {
-              modelEfforts.push(ef.trim());
-            }
-          } else if (ef && typeof ef === 'object') {
-            const efRec = ef as Record<string, Object>;
-            const efVal = typeof efRec['value'] === 'string'
-              ? (efRec['value'] as string).trim()
-              : (typeof efRec['id'] === 'string' ? (efRec['id'] as string).trim() : '');
-            if (efVal && !modelEfforts.includes(efVal)) {
-              modelEfforts.push(efVal);
-            }
+      const buildPayload = (fence: number): Object => {
+        const payload: Record<string, Object | null> = {
+          'envelope': buildQueueMutationEnvelope(method, session.providerId, fence, fields)
+        };
+        const keys = Object.keys(fields);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          const v = fields[k];
+          if (v !== undefined) {
+            payload[k] = v;
+          }
+        }
+        return payload as Object;
+      };
+      const isAccepted = (resp: RpcResponse): boolean => {
+        if (!resp.ok || !resp.result || typeof resp.result !== 'object') {
+          return false;
+        }
+        return (resp.result as Record<string, Object>)['ok'] === true;
+      };
+      const refusalCode = (resp: RpcResponse): string => {
+        if (!resp.ok || !resp.result || typeof resp.result !== 'object') {
+          return resp.error?.code ?? '';
+        }
+        const ref = (resp.result as Record<string, Object>)['refusal'] as Record<string, Object> | undefined;
+        return typeof ref?.['code'] === 'string' ? (ref['code'] as string) : '';
+      };
+      const refusalMsg = (resp: RpcResponse): string => {
+        if (!resp.ok) {
+          return resp.error?.message ?? '';
+        }
+        if (!resp.result || typeof resp.result !== 'object') {
+          return '';
+        }
+        const ref = (resp.result as Record<string, Object>)['refusal'] as Record<string, Object> | undefined;
+        return typeof ref?.['message'] === 'string' ? (ref['message'] as string) : '';
+      };
+
+      let resp = await client.request(method, buildPayload(resolvedFence));
+      if (!isAccepted(resp)) {
+        const code = refusalCode(resp);
+        if (code === 'agent_session_fence_mismatch' || code === 'fence_mismatch') {
+          await this.resolveSessionEpoch(host.id, session.providerId);
+          if (rev !== this.chatRevision) {
+            return false;
+          }
+          if (this.chatFence > 0 && this.chatFence !== resolvedFence) {
+            resolvedFence = this.chatFence;
+            resp = await client.request(method, buildPayload(resolvedFence));
           }
         }
       }
-      models.push({
-        id: id,
-        label: label,
-        efforts: modelEfforts.length > 0 ? modelEfforts : undefined
-      });
+      if (rev !== this.chatRevision) {
+        return false;
+      }
+      if (isAccepted(resp)) {
+        this.kits?.haptics.impact('light');
+        if (
+          !this.runningTurnId &&
+          (method === 'agentSession.queuedMessageSend' ||
+            method === 'agentSession.queuedMessagesSendAll' ||
+            method === 'agentSession.queuedMessagesResume')
+        ) {
+          this.armAwaitingTurnStart();
+        }
+        return true;
+      }
+      const msg = refusalMsg(resp);
+      if (msg) {
+        this.bridge.setBanner(msg, true);
+      }
+      return false;
+    } catch (err) {
+      if (rev === this.chatRevision) {
+        this.bridge.setBanner((err as Error).message || t('platform.state.updateOptionFailed'), true);
+      }
+      return false;
+    } finally {
+      if (rev === this.chatRevision && this.queueActionBusyId === busyKey) {
+        this.queueActionBusyId = '';
+        this.bridge.notifyImmediate('chat');
+      }
     }
-    return models;
   }
 
-  async loadSessionOptions(hostId: string, sessionId: string): Promise<SessionOptionsState | null> {
+  async removeQueuedMessage(messageId: string): Promise<boolean> {
+    if (!messageId) {
+      return false;
+    }
+    return await this.runQueuedMessageMutation(
+      'agentSession.queuedMessageDelete',
+      { 'messageId': messageId },
+      messageId
+    );
+  }
+
+  async sendQueuedMessageNow(messageId: string): Promise<boolean> {
+    if (!messageId) {
+      return false;
+    }
+    return await this.runQueuedMessageMutation(
+      'agentSession.queuedMessageSend',
+      { 'messageId': messageId },
+      messageId
+    );
+  }
+
+  async sendAllQueuedMessages(): Promise<boolean> {
+    if (!this.canSendAllQueuedMessages()) {
+      return false;
+    }
+    const revision = this.queuedMessages[0].batchRevision;
+    const messageIds = this.queuedMessages.map((m: QueuedChatMessageItem) => m.messageId);
+    const batch: Record<string, Object> = {
+      'revision': revision,
+      'messageIds': messageIds
+    };
+    return await this.runQueuedMessageMutation(
+      'agentSession.queuedMessagesSendAll',
+      { 'batch': batch },
+      '__send_all__'
+    );
+  }
+
+  async resumeQueuedMessages(): Promise<boolean> {
+    return await this.runQueuedMessageMutation(
+      'agentSession.queuedMessagesResume',
+      {},
+      '__resume__'
+    );
+  }
+
+  async loadSessionOptions(
+    hostId: string,
+    sessionId: string,
+    relistModels: boolean = false
+  ): Promise<SessionOptionsState | null> {
     const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
       return getDemoShowcaseSessionOptions();
@@ -914,225 +1245,41 @@ export class SessionStore {
     ];
     const fallbackModel = this.botDetailStore.botDetailSettings?.model ?? '';
     const fallbackPerm = this.botDetailStore.botDetailSettings?.permissionMode || 'default';
-
-    let models: SessionOptionItem[] = [];
-    let modelsKnown = true;
-    let listedModelCount = -1;
-    let currentModel = fallbackModel;
-    let currentEffort = '';
-    let currentPermissionMode = fallbackPerm;
-    let planFirst = false;
-    let contextUsage: SessionContextUsage | null = null;
-    const commands: string[] = [];
-
-    if (this.service && targetHostId && sessionId && this.catalogStore.connectedIds.includes(targetHostId)) {
-      const client = this.service.client(targetHostId);
-      try {
-        const params: Record<string, Object> = { 'sessionId': sessionId };
-        const raw = readResult(await client.request('agentSession.options', params));
-        models = this.parseModelOptionsFromRaw(raw['models'] ?? raw['options']);
-        modelsKnown = raw['modelsKnown'] !== false;
-        listedModelCount = Array.isArray(raw['listedModelIds']) ? (raw['listedModelIds'] as Object[]).length : -1;
-
-        const currentObj = (raw['current'] ?? {}) as Record<string, Object>;
-        const reportedModel = typeof currentObj['model'] === 'string' && (currentObj['model'] as string).trim()
-          ? (currentObj['model'] as string).trim()
-          : (typeof currentObj['reportedModel'] === 'string' ? (currentObj['reportedModel'] as string).trim() : '');
-        if (reportedModel) {
-          currentModel = reportedModel;
-        }
-        currentEffort = typeof currentObj['effort'] === 'string' && (currentObj['effort'] as string).trim()
-          ? (currentObj['effort'] as string).trim()
-          : (typeof currentObj['reportedEffort'] === 'string' ? (currentObj['reportedEffort'] as string).trim() : '');
-        const reportedPerm = typeof currentObj['permissionMode'] === 'string' && (currentObj['permissionMode'] as string).trim()
-          ? (currentObj['permissionMode'] as string).trim()
-          : (typeof currentObj['reportedPermissionMode'] === 'string' ? (currentObj['reportedPermissionMode'] as string).trim() : '');
-        if (reportedPerm) {
-          currentPermissionMode = reportedPerm;
-        }
-        planFirst = currentObj['interactionMode'] === 'plan';
-
-        const ctxWrap = raw['contextUsage'] as Record<string, Object> | undefined;
-        const ctxCurrent = (ctxWrap?.['current'] ?? ctxWrap) as Record<string, Object> | undefined;
-        if (ctxCurrent && typeof ctxCurrent === 'object') {
-          const used = typeof ctxCurrent['usedTokens'] === 'number'
-            ? (ctxCurrent['usedTokens'] as number)
-            : (typeof ctxCurrent['totalTokens'] === 'number'
-              ? (ctxCurrent['totalTokens'] as number)
-              : (typeof ctxCurrent['inputTokens'] === 'number' ? (ctxCurrent['inputTokens'] as number) : 0));
-          const max = typeof ctxCurrent['maxTokens'] === 'number'
-            ? (ctxCurrent['maxTokens'] as number)
-            : (typeof ctxCurrent['contextWindow'] === 'number' ? (ctxCurrent['contextWindow'] as number) : 0);
-          let pct = typeof ctxCurrent['percent'] === 'number' ? (ctxCurrent['percent'] as number) : -1;
-          if (pct < 0 && typeof ctxCurrent['ratio'] === 'number') {
-            pct = Math.round((ctxCurrent['ratio'] as number) * 100);
-          }
-          if (pct < 0 && max > 0) {
-            pct = Math.min(100, Math.round((used / max) * 100));
-          }
-          if (used > 0 || max > 0 || pct >= 0) {
-            contextUsage = {
-              usedTokens: Math.max(0, used),
-              maxTokens: Math.max(0, max),
-              percent: Math.max(0, Math.min(100, pct >= 0 ? pct : 0))
-            };
-          }
-        }
-
-        const rawCommands = raw['conversationCommands'];
-        if (Array.isArray(rawCommands)) {
-          for (let i = 0; i < (rawCommands as Object[]).length; i++) {
-            const cmd = (rawCommands as Object[])[i];
-            if (typeof cmd === 'string' && cmd.trim()) {
-              commands.push(cmd.trim());
-            } else if (cmd && typeof cmd === 'object') {
-              const name = (cmd as Record<string, Object>)['name'];
-              if (typeof name === 'string' && name.trim()) {
-                commands.push(name.trim());
-              }
-            }
-          }
-        }
-      } catch {
-        // Fall through to modelCatalog / bot fallback
-      }
-
-      if (models.length <= 1 || !modelsKnown || listedModelCount === 0) {
-        const hostBotMatch = this.botDetailStore.activeBotId
-          ? (this.catalogStore.hostBotsByHost.get(targetHostId) ?? []).find((b: HomeRow) => b.botId === this.botDetailStore.activeBotId)
-          : undefined;
-        const agentId = (
-          this.currentSession?.agent ||
-          this.botDetailStore.activeBotRow?.botAgent ||
-          hostBotMatch?.botAgent ||
-          this.botDetailStore.botDetailSettings?.agent ||
-          ''
-        ).trim().toLowerCase();
-        const workspaceId = (
-          this.botDetailStore.activeBotRow?.workspace ||
-          hostBotMatch?.workspace ||
-          this.catalogStore.selectedWorkspace ||
-          ''
-        ).trim();
-        if (agentId) {
-          const CATALOG_TIMEOUT_MS = 35000;
-          const CATALOG_MAX_WAITS = 3;
-          const queryCatalogScope = async (
-            baseScope: Record<string, Object>,
-            scopeLabel: string
-          ): Promise<SessionOptionItem[]> => {
-            try {
-              let catRaw = readResult(
-                await client.request('agentSession.modelCatalog', baseScope, undefined, CATALOG_TIMEOUT_MS)
-              );
-              let catModels = this.parseModelOptionsFromRaw(catRaw['models']);
-              for (let wait = 0; wait < CATALOG_MAX_WAITS && catRaw['listingInProgress'] === true; wait++) {
-                const waitScope: Record<string, Object> = {};
-                const keys = Object.keys(baseScope);
-                for (let k = 0; k < keys.length; k++) {
-                  waitScope[keys[k]] = baseScope[keys[k]];
-                }
-                waitScope['waitForListing'] = true;
-                catRaw = readResult(
-                  await client.request('agentSession.modelCatalog', waitScope, undefined, CATALOG_TIMEOUT_MS)
-                );
-                catModels = this.parseModelOptionsFromRaw(catRaw['models']);
-              }
-              if (catModels.length <= 1) {
-                hilog.warn(
-                  0x0001,
-                  'OrcaModelCatalog',
-                  'scope=%{public}s agent=%{public}s count=%{public}d origin=%{public}s listing=%{public}s',
-                  scopeLabel,
-                  agentId,
-                  catModels.length,
-                  typeof catRaw['origin'] === 'string' ? (catRaw['origin'] as string) : 'none',
-                  String(catRaw['listingInProgress'] === true)
-                );
-              }
-              return catModels;
-            } catch (err) {
-              hilog.warn(
-                0x0001,
-                'OrcaModelCatalog',
-                'scope=%{public}s agent=%{public}s failed: %{public}s',
-                scopeLabel,
-                agentId,
-                (err as Error).message || 'unknown'
-              );
-              return [];
-            }
-          };
-
-          const scopes: CatalogQueryScope[] = [];
-          if (workspaceId) {
-            const wtSelector = workspaceId.startsWith('id:') ? workspaceId : ('id:' + workspaceId);
-            const wtParams: Record<string, Object> = { 'agent': agentId, 'worktree': wtSelector };
-            scopes.push({ label: 'worktree', params: wtParams });
-          }
-          if (sessionId) {
-            const sessParams: Record<string, Object> = { 'agent': agentId, 'sessionId': sessionId };
-            scopes.push({ label: 'session', params: sessParams });
-          }
-          const agentOnlyParams: Record<string, Object> = { 'agent': agentId };
-          scopes.push({ label: 'agent-only', params: agentOnlyParams });
-
-          let bestCatalog: SessionOptionItem[] = [];
-          for (let s = 0; s < scopes.length; s++) {
-            const candidate = await queryCatalogScope(scopes[s].params, scopes[s].label);
-            if (candidate.length > bestCatalog.length) {
-              bestCatalog = candidate;
-            }
-            if (bestCatalog.length > 1) {
-              break;
-            }
-          }
-
-          if (bestCatalog.length > 0) {
-            const merged: SessionOptionItem[] = [];
-            const seenIds = new Set<string>();
-            for (let i = 0; i < bestCatalog.length; i++) {
-              if (!seenIds.has(bestCatalog[i].id)) {
-                seenIds.add(bestCatalog[i].id);
-                merged.push(bestCatalog[i]);
-              }
-            }
-            for (let i = 0; i < models.length; i++) {
-              if (!seenIds.has(models[i].id)) {
-                seenIds.add(models[i].id);
-                merged.push(models[i]);
-              }
-            }
-            models = merged;
-          }
-        } else {
-          hilog.warn(0x0001, 'OrcaModelCatalog', 'skipping modelCatalog: empty agentId for session=%{public}s', sessionId);
-        }
-      }
+    const hostBotMatch = this.botDetailStore.activeBotId
+      ? (this.catalogStore.hostBotsByHost.get(targetHostId) ?? []).find(
+        (b: HomeRow) => b.botId === this.botDetailStore.activeBotId
+      )
+      : undefined;
+    const agentId = (
+      this.currentSession?.agent ||
+      this.botDetailStore.activeBotRow?.botAgent ||
+      hostBotMatch?.botAgent ||
+      this.botDetailStore.botDetailSettings?.agent ||
+      ''
+    ).trim().toLowerCase();
+    const workspaceId = (
+      this.botDetailStore.activeBotRow?.workspace ||
+      hostBotMatch?.workspace ||
+      this.catalogStore.selectedWorkspace ||
+      ''
+    ).trim();
+    const client = (this.service && targetHostId && sessionId && this.catalogStore.connectedIds.includes(targetHostId))
+      ? this.sessionClient(targetHostId)
+      : null;
+    const loaded = await loadSessionOptionsOnClient(client, sessionId, {
+      agentId: agentId,
+      workspaceId: workspaceId,
+      fallbackModel: fallbackModel,
+      fallbackPermissionMode: fallbackPerm,
+      defaultPermissionModes: permissionModes,
+      hostCapabilities: this.hostCapabilities(targetHostId),
+      relistModels: relistModels
+    });
+    if (this.stagedTargetSelection && this.stagedTargetSelection.agent) {
+      loaded.stagedTargetAgent = this.stagedTargetSelection.agent;
+      loaded.stagedTargetModel = this.stagedTargetSelection.model ?? '';
     }
-
-    if (currentModel && !models.some((item: SessionOptionItem) => item.id === currentModel)) {
-      models.unshift({ id: currentModel, label: currentModel });
-    }
-    if (currentPermissionMode && !permissionModes.some((p: SessionOptionItem) => p.id === currentPermissionMode)) {
-      permissionModes.push({ id: currentPermissionMode, label: currentPermissionMode });
-    }
-    const selectedModelItem = models.find((item: SessionOptionItem) => item.id === currentModel);
-    const efforts: string[] = selectedModelItem?.efforts && selectedModelItem.efforts.length > 0
-      ? selectedModelItem.efforts.slice()
-      : ['low', 'medium', 'high'];
-
-    return {
-      models: models,
-      efforts: efforts,
-      permissionModes: permissionModes,
-      currentModel: currentModel,
-      currentEffort: currentEffort,
-      currentPermissionMode: currentPermissionMode,
-      planFirst: planFirst,
-      contextUsage: contextUsage,
-      commands: commands
-    };
+    return loaded;
   }
 
   async updateSessionOption(
@@ -1150,51 +1297,16 @@ export class SessionStore {
     if (!this.service || !targetHostId || !this.catalogStore.connectedIds.includes(targetHostId)) {
       return false;
     }
-    const client = this.service.client(targetHostId);
-    const wireKey = key === 'planFirst' ? 'interactionMode' : key;
-    const wireVal = key === 'planFirst' ? (value === true ? 'plan' : 'default') : String(value);
+    const client = this.sessionClient(targetHostId);
     if (sessionId) {
-      const fetchFreshFence = async (): Promise<number> => {
-        try {
-          const histParams: Record<string, Object> = {
-            'sessionId': sessionId,
-            'direction': 'tail',
-            'limit': 1
-          };
-          const hist = readResult(await client.request('agentSession.history', histParams));
-          const page = hist['page'] as Record<string, Object> | undefined;
-          if (page && typeof page['fence'] === 'number' && (page['fence'] as number) > 0) {
-            return page['fence'] as number;
-          }
-        } catch {
-          // Ignore history fence probe failure
-        }
-        return -1;
-      };
-      try {
-        let fence = this.chatFence;
-        if (fence <= 0) {
-          fence = await fetchFreshFence();
-        }
-        if (fence > 0) {
-          const req = setOptionRequest(sessionId, fence, wireKey, wireVal, util.generateRandomUUID());
-          let resp = await client.request('agentSession.setOption', req);
-          if (!resp.ok) {
-            const freshFence = await fetchFreshFence();
-            if (freshFence > 0 && freshFence !== fence) {
-              this.chatFence = freshFence;
-              const retryReq = setOptionRequest(sessionId, freshFence, wireKey, wireVal, util.generateRandomUUID());
-              resp = await client.request('agentSession.setOption', retryReq);
-            }
-          }
-          if (resp.ok) {
-            this.kits?.haptics.impact('light');
-            this.bridge.notifyImmediate('chat');
-            return true;
-          }
-        }
-      } catch {
-        // Fall through to bots.update if this is a bot session
+      const outcome = await updateSessionOptionOnClient(client, sessionId, this.chatFence, key, value);
+      if (outcome.updatedFence > 0) {
+        this.chatFence = outcome.updatedFence;
+      }
+      if (outcome.ok) {
+        this.kits?.haptics.impact('light');
+        this.bridge.notifyImmediate('chat');
+        return true;
       }
     }
     if (this.botDetailStore.activeBotId && (key === 'model' || key === 'permissionMode') && typeof value === 'string') {
@@ -1210,7 +1322,7 @@ export class SessionStore {
     return false;
   }
 
-  async compactSession(hostId: string, sessionId: string): Promise<boolean> {
+  async compactSession(hostId: string, sessionId: string, instructions?: string): Promise<boolean> {
     const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
     if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
       this.kits?.haptics.notify('success');
@@ -1220,26 +1332,286 @@ export class SessionStore {
     if (!this.service || !targetHostId || !sessionId || !this.catalogStore.connectedIds.includes(targetHostId)) {
       return false;
     }
-    const client = this.service.client(targetHostId);
-    if (this.chatFence >= 0) {
-      try {
-        const params = conversationCommandRequest(sessionId, this.chatFence, 'compact', util.generateRandomUUID());
-        const res = readResult(await client.request('agentSession.conversationCommand', params));
-        if (res['accepted'] !== false && res['state'] !== 'unknown') {
-          this.kits?.haptics.notify('success');
-          this.bridge.notifyImmediate('chat');
-          return true;
-        }
-      } catch {
-        // Fall back to /compact slash message on older hosts
-      }
-    }
-    const outcome = await sendChat(client, sessionId, this.chatFence, '/compact');
-    if (outcome === 'accepted') {
+    const client = this.sessionClient(targetHostId);
+    const compacted = await compactSessionOnClient(client, sessionId, this.chatFence, instructions);
+    if (compacted) {
       this.kits?.haptics.notify('success');
+      this.bridge.notifyImmediate('chat');
       return true;
     }
     return false;
+  }
+
+  async setStagedTargetSelection(
+    hostId: string,
+    sessionId: string,
+    target: SessionTargetSelection | null
+  ): Promise<boolean> {
+    const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(targetHostId)) {
+      this.stagedTargetSelection = target;
+      this.kits?.haptics.impact('light');
+      this.bridge.notifyImmediate('chat');
+      return true;
+    }
+    const currentAgent = (this.currentSession?.agent ?? '').trim().toLowerCase();
+    const normalizedTarget = target && target.agent.trim().toLowerCase() === currentAgent && !target.model && !target.effort
+      ? null
+      : target;
+    const caps = this.hostCapabilities(targetHostId);
+    if (
+      this.service &&
+      targetHostId &&
+      sessionId &&
+      this.catalogStore.connectedIds.includes(targetHostId) &&
+      caps.includes(AGENT_SESSION_STAGED_TARGET_SELECTION_CAPABILITY)
+    ) {
+      const client = this.sessionClient(targetHostId);
+      const outcome = await setTargetSelectionOnClient(client, sessionId, this.chatFence, normalizedTarget);
+      if (outcome.updatedFence > 0) {
+        this.chatFence = outcome.updatedFence;
+      }
+      if (!outcome.ok) {
+        this.bridge.setBanner(outcome.error || t('platform.state.updateOptionFailed'), true);
+        return false;
+      }
+    }
+    this.stagedTargetSelection = normalizedTarget;
+    this.kits?.haptics.impact('light');
+    this.bridge.notifyImmediate('chat');
+    return true;
+  }
+
+  async resolveSessionEpoch(hostId: string, sessionId: string): Promise<string> {
+    const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (!targetHostId || !sessionId || !this.service) {
+      return '';
+    }
+    const key = `${targetHostId}:${sessionId}`;
+    const cached = this.attentionEpochBySession.get(key);
+    if (cached) {
+      return cached;
+    }
+    try {
+      const client = this.sessionClient(targetHostId);
+      const histParams: Record<string, Object> = {
+        'sessionId': sessionId,
+        'direction': 'tail',
+        'limit': 1
+      };
+      const hist = readResult(await client.request('agentSession.history', histParams));
+      const page = hist['page'] as Record<string, Object> | undefined;
+      if (!page || typeof page !== 'object') {
+        return '';
+      }
+      const liveCursor = page['liveCursor'] as Record<string, Object> | undefined;
+      const win = page['window'] as Record<string, Object> | undefined;
+      const newest = (win?.['newest'] ?? win?.['nextCursor']) as Record<string, Object> | undefined;
+      const cursorObj = liveCursor ?? newest;
+      let epoch = '';
+      if (cursorObj && typeof cursorObj['epoch'] === 'string') {
+        epoch = cursorObj['epoch'] as string;
+      } else if (typeof page['epoch'] === 'string') {
+        epoch = page['epoch'] as string;
+      }
+      if (epoch) {
+        this.attentionEpochBySession.set(key, epoch);
+      }
+      if (typeof page['fence'] === 'number' && (page['fence'] as number) > 0) {
+        this.chatFence = page['fence'] as number;
+      }
+      return epoch;
+    } catch {
+      return '';
+    }
+  }
+
+  async probeRewindCheckpoint(
+    hostId: string,
+    sessionId: string,
+    itemId: string
+  ): Promise<RewindCheckpointAvailability> {
+    const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (
+      !this.service ||
+      !targetHostId ||
+      !sessionId ||
+      !itemId ||
+      !this.hostSupportsRewindFiles(targetHostId) ||
+      !this.catalogStore.connectedIds.includes(targetHostId)
+    ) {
+      return { canRestoreFiles: false, reason: '' };
+    }
+    return await probeRewindCheckpointOnClient(this.sessionClient(targetHostId), sessionId, itemId);
+  }
+
+  async rewindSessionToItem(
+    hostId: string,
+    sessionId: string,
+    itemId: string,
+    restoreFiles?: boolean
+  ): Promise<StructuredMutationOutcome> {
+    const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (!this.service || !targetHostId || !sessionId || !itemId || !this.catalogStore.connectedIds.includes(targetHostId)) {
+      return { ok: false, updatedFence: this.chatFence, error: 'Host not connected' };
+    }
+    const expectedEpoch = await this.resolveSessionEpoch(targetHostId, sessionId);
+    if (!expectedEpoch) {
+      return { ok: false, updatedFence: this.chatFence, error: 'Session epoch unavailable' };
+    }
+    const client = this.sessionClient(targetHostId);
+    const supportsFiles = this.hostSupportsRewindFiles(targetHostId);
+    const outcome = await rewindSessionOnClient(
+      client,
+      sessionId,
+      this.chatFence,
+      itemId,
+      expectedEpoch,
+      restoreFiles,
+      supportsFiles
+    );
+    if (outcome.updatedFence > 0) {
+      this.chatFence = outcome.updatedFence;
+    }
+    if (outcome.ok) {
+      const key = `${targetHostId}:${sessionId}`;
+      this.attentionEpochBySession.delete(key);
+      this.acknowledgedAttentionSeq.delete(key);
+      this.pendingUserMessages.delete(sessionId);
+      this.stagedTargetSelection = null;
+      this.kits?.haptics.notify('success');
+      if (this.chatPollingFallback) {
+        void this.refreshChat(this.chatRevision);
+      }
+      this.bridge.notifyImmediate('chat');
+    } else if (outcome.error) {
+      this.bridge.setBanner(outcome.error, true);
+    }
+    return outcome;
+  }
+
+  async forkStructuredChat(throughItemId?: string): Promise<boolean> {
+    const host = this.catalogStore.currentHost;
+    const session = this.currentSession;
+    if (!host || !session || session.terminal || !session.providerId || !this.service) {
+      return false;
+    }
+    const workspaceId = (
+      this.catalogStore.selectedWorkspace ||
+      this.botDetailStore.activeBotRow?.workspace ||
+      ''
+    ).trim();
+    if (!workspaceId) {
+      this.bridge.setBanner('Workspace unavailable for fork', true);
+      return false;
+    }
+    let resolvedThroughId = (throughItemId ?? '').trim();
+    if (!resolvedThroughId) {
+      for (let i = this.chat.length - 1; i >= 0; i--) {
+        const row = this.chat[i];
+        if (
+          !row.pending &&
+          row.id &&
+          !row.id.startsWith('pending:') &&
+          !row.id.endsWith(':reasoning') &&
+          (row.role === 'assistant' || row.role === 'user')
+        ) {
+          resolvedThroughId = row.id;
+          break;
+        }
+      }
+    }
+    if (!resolvedThroughId) {
+      this.bridge.setBanner('No message available to fork from', true);
+      return false;
+    }
+    const agent = (session.agent || this.catalogStore.defaultAgentForHost(host.id) || 'claude').trim();
+    const client = this.sessionClient(host.id);
+    const caps = this.hostCapabilities(host.id);
+    const outcome = await forkStructuredChatOnClient(
+      client,
+      workspaceId,
+      agent,
+      session.providerId,
+      resolvedThroughId,
+      session.id,
+      caps
+    );
+    if (!outcome.ok || !outcome.sessionId) {
+      this.bridge.setBanner(outcome.error || 'Fork failed', true);
+      return false;
+    }
+    const tabs = await loadSessions(client, workspaceId).catch(() => this.sessions);
+    let forkedTab = tabs.find((item: SessionTab) => item.providerId === outcome.sessionId && !item.terminal);
+    if (!forkedTab) {
+      const paneKey = 'structured-agent-session-' + outcome.sessionId;
+      forkedTab = new SessionTab(
+        paneKey,
+        session.title ? `${session.title} (Fork)` : 'Forked chat',
+        '',
+        '',
+        agent,
+        outcome.sessionId,
+        '',
+        paneKey
+      );
+      this.sessions = tabs.concat(forkedTab);
+    } else {
+      this.sessions = tabs;
+    }
+    this.prepareSession(forkedTab);
+    this.kits?.haptics.notify('success');
+    void this.service.refresh(host.id).catch(() => {});
+    return true;
+  }
+
+  async updateThreadGoal(
+    hostId: string,
+    sessionId: string,
+    kind: 'set' | 'status' | 'clear',
+    objective?: string,
+    status?: 'active' | 'paused'
+  ): Promise<StructuredMutationOutcome> {
+    const targetHostId = hostId || this.catalogStore.currentHost?.id || '';
+    if (!this.service || !targetHostId || !sessionId || !this.catalogStore.connectedIds.includes(targetHostId)) {
+      return { ok: false, updatedFence: this.chatFence, error: 'Host not connected' };
+    }
+    const client = this.sessionClient(targetHostId);
+    const outcome = await updateThreadGoalOnClient(client, sessionId, this.chatFence, kind, objective, status);
+    if (outcome.updatedFence > 0) {
+      this.chatFence = outcome.updatedFence;
+    }
+    if (outcome.ok) {
+      this.kits?.haptics.impact('light');
+      this.bridge.notifyImmediate('chat');
+    } else if (outcome.error) {
+      this.bridge.setBanner(outcome.error, true);
+    }
+    return outcome;
+  }
+
+  async findInCurrentChat(query: string, index?: number): Promise<SessionFindResult> {
+    const empty: SessionFindResult = { totalMatches: 0, complete: true, match: null, covered: [] };
+    const host = this.catalogStore.currentHost;
+    const session = this.currentSession;
+    if (!host || !session || session.terminal || !session.providerId || !this.service) {
+      return empty;
+    }
+    if (!this.catalogStore.connectedIds.includes(host.id)) {
+      return empty;
+    }
+    try {
+      const client = this.sessionClient(host.id);
+      return await findInSessionTranscriptOnClient(
+        client,
+        session.providerId,
+        query,
+        index,
+        this.hostCapabilities(host.id)
+      );
+    } catch {
+      return empty;
+    }
   }
 
   async listWorkspaceFilesAndSkills(hostId: string, worktreeId: string): Promise<string[]> {
@@ -1257,7 +1629,7 @@ export class SessionStore {
     if (!this.service || !targetHostId || !this.catalogStore.connectedIds.includes(targetHostId)) {
       return [];
     }
-    const client = this.service.client(targetHostId);
+    const client = this.sessionClient(targetHostId);
     const collected: string[] = [];
     const seen = new Set<string>();
     const addEntry = (entry: string): void => {
@@ -1358,6 +1730,14 @@ export class SessionStore {
 
   prepareSession(session: SessionTab): void {
     this.currentSession = session;
+    this.stagedTargetSelection = null;
+    this.queuedMessages = [];
+    this.queuePause = null;
+    this.nextQueuedMessageId = '';
+    this.promptSuggestion = null;
+    this.dismissedSuggestionId = '';
+    this.queueActionBusyId = '';
+    this.clearAwaitingTurnStart();
     this.syncBotChatTitle(this.catalogStore.currentHost?.id ?? '');
     const demoActive = isDemoModeEffective(this.settingsState.demoModeEnabled);
     if (!demoActive && this.catalogStore.currentHost) {
@@ -1437,6 +1817,50 @@ export class SessionStore {
     this.chat = this.chat.filter((row: ChatRow) => row.id !== pendingId);
   }
 
+  private tailAssistantSignature(rows: ChatRow[]): string {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].role === 'assistant') {
+        return `${rows[i].id}:${rows[i].text.length}:${rows[i].tools?.length ?? 0}`;
+      }
+    }
+    return '';
+  }
+
+  private clearAwaitingTurnStart(): void {
+    if (this.awaitingTurnTimer >= 0) {
+      clearTimeout(this.awaitingTurnTimer);
+      this.awaitingTurnTimer = -1;
+    }
+    this.awaitingTurnStart = false;
+    this.awaitingTurnBaselineAssistantKey = '';
+  }
+
+  private armAwaitingTurnStart(): void {
+    this.clearAwaitingTurnStart();
+    this.awaitingTurnStart = true;
+    this.awaitingTurnBaselineAssistantKey = this.tailAssistantSignature(this.chat);
+    const rev = this.chatRevision;
+    this.awaitingTurnTimer = setTimeout(() => {
+      this.awaitingTurnTimer = -1;
+      if (rev === this.chatRevision && this.awaitingTurnStart) {
+        this.awaitingTurnStart = false;
+        this.awaitingTurnBaselineAssistantKey = '';
+        this.bridge.notifyChatStream();
+      }
+    }, 6000);
+  }
+
+  private shouldClearAwaitingTurnStart(rows: ChatRow[]): boolean {
+    if (!this.awaitingTurnStart) {
+      return false;
+    }
+    if (this.runningTurnId.length > 0 || this.approvals.length > 0 || this.questions.length > 0) {
+      return true;
+    }
+    const nextTail = this.tailAssistantSignature(rows);
+    return nextTail.length > 0 && nextTail !== this.awaitingTurnBaselineAssistantKey;
+  }
+
   startChat(): void {
     this.stopChat();
     this.chatMode = true;
@@ -1463,7 +1887,7 @@ export class SessionStore {
       return;
     }
     const revision = this.chatRevision;
-    const transport = service.client(host.id);
+    const transport = this.sessionClient(host.id);
     const rpcClient = toRpcClientPort(transport);
     const projectionCache = new ChatProjectionCache();
     if (!session.terminal) {
@@ -1522,9 +1946,38 @@ export class SessionStore {
           this.questions = page.questions ?? [];
           this.chatFence = page.fence;
           this.runningTurnId = snap.runningTurnId ?? '';
+          if (this.shouldClearAwaitingTurnStart(page.rows)) {
+            this.clearAwaitingTurnStart();
+          }
           this.chatHasOlder = snap.hasOlder;
+          this.queuedMessages = parseQueuedChatMessages(snap.queuedMessages);
+          this.queuePause = snap.queuePause ?? null;
+          this.nextQueuedMessageId = snap.nextQueuedMessageId ?? '';
+          if (
+            snap.promptSuggestion &&
+            snap.promptSuggestion.text.trim().length > 0 &&
+            snap.promptSuggestion.id !== this.dismissedSuggestionId
+          ) {
+            this.promptSuggestion = snap.promptSuggestion;
+          } else {
+            this.promptSuggestion = null;
+          }
+          if (typeof snap.commandsVersion === 'number' && snap.commandsVersion > this.commandsVersion) {
+            this.commandsVersion = snap.commandsVersion;
+          }
+          if (snap.status === 'ready') {
+            this.scheduleSessionAttentionAck(host.id, session.providerId, snap.items as Object[]);
+            this.markOpenedBotChatSeen(host.id, session.providerId);
+          }
           this.syncOpenSessionLiveViewState();
           this.bridge.notifyChatStream();
+        },
+        onCommandsChanged: () => {
+          if (revision !== this.chatRevision) {
+            return;
+          }
+          this.commandsVersion++;
+          this.bridge.notifyImmediate('chat');
         },
         onMethodNotFound: () => {
           if (revision !== this.chatRevision) {
@@ -1596,6 +2049,120 @@ export class SessionStore {
     this.bridge.notify();
   }
 
+  private maxJournalSequence(items: Object[]): number {
+    let maxSeq = -1;
+    for (let i = 0; i < items.length; i++) {
+      const rec = items[i] as Record<string, Object>;
+      if (rec && typeof rec === 'object' && typeof rec['sequence'] === 'number') {
+        const seq = rec['sequence'] as number;
+        if (seq > maxSeq) {
+          maxSeq = seq;
+        }
+      }
+    }
+    return maxSeq;
+  }
+
+  private markOpenedBotChatSeen(hostId: string, sessionId: string): void {
+    if (!this.service || !hostId || !sessionId || !this.botDetailStore.activeBotId) {
+      return;
+    }
+    const key = `${hostId}:${sessionId}`;
+    if (this.markedBotChatsSeen.has(key)) {
+      return;
+    }
+    this.markedBotChatsSeen.add(key);
+    void markBotChatsSeen(this.sessionClient(hostId), [sessionId]);
+  }
+
+  private scheduleSessionAttentionAck(hostId: string, sessionId: string, items: Object[]): void {
+    if (!this.service || !hostId || !sessionId) {
+      return;
+    }
+    const observedSeq = this.maxJournalSequence(items);
+    const key = `${hostId}:${sessionId}`;
+    const lastAcked = this.acknowledgedAttentionSeq.get(key) ?? -1;
+    if (observedSeq >= 0 && observedSeq <= lastAcked && this.attentionEpochBySession.has(key)) {
+      return;
+    }
+    if (this.attentionAckInFlight.has(key)) {
+      return;
+    }
+    this.attentionAckInFlight.add(key);
+    void this.acknowledgeSessionAttention(hostId, sessionId, observedSeq).finally(() => {
+      this.attentionAckInFlight.delete(key);
+    });
+  }
+
+  private async acknowledgeSessionAttention(
+    hostId: string,
+    sessionId: string,
+    observedSeq: number
+  ): Promise<void> {
+    if (!this.service || this.currentSession?.providerId !== sessionId) {
+      return;
+    }
+    const client = this.sessionClient(hostId);
+    if (!client.isAuthenticated()) {
+      return;
+    }
+    const key = `${hostId}:${sessionId}`;
+    let epoch = this.attentionEpochBySession.get(key) ?? '';
+    let sequence = observedSeq;
+    if (!epoch || sequence < 0) {
+      try {
+        const histParams: Record<string, Object> = {
+          'sessionId': sessionId,
+          'direction': 'tail',
+          'limit': 1
+        };
+        const hist = readResult(await client.request('agentSession.history', histParams));
+        const page = hist['page'] as Record<string, Object> | undefined;
+        if (!page || typeof page !== 'object') {
+          return;
+        }
+        const liveCursor = page['liveCursor'] as Record<string, Object> | undefined;
+        const win = page['window'] as Record<string, Object> | undefined;
+        const newest = (win?.['newest'] ?? win?.['nextCursor']) as Record<string, Object> | undefined;
+        const cursorObj = liveCursor ?? newest;
+        if (cursorObj && typeof cursorObj['epoch'] === 'string') {
+          epoch = cursorObj['epoch'] as string;
+        } else if (typeof page['epoch'] === 'string') {
+          epoch = page['epoch'] as string;
+        }
+        if (cursorObj && typeof cursorObj['sequence'] === 'number') {
+          const cursorSeq = cursorObj['sequence'] as number;
+          if (cursorSeq > sequence) {
+            sequence = cursorSeq;
+          }
+        }
+        if (epoch) {
+          this.attentionEpochBySession.set(key, epoch);
+        }
+      } catch {
+        return;
+      }
+    }
+    if (!epoch || sequence < 0) {
+      return;
+    }
+    const prevAcked = this.acknowledgedAttentionSeq.get(key) ?? -1;
+    if (sequence <= prevAcked) {
+      return;
+    }
+    try {
+      const cursor: Record<string, Object> = { 'epoch': epoch, 'sequence': sequence };
+      const params: Record<string, Object> = {
+        'sessionId': sessionId,
+        'observedCursor': cursor
+      };
+      await client.request('agentSession.acknowledgeAttention', params);
+      this.acknowledgedAttentionSeq.set(key, sequence);
+    } catch {
+      // Older hosts may not support agentSession.acknowledgeAttention
+    }
+  }
+
   async loadEarlierChat(): Promise<void> {
     if (!this.chatController || this.chatLoadingEarlier || !this.chatHasOlder) {
       return;
@@ -1632,7 +2199,15 @@ export class SessionStore {
     this.chatLoadingEarlier = false;
     this.chatFence = -1;
     this.runningTurnId = '';
+    this.clearAwaitingTurnStart();
     this.stoppingTurn = false;
+    this.stagedTargetSelection = null;
+    this.queuedMessages = [];
+    this.queuePause = null;
+    this.nextQueuedMessageId = '';
+    this.promptSuggestion = null;
+    this.dismissedSuggestionId = '';
+    this.queueActionBusyId = '';
     this.chatMode = false;
     this.stopWorkerCards();
     this.chat = [];
@@ -1661,7 +2236,7 @@ export class SessionStore {
       return;
     }
     try {
-      const page = await readChat(this.service.client(this.catalogStore.currentHost.id), this.currentSession);
+      const page = await readChat(this.sessionClient(this.catalogStore.currentHost.id), this.currentSession);
       if (revision !== this.chatRevision) {
         return;
       }
@@ -1680,6 +2255,9 @@ export class SessionStore {
       this.questions = page.questions ?? [];
       this.chatFence = page.fence;
       this.runningTurnId = page.runningTurnId ?? '';
+      if (this.shouldClearAwaitingTurnStart(page.rows)) {
+        this.clearAwaitingTurnStart();
+      }
       this.syncOpenSessionLiveViewState();
       this.bridge.notifyChatStream();
       this.chatTimer = setTimeout(() => void this.refreshChat(revision), 4000);
@@ -1764,7 +2342,7 @@ export class SessionStore {
     let pending: ApprovalCard[] | null = null;
     this.workerHost = host.id;
     try {
-      this.workerStream = this.service.client(host.id).subscribe(
+      this.workerStream = this.sessionClient(host.id).subscribe(
         'orchestration.workerApprovalsSubscribe',
         params,
         (raw: Record<string, Object>) => {
@@ -1850,7 +2428,7 @@ export class SessionStore {
     }
     const workspace = this.catalogStore.selectedWorkspace;
     const key = session.terminal || session.providerId;
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id);
 
     if (session.terminal) {
       if (attachments.length > 0) {
@@ -1951,14 +2529,116 @@ export class SessionStore {
         uploadedAttachments.push(uploaded);
       }
 
-      const outcome: SendOutcome = await sendChat(
-        client,
-        session.providerId,
-        this.chatFence,
-        text,
-        uploadedAttachments
+      let outcome: SendOutcome;
+      const activeTarget = this.stagedTargetSelection;
+      const shouldQueue = Boolean(this.runningTurnId && this.hostSupportsQueuedMessages(host.id));
+      const hasTargetSwitch = Boolean(
+        activeTarget &&
+        activeTarget.agent &&
+        this.hostSupportsSwitchProvider(host.id)
       );
+      if (shouldQueue || hasTargetSwitch) {
+        const imagePaths: string[] = [];
+        const fileRefs: string[] = [];
+        for (let i = 0; i < uploadedAttachments.length; i++) {
+          const item = uploadedAttachments[i];
+          if (item.isImage) {
+            imagePaths.push(item.path);
+          } else {
+            fileRefs.push(formatSessionFileReference(item.path));
+          }
+        }
+        const effectiveText = fileRefs.length > 0
+          ? (text.trim().length > 0 ? `${text.trimEnd()}\n${fileRefs.join(' ')}` : fileRefs.join(' '))
+          : text;
+        if (this.chatFence < 0 || (!effectiveText.trim() && imagePaths.length === 0)) {
+          outcome = 'rejected';
+        } else {
+          try {
+            let sendParams: Object;
+            if (shouldQueue) {
+              const blocks: Object[] = [];
+              if (effectiveText.trim().length > 0) {
+                const textBlock: Record<string, Object> = {
+                  'type': 'text',
+                  'text': effectiveText.trimEnd()
+                };
+                blocks.push(textBlock);
+              }
+              for (let i = 0; i < imagePaths.length; i++) {
+                const imgBlock: Record<string, Object> = {
+                  'type': 'image-ref',
+                  'path': imagePaths[i]
+                };
+                blocks.push(imgBlock);
+              }
+              const body: Record<string, Object> = {
+                'kind': 'message',
+                'role': 'user',
+                'blocks': blocks
+              };
+              const fields: Record<string, Object | null | undefined> = {
+                'body': body,
+                'delivery': 'queue-if-active'
+              };
+              let wireTarget: Record<string, Object> | null = null;
+              if (hasTargetSwitch && activeTarget) {
+                wireTarget = { 'agent': activeTarget.agent.trim() };
+                if (session.agent && session.agent.trim()) {
+                  fields['optionsAgent'] = session.agent.trim();
+                }
+                fields['targetSelection'] = wireTarget;
+              }
+              const payload: Record<string, Object | null> = {
+                'envelope': buildQueueMutationEnvelope('agentSession.send', session.providerId, this.chatFence, fields),
+                'body': body,
+                'delivery': 'queue-if-active'
+              };
+              if (hasTargetSwitch && wireTarget) {
+                if (session.agent && session.agent.trim()) {
+                  payload['optionsAgent'] = session.agent.trim();
+                }
+                payload['targetSelection'] = wireTarget;
+              }
+              sendParams = payload as Object;
+            } else {
+              sendParams = buildStructuredSendWithTargetParams(
+                session.providerId,
+                this.chatFence,
+                effectiveText,
+                imagePaths,
+                activeTarget,
+                session.agent || undefined
+              );
+            }
+            const rawReply = await client.request('agentSession.send', sendParams);
+            outcome = messageOutcome(rawReply);
+          } catch {
+            outcome = 'unknown';
+          }
+        }
+        if (outcome === 'accepted') {
+          if (hasTargetSwitch) {
+            this.stagedTargetSelection = null;
+          }
+          if (shouldQueue) {
+            this.removePendingUserRow(session.providerId, pendingId);
+          }
+        }
+      } else {
+        outcome = await sendChat(
+          client,
+          session.providerId,
+          this.chatFence,
+          text,
+          uploadedAttachments
+        );
+      }
       if (outcome === 'accepted') {
+        this.promptSuggestion = null;
+        if (!shouldQueue) {
+          this.armAwaitingTurnStart();
+        }
         this.feedStore.beginUserLiveView(host, workspace, session);
       }
       if (outcome !== 'accepted') {
@@ -2020,7 +2700,7 @@ export class SessionStore {
     }
     const revision = this.chatRevision;
     if (session.terminal) {
-      const client = this.service.client(host.id);
+      const client = this.sessionClient(host.id);
       if (!client.isAuthenticated()) {
         this.showSendOutcome('disconnected');
         return false;
@@ -2048,7 +2728,7 @@ export class SessionStore {
       this.bridge.setBanner(t('session.useNativeChatStop.stopNotSent'), true);
       return false;
     }
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id);
     if (!client.isAuthenticated()) {
       this.showSendOutcome('disconnected');
       return false;
@@ -2067,6 +2747,7 @@ export class SessionStore {
         return outcome === 'accepted';
       }
       if (outcome === 'accepted') {
+        this.clearAwaitingTurnStart();
         this.kits?.haptics.impact('light');
         if (this.chatPollingFallback) {
           void this.refreshChat(revision);
@@ -2093,7 +2774,7 @@ export class SessionStore {
     }
     const host = this.catalogStore.currentHost;
     const session = this.currentSession;
-    const client = this.service.client(host.id);
+    const client = this.sessionClient(host.id);
     if (!client.isAuthenticated()) {
       return;
     }
@@ -2117,9 +2798,10 @@ export class SessionStore {
     }
   }
 
-  async answerApprovalCard(card: ApprovalCard, choice: ApprovalChoice): Promise<void> {
+  async answerApprovalCard(card: ApprovalCard, choice: ApprovalChoice, feedback?: string): Promise<void> {
     const session = this.currentSession;
     const host = this.catalogStore.currentHost;
+    const trimmedFeedback = (feedback ?? '').trim();
     if (session && host && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(host.id)) {
       this.approvals = this.approvals.filter((item: ApprovalCard) => item.itemId !== card.itemId);
       const denied = choice.send === 'deny';
@@ -2155,9 +2837,9 @@ export class SessionStore {
           'decision': choice.send
         };
         if (choice.send === 'deny') {
-          params['reason'] = 'Denied by the owner.';
+          params['reason'] = trimmedFeedback || 'Denied by the owner.';
         }
-        const result = readResult(await this.service.client(host.id).request('orchestration.approvalAnswer', params));
+        const result = readResult(await this.sessionClient(host.id).request('orchestration.approvalAnswer', params));
         if (result['approvalId'] !== card.itemId) {
           throw new Error(t('platform.state.workerApprovalUnconfirmed'));
         }
@@ -2185,8 +2867,16 @@ export class SessionStore {
     this.sending = true;
     this.bridge.notify();
     try {
-      const request = approvalRequest(session.providerId, this.chatFence, card.itemId, card.revision, choice.send, util.generateRandomUUID());
-      const response = readResult(await this.service.client(host.id).request('agentSession.respondToApproval', request));
+      const request = approvalRequest(
+        session.providerId,
+        this.chatFence,
+        card.itemId,
+        card.revision,
+        choice.send,
+        util.generateRandomUUID(),
+        trimmedFeedback || undefined
+      );
+      const response = readResult(await this.sessionClient(host.id).request('agentSession.respondToApproval', request));
       if (response['ok'] !== true) {
         shouldReconcile = true;
         throw new Error(t('application.feedAction.approvalNotConfirmed'));
@@ -2233,7 +2923,7 @@ export class SessionStore {
     this.bridge.notify();
     try {
       const request = questionRequest(session.providerId, this.chatFence, card.itemId, card.revision, answers, util.generateRandomUUID());
-      const response = readResult(await this.service.client(host.id).request('agentSession.respondToQuestion', request));
+      const response = readResult(await this.sessionClient(host.id).request('agentSession.respondToQuestion', request));
       if (response['ok'] !== true) {
         shouldReconcile = true;
         throw new Error(t('application.feedAction.answerNotConfirmed'));
@@ -2277,7 +2967,7 @@ export class SessionStore {
       return;
     }
     try {
-      const snap = await readSessionPromptSnapshot(this.service.client(host.id), session.providerId);
+      const snap = await readSessionPromptSnapshot(this.sessionClient(host.id), session.providerId);
       if (!snap || revision !== this.chatRevision) {
         return;
       }

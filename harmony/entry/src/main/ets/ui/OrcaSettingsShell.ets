@@ -79,6 +79,7 @@ export struct OrcaSettingsSection {
   @Param footer: string = '';
   @Param cardPadding: number = 0;
   @Param showBorder: boolean = true;
+  @Param luminous: boolean = true;
   @BuilderParam content: () => void = this.defaultContent;
 
   @Builder
@@ -99,7 +100,8 @@ export struct OrcaSettingsSection {
 
       OrcaGroupedCard({
         cardPadding: this.cardPadding,
-        showBorder: this.showBorder
+        showBorder: this.showBorder,
+        luminous: this.luminous
       }) {
         this.content()
       }

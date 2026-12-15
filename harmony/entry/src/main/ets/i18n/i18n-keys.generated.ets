@@ -18,10 +18,18 @@ export type HarmonyI18nKey =
   | "accounts.usage.insufficientBalance"
   | "accounts.usage.noBalanceReported"
   | "accounts.usage.percentLeft"
+  | "agentHistory.resume.metadataFailed"
   | "agentHistory.resumeTarget.differentHost"
   | "agentHistory.resumeTarget.openWorkspace"
   | "agentHistory.resumeTarget.runtimeUnavailable"
   | "agentHistory.sessionCard.untitledSession"
+  | "agentOptions.modelDescription.claudeFable"
+  | "agentOptions.modelDescription.claudeHaiku"
+  | "agentOptions.modelDescription.claudeOpus"
+  | "agentOptions.modelDescription.claudeSonnet"
+  | "agentOptions.modelDescription.grok45"
+  | "agentOptions.modelDescription.grok46"
+  | "agentOptions.modelDescription.grok47"
   | "agents.filterSheet.groupBy"
   | "agents.filterSheet.showWorkers"
   | "agents.filterSheet.title"
@@ -33,6 +41,21 @@ export type HarmonyI18nKey =
   | "app.pairConfirm.title"
   | "app.pairScan.pasteCode"
   | "app.pairScan.scanCode"
+  | "app.terminalSettings.predictiveEcho"
+  | "app.terminalSettings.predictiveEchoAlways"
+  | "app.terminalSettings.predictiveEchoAlwaysDetail"
+  | "app.terminalSettings.predictiveEchoAuto"
+  | "app.terminalSettings.predictiveEchoAutoDetail"
+  | "app.terminalSettings.predictiveEchoFooter"
+  | "app.terminalSettings.predictiveEchoOff"
+  | "app.terminalSettings.predictiveEchoOffDetail"
+  | "app.terminalSettings.predictiveEchoStyle"
+  | "app.terminalSettings.predictiveEchoStyleDim"
+  | "app.terminalSettings.predictiveEchoStyleNone"
+  | "app.terminalSettings.predictiveEchoStyleUnderline"
+  | "app.terminalSettings.sizePoints"
+  | "app.terminalSettings.systemMono"
+  | "app.terminalSettings.typingHeading"
   | "application.agentCatalog.readWorkspacesFailed"
   | "application.agentCatalog.terminal"
   | "application.bots.cadenceNightly"
@@ -167,6 +190,21 @@ export type HarmonyI18nKey =
   | "auto.components.status.bar.tooltip.remoteOwnerNotConfigured"
   | "auto.components.status.bar.tooltip.remoteOwnerSignInSavedHere"
   | "auto.components.status.bar.tooltip.usage.noSubscription.label"
+  | "auto.lib.rateLimits.errors.antigravityAgyReported"
+  | "auto.lib.rateLimits.errors.antigravityAgyReportedExit"
+  | "auto.lib.rateLimits.errors.antigravityCliStartFailed"
+  | "auto.lib.rateLimits.errors.antigravityConflictingSystemProxy"
+  | "auto.lib.rateLimits.errors.antigravityNoQuotaReported"
+  | "auto.lib.rateLimits.errors.antigravityNoQuotaReportedExit"
+  | "auto.lib.rateLimits.errors.antigravityNotEntitled"
+  | "auto.lib.rateLimits.errors.antigravityProxyAuthRequired"
+  | "auto.lib.rateLimits.errors.antigravityQuotaUnreadable"
+  | "auto.lib.rateLimits.errors.antigravityRateLimited"
+  | "auto.lib.rateLimits.errors.antigravityRefreshCancelled"
+  | "auto.lib.rateLimits.errors.antigravityServerError"
+  | "auto.lib.rateLimits.errors.antigravitySignedOut"
+  | "auto.lib.rateLimits.errors.antigravityUnsupportedSystemProxy"
+  | "auto.lib.rateLimits.errors.antigravityUsageCommandUnsupported"
   | "auto.lib.rateLimits.errors.chatgptAuthRequired"
   | "auto.lib.rateLimits.errors.claudeKeychainUnavailable"
   | "auto.lib.rateLimits.errors.claudeOauthTokenUnavailable"
@@ -186,6 +224,11 @@ export type HarmonyI18nKey =
   | "auto.lib.rateLimits.errors.codexResetUnknownOutcome"
   | "auto.lib.rateLimits.errors.codexSignInCheckTimeout"
   | "auto.lib.rateLimits.errors.codexSignInStatusUnavailable"
+  | "auto.lib.rateLimits.errors.codexTemporarilyRateLimited"
+  | "auto.lib.rateLimits.errors.copilotCreditsNotReadYet"
+  | "auto.lib.rateLimits.errors.copilotNoLocalSignIn"
+  | "auto.lib.rateLimits.errors.copilotNoWslSignIn"
+  | "auto.lib.rateLimits.errors.copilotUnexpectedUsageResponse"
   | "auto.lib.rateLimits.errors.couldNotParseUsageAnyWorkspace"
   | "auto.lib.rateLimits.errors.couldNotParseUsagePage"
   | "auto.lib.rateLimits.errors.failedToLoadUsage"
@@ -201,11 +244,15 @@ export type HarmonyI18nKey =
   | "auto.lib.rateLimits.errors.grokBillingConfigMissing"
   | "auto.lib.rateLimits.errors.grokBillingUsageMissing"
   | "auto.lib.rateLimits.errors.grokBuild2UsageUnsupported"
+  | "auto.lib.rateLimits.errors.grokCapabilityCheckFailed"
   | "auto.lib.rateLimits.errors.grokNotSignedIn"
+  | "auto.lib.rateLimits.errors.grokRefreshCancelled"
   | "auto.lib.rateLimits.errors.grokSignInExpired"
   | "auto.lib.rateLimits.errors.grokUsageFailedHttp"
   | "auto.lib.rateLimits.errors.grokUsageRequestFailed"
+  | "auto.lib.rateLimits.errors.grokUsageTimedOut"
   | "auto.lib.rateLimits.errors.grokUsageUnauthorizedHttp"
+  | "auto.lib.rateLimits.errors.grokUsageUnparseable"
   | "auto.lib.rateLimits.errors.kimiCredentialsInvalid"
   | "auto.lib.rateLimits.errors.kimiCredentialsMissingToken"
   | "auto.lib.rateLimits.errors.kimiCredentialsUnreadable"
@@ -226,8 +273,21 @@ export type HarmonyI18nKey =
   | "auto.lib.rateLimits.errors.minimaxSessionExpired"
   | "auto.lib.rateLimits.errors.minimaxUnknownUsageError"
   | "auto.lib.rateLimits.errors.minimaxUsageFetchFailed"
+  | "auto.lib.rateLimits.errors.museAllowanceNotReported"
+  | "auto.lib.rateLimits.errors.museApiKeySignIn"
+  | "auto.lib.rateLimits.errors.museNoAllowance"
   | "auto.lib.rateLimits.errors.noCredentials"
   | "auto.lib.rateLimits.errors.noSubscriptionApiKeyBilling"
+  | "auto.lib.rateLimits.errors.opencodeConsoleSignInRejected"
+  | "auto.lib.rateLimits.errors.opencodeCredentialDatabaseUnreadable"
+  | "auto.lib.rateLimits.errors.opencodeGoApiKeyRejected"
+  | "auto.lib.rateLimits.errors.opencodeGoCancelled"
+  | "auto.lib.rateLimits.errors.opencodeGoFailedErrorName"
+  | "auto.lib.rateLimits.errors.opencodeGoFailedNetwork"
+  | "auto.lib.rateLimits.errors.opencodeGoFailedStatus"
+  | "auto.lib.rateLimits.errors.opencodeGoNoCredentials"
+  | "auto.lib.rateLimits.errors.opencodeGoNoSubscription"
+  | "auto.lib.rateLimits.errors.opencodeGoUnparseable"
   | "auto.lib.rateLimits.errors.opencodeInvalidWorkspaceId"
   | "auto.lib.rateLimits.errors.opencodeNoAuthCookie"
   | "auto.lib.rateLimits.errors.opencodeNoWorkspaceId"
@@ -248,10 +308,12 @@ export type HarmonyI18nKey =
   | "auto.lib.rateLimits.errors.wslClaudeConfigUnavailable"
   | "auto.lib.rateLimits.errors.wslCodexHomeUnavailable"
   | "auto.lib.rateLimits.errors.wslKimiHomeUnavailable"
+  | "auto.lib.rateLimits.errors.zcodeAccountChanged"
   | "bots.automations.enabled"
   | "bots.automations.paused"
   | "bots.chat.home"
   | "bots.chats.home"
+  | "bots.chats.search"
   | "bots.detail.tabChats"
   | "bots.detail.tabItems"
   | "bots.detail.tabSettings"
@@ -361,8 +423,10 @@ export type HarmonyI18nKey =
   | "bots.failures.toolValueMissing"
   | "bots.failures.toolValuesUnmoved"
   | "bots.groups.allBots"
+  | "bots.groups.create"
   | "bots.groups.memberAgents_one"
   | "bots.groups.memberAgents_other"
+  | "bots.groups.newThread"
   | "bots.groups.onlyWhenMentioned"
   | "bots.groups.you"
   | "bots.harmony.automationsSheet.countSubtitle"
@@ -433,6 +497,61 @@ export type HarmonyI18nKey =
   | "bots.harmony.detailScreen.showClosedCount"
   | "bots.harmony.detailScreen.typeReply"
   | "bots.harmony.detailScreen.waitingOnPrefix"
+  | "bots.harmony.groups.allBotsReply"
+  | "bots.harmony.groups.chatTab"
+  | "bots.harmony.groups.create"
+  | "bots.harmony.groups.createButton"
+  | "bots.harmony.groups.createFailed"
+  | "bots.harmony.groups.createTitle"
+  | "bots.harmony.groups.createdToast"
+  | "bots.harmony.groups.creating"
+  | "bots.harmony.groups.deleteGroup"
+  | "bots.harmony.groups.deleteMessage"
+  | "bots.harmony.groups.deleteTitle"
+  | "bots.harmony.groups.deletedToast"
+  | "bots.harmony.groups.deleting"
+  | "bots.harmony.groups.emptyChat"
+  | "bots.harmony.groups.emptyItems"
+  | "bots.harmony.groups.error"
+  | "bots.harmony.groups.groupName"
+  | "bots.harmony.groups.groupNamePlaceholder"
+  | "bots.harmony.groups.itemsTab"
+  | "bots.harmony.groups.loadEarlier"
+  | "bots.harmony.groups.loadFailed"
+  | "bots.harmony.groups.loading"
+  | "bots.harmony.groups.loadingChat"
+  | "bots.harmony.groups.loadingItems"
+  | "bots.harmony.groups.mainThread"
+  | "bots.harmony.groups.markDone"
+  | "bots.harmony.groups.markedDone"
+  | "bots.harmony.groups.memberCount"
+  | "bots.harmony.groups.members"
+  | "bots.harmony.groups.membersTab"
+  | "bots.harmony.groups.mentionsOnly"
+  | "bots.harmony.groups.messagePlaceholder"
+  | "bots.harmony.groups.newGroup"
+  | "bots.harmony.groups.newThread"
+  | "bots.harmony.groups.noBotsOnDevice"
+  | "bots.harmony.groups.noReply"
+  | "bots.harmony.groups.refresh"
+  | "bots.harmony.groups.reply"
+  | "bots.harmony.groups.replyMode"
+  | "bots.harmony.groups.replyPlaceholder"
+  | "bots.harmony.groups.replySent"
+  | "bots.harmony.groups.saveChanges"
+  | "bots.harmony.groups.savedToast"
+  | "bots.harmony.groups.saving"
+  | "bots.harmony.groups.sectionTitle"
+  | "bots.harmony.groups.selectMembers"
+  | "bots.harmony.groups.send"
+  | "bots.harmony.groups.sendFailed"
+  | "bots.harmony.groups.sending"
+  | "bots.harmony.groups.stop"
+  | "bots.harmony.groups.stoppedToast"
+  | "bots.harmony.groups.threadLabel"
+  | "bots.harmony.groups.working"
+  | "bots.harmony.groups.workingDetail"
+  | "bots.harmony.groups.you"
   | "bots.harmony.itemDetail.activity"
   | "bots.harmony.itemDetail.answeredAsk"
   | "bots.harmony.itemDetail.answeredCount"
@@ -504,6 +623,16 @@ export type HarmonyI18nKey =
   | "bots.harmony.newSheet.purposePlaceholder"
   | "bots.harmony.newSheet.runsOn"
   | "bots.harmony.newSheet.title"
+  | "bots.harmony.reorder.button"
+  | "bots.harmony.reorder.empty"
+  | "bots.harmony.reorder.failed"
+  | "bots.harmony.reorder.groupBadge"
+  | "bots.harmony.reorder.moveDown"
+  | "bots.harmony.reorder.moveUp"
+  | "bots.harmony.reorder.saved"
+  | "bots.harmony.reorder.saving"
+  | "bots.harmony.reorder.subtitle"
+  | "bots.harmony.reorder.title"
   | "bots.harmony.row.needsYouCount"
   | "bots.harmony.row.offline"
   | "bots.harmony.row.paused"
@@ -520,6 +649,8 @@ export type HarmonyI18nKey =
   | "bots.items.activity.snoozedBare"
   | "bots.items.activity.unsnoozed"
   | "bots.list.offline"
+  | "bots.memory.edit"
+  | "bots.memory.forget"
   | "bots.panel.needYou_one"
   | "bots.panel.needYou_other"
   | "bots.panel.working"
@@ -537,6 +668,11 @@ export type HarmonyI18nKey =
   | "bots.usageLimit.continues"
   | "bots.usageLimit.continuesAt"
   | "bots.usageLimit.hitLimit"
+  | "chat.agentSession.launchFailed"
+  | "chat.agentSession.launchUnconfirmed"
+  | "chat.sessionOptionCopy.high"
+  | "chat.sessionOptionCopy.low"
+  | "chat.sessionOptionCopy.medium"
   | "chat.stopButton.stopAgent"
   | "chat.stopButton.stoppingState"
   | "chat.streamFrame.streamEnded"
@@ -567,6 +703,7 @@ export type HarmonyI18nKey =
   | "common.remove"
   | "common.removeAttachment"
   | "common.retry"
+  | "common.save"
   | "common.search"
   | "common.settings"
   | "common.share"
@@ -605,6 +742,19 @@ export type HarmonyI18nKey =
   | "components.codexResetCredit.nothingToResetTitle"
   | "components.codexResetCredit.refresh"
   | "components.codexResetCredit.resetTitle"
+  | "components.native-chat.duration.hoursMinutesSeconds"
+  | "components.native-chat.duration.minutesSeconds"
+  | "components.native-chat.duration.seconds"
+  | "components.native-chat.memoryUpdated.summaryAdded_one"
+  | "components.native-chat.memoryUpdated.summaryAdded_other"
+  | "components.native-chat.memoryUpdated.summaryChanges_one"
+  | "components.native-chat.memoryUpdated.summaryChanges_other"
+  | "components.native-chat.memoryUpdated.summaryNotesChanged_one"
+  | "components.native-chat.memoryUpdated.summaryNotesChanged_other"
+  | "components.native-chat.memoryUpdated.summaryRemoved_one"
+  | "components.native-chat.memoryUpdated.summaryRemoved_other"
+  | "components.native-chat.memoryUpdated.summarySeparator"
+  | "components.native-chat.memoryUpdated.title"
   | "components.native-chat.typedBy.anotherComputer"
   | "components.native-chat.typedBy.fromVia"
   | "components.native-chat.typedBy.fromViaPhone"
@@ -612,10 +762,72 @@ export type HarmonyI18nKey =
   | "components.newWorkspaceCreateSubmit.uncertainCreate"
   | "components.newWorkspaceCreateSubmit.uncertainFolderCreate"
   | "components.smartRailRow.title"
+  | "connection.connectionHealth.checkConnection"
+  | "connection.connectionHealth.connectFailed"
+  | "connection.connectionHealth.connected"
+  | "connection.connectionHealth.connecting"
+  | "connection.connectionHealth.connectingViaRelay"
+  | "connection.connectionHealth.desktopUnreachable"
+  | "connection.connectionHealth.disconnected"
+  | "connection.connectionHealth.hostFallback"
+  | "connection.connectionHealth.hostOffline"
+  | "connection.connectionHealth.hostOfflineDetail"
+  | "connection.connectionHealth.labelWithHint"
+  | "connection.connectionHealth.pairingInvalid"
+  | "connection.connectionHealth.rePairDetail"
+  | "connection.connectionHealth.reconnecting"
+  | "connection.connectionHealth.relayAccessRefreshDetail"
+  | "connection.connectionHealth.relayAccessRefused"
+  | "connection.connectionHealth.relayConnectFailed"
+  | "connection.connectionHealth.relayUnreachable"
+  | "connection.connectionHealth.signInDetail"
+  | "connection.connectionHealth.signInRequired"
+  | "connection.connectionHealth.tailscaleHint"
   | "connection.connectionPathLabel.directLan"
   | "connection.connectionPathLabel.directTailscale"
   | "connection.connectionPathLabel.directViaLan"
   | "connection.connectionPathLabel.directViaTailscale"
+  | "diagnostics.analysis.authRejected"
+  | "diagnostics.analysis.authRejectedNextStep"
+  | "diagnostics.analysis.beforeBoundary"
+  | "diagnostics.analysis.boundaryAppResumed"
+  | "diagnostics.analysis.boundaryNetworkChanged"
+  | "diagnostics.analysis.checkNetworkAndDesktop"
+  | "diagnostics.analysis.connectedHost"
+  | "diagnostics.analysis.directTimeout"
+  | "diagnostics.analysis.handshakeTimeout"
+  | "diagnostics.analysis.handshakeTimeoutNextStep"
+  | "diagnostics.analysis.healthy"
+  | "diagnostics.analysis.healthyViaPath"
+  | "diagnostics.analysis.keepOpenRetryAuto"
+  | "diagnostics.analysis.livenessTimeout"
+  | "diagnostics.analysis.livenessTimeoutNextStep"
+  | "diagnostics.analysis.noActionNeeded"
+  | "diagnostics.analysis.pathLanDirect"
+  | "diagnostics.analysis.pathTailscaleDirect"
+  | "diagnostics.analysis.relayCredentialRefused"
+  | "diagnostics.analysis.relayCredentialRefusedNextStep"
+  | "diagnostics.analysis.relayDialBeforeCell"
+  | "diagnostics.analysis.relayDialClosedNextStep"
+  | "diagnostics.analysis.relayDialClosedRetry"
+  | "diagnostics.analysis.relayHostOffline"
+  | "diagnostics.analysis.relayHostOfflineNextStep"
+  | "diagnostics.analysis.relayPending"
+  | "diagnostics.analysis.relayPendingNextStep"
+  | "diagnostics.analysis.relayRecoveryInProgress"
+  | "diagnostics.analysis.relayResumeRejected"
+  | "diagnostics.analysis.relaySessionFailed"
+  | "diagnostics.analysis.relaySessionFailedNextStep"
+  | "diagnostics.analysis.relayUnavailable"
+  | "diagnostics.analysis.relayUnavailableRetry"
+  | "diagnostics.analysis.relayUnreachable"
+  | "diagnostics.analysis.relayUnreachableNextStep"
+  | "diagnostics.analysis.repairPhone"
+  | "diagnostics.analysis.suspendedDial"
+  | "diagnostics.analysis.suspendedDialNextStep"
+  | "diagnostics.analysis.tailscaleTimeout"
+  | "diagnostics.analysis.unknown"
+  | "diagnostics.analysis.unknownNextStep"
   | "files.harmony.copiedContent"
   | "files.harmony.emptyOrBinary"
   | "files.harmony.emptySubtitle"
@@ -631,7 +843,54 @@ export type HarmonyI18nKey =
   | "files.harmony.shareFile"
   | "files.harmony.sourceMode"
   | "files.harmony.unableToOpenFile"
+  | "harmony.automations.agent"
+  | "harmony.automations.baseBranch"
+  | "harmony.automations.clearFilter"
+  | "harmony.automations.computer"
+  | "harmony.automations.countSubtitle"
+  | "harmony.automations.createTitle"
+  | "harmony.automations.createdToast"
+  | "harmony.automations.defaultName"
+  | "harmony.automations.deleteTitle"
+  | "harmony.automations.deletedToast"
+  | "harmony.automations.edit"
+  | "harmony.automations.editAutomation"
   | "harmony.automations.enabled"
+  | "harmony.automations.existingWorkspace"
+  | "harmony.automations.filterAll"
+  | "harmony.automations.filterEnabled"
+  | "harmony.automations.filterPaused"
+  | "harmony.automations.name"
+  | "harmony.automations.namePlaceholder"
+  | "harmony.automations.newAutomation"
+  | "harmony.automations.newWorktree"
+  | "harmony.automations.nextRunPrefix"
+  | "harmony.automations.noAutomationsSubtitle"
+  | "harmony.automations.noAutomationsTitle"
+  | "harmony.automations.noConnectedSubtitle"
+  | "harmony.automations.noConnectedTitle"
+  | "harmony.automations.noMatchesSubtitle"
+  | "harmony.automations.noMatchesTitle"
+  | "harmony.automations.noProjects"
+  | "harmony.automations.noRunsSubtitle"
+  | "harmony.automations.noRunsTitle"
+  | "harmony.automations.presetDaily"
+  | "harmony.automations.presetHourly"
+  | "harmony.automations.presetMondays"
+  | "harmony.automations.presetWeekdays"
+  | "harmony.automations.project"
+  | "harmony.automations.prompt"
+  | "harmony.automations.promptPlaceholder"
+  | "harmony.automations.recentRuns"
+  | "harmony.automations.runNow"
+  | "harmony.automations.runTriggered"
+  | "harmony.automations.running"
+  | "harmony.automations.saving"
+  | "harmony.automations.scheduleLabel"
+  | "harmony.automations.selectProjectFirst"
+  | "harmony.automations.tapToInspectOutput"
+  | "harmony.automations.title"
+  | "harmony.automations.updatedToast"
   | "harmony.bots.itemActivity.askedQuestion"
   | "harmony.bots.itemActivity.commented"
   | "harmony.bots.itemActivity.created"
@@ -808,6 +1067,10 @@ export type HarmonyI18nKey =
   | "home.harmony.viewBotDetails"
   | "home.harmony.viewChat"
   | "home.harmony.workersCount"
+  | "home.hostCard.activeCount"
+  | "home.hostCard.workspaceCount_one"
+  | "home.hostCard.workspaceCount_other"
+  | "home.hostCard.workspaceListUnavailable"
   | "home.onboarding.continueHome"
   | "home.onboarding.enableNotifications"
   | "home.onboarding.next"
@@ -830,12 +1093,14 @@ export type HarmonyI18nKey =
   | "home.pairing.connectingVerifying"
   | "home.pairing.directLan"
   | "home.pairing.directRelay"
+  | "home.pairing.directTailscale"
   | "home.pairing.e2eeVerification"
   | "home.pairing.fingerprintMatches"
   | "home.pairing.howToBody"
   | "home.pairing.howToTitle"
   | "home.pairing.pastePlaceholder"
   | "home.pairing.pasteTitle"
+  | "home.pairing.runtimeAccessLinkError"
   | "home.pairing.scanFailed"
   | "home.pairing.setUp"
   | "home.pairing.subtitle"
@@ -926,6 +1191,43 @@ export type HarmonyI18nKey =
   | "home.workspaces.unpin"
   | "home.workspaces.unpinnedToast"
   | "home.workspaces.workspaceActions"
+  | "hostCopy.antigravityIdentifyUnreachable"
+  | "hostCopy.antigravityKeychainDenied"
+  | "hostCopy.antigravityKeychainUnanswered"
+  | "hostCopy.antigravityMultipleSignInRequests"
+  | "hostCopy.antigravitySigningInSelectLater"
+  | "hostCopy.claudeUnrenderableContent"
+  | "hostCopy.commandNotStarted"
+  | "hostCopy.desktopClientSteps"
+  | "hostCopy.gitAmInProgress"
+  | "hostCopy.googleClientFileDamaged"
+  | "hostCopy.googleClientFileNoSecret"
+  | "hostCopy.googleClientFileNotClient"
+  | "hostCopy.googleClientFileNotJson"
+  | "hostCopy.googleClientFileNotOAuth"
+  | "hostCopy.googleClientFileSavedSignIn"
+  | "hostCopy.googleClientFileServiceAccount"
+  | "hostCopy.googleClientFileTooLarge"
+  | "hostCopy.googleClientFileWebClient"
+  | "hostCopy.googleReadinessUnreachable"
+  | "hostCopy.googleSignInCancelled"
+  | "hostCopy.googleSignInExpired"
+  | "hostCopy.googleSignInFailed"
+  | "hostCopy.googleSignInInvalidClient"
+  | "hostCopy.googleSignInInvalidGrant"
+  | "hostCopy.googleSignInNetwork"
+  | "hostCopy.googleSignInNoAccount"
+  | "hostCopy.googleSignInNoRefreshToken"
+  | "hostCopy.googleSignInNotStarted"
+  | "hostCopy.googleSignInPortUnavailable"
+  | "hostCopy.googleSignInRefused"
+  | "hostCopy.googleSignInSaveFailed"
+  | "hostCopy.mcpServerRemoved"
+  | "hostCopy.noMergeInProgress"
+  | "hostCopy.orcaAccountOrgNotApproved"
+  | "hostCopy.orcaAccountOrgPolicyInvalid"
+  | "hostCopy.piDialogTooLarge"
+  | "hostCopy.transcriptUnavailable"
   | "hostScreen.hostBottomBar.search"
   | "hostScreen.workspaceOptionsSheet.localLinux"
   | "hostScreen.workspaceOptionsSheet.localMac"
@@ -1055,6 +1357,10 @@ export type HarmonyI18nKey =
   | "mcp.harmony.toolsCount"
   | "newWorkspace.createdSetupReview.changedAgain"
   | "newWorkspace.createdSetupReview.runFailed"
+  | "newWorkspace.errors.chooseSetupScript"
+  | "newWorkspace.errors.connectBeforeCreate"
+  | "newWorkspace.errors.projectUnavailableOnHost"
+  | "newWorkspace.errors.selectedAgentDisabled"
   | "platform.auth.cancelled"
   | "platform.auth.failed"
   | "platform.auth.noMethods"
@@ -1179,6 +1485,13 @@ export type HarmonyI18nKey =
   | "pullRequest.prActionsState.methodMerge"
   | "pullRequest.prActionsState.methodRebase"
   | "pullRequest.prActionsState.methodSquash"
+  | "pullRequest.reviewersSection.approved"
+  | "pullRequest.reviewersSection.changesRequested"
+  | "pullRequest.reviewersSection.commented"
+  | "pullRequest.reviewersSection.dismissed"
+  | "pullRequest.reviewersSection.pending"
+  | "pullRequest.reviewersSection.requested"
+  | "pullRequest.reviewersSection.reviewed"
   | "queueBatch.changed"
   | "queueBatch.command"
   | "queueBatch.editing"
@@ -1192,6 +1505,10 @@ export type HarmonyI18nKey =
   | "queueBatch.unavailable"
   | "queueBatch.working"
   | "session.accessoryKeys.control"
+  | "session.agentLaunch.reservationTaken"
+  | "session.agentLaunch.startFailed"
+  | "session.agentLaunch.tabClosed"
+  | "session.agentLaunch.unconfirmed"
   | "session.aiVaultResumeLaunch.createFailed"
   | "session.aiVaultResumeLaunch.inputLocked"
   | "session.aiVaultResumeLaunch.sendFailed"
@@ -1259,7 +1576,12 @@ export type HarmonyI18nKey =
   | "session.failure.agentNotSignedIn"
   | "session.failure.agentStarting"
   | "session.failure.agentStillWorking"
+  | "session.failure.agentSwitchDropsApprovals"
+  | "session.failure.agentSwitchFailed"
+  | "session.failure.agentSwitchNoAccount"
+  | "session.failure.agentSwitchUnavailable"
   | "session.failure.answerUnconfirmed"
+  | "session.failure.antigravityAuthUnreachable"
   | "session.failure.antigravityNotSignedIn"
   | "session.failure.antigravitySystemNotSignedIn"
   | "session.failure.argumentsMissingValue"
@@ -1336,6 +1658,7 @@ export type HarmonyI18nKey =
   | "session.failure.launchPreparationFailed"
   | "session.failure.managedAccountEnvOverride"
   | "session.failure.managedAccountUnsupported"
+  | "session.failure.mcpServerFailed"
   | "session.failure.modelNotSelected"
   | "session.failure.modelUnavailable"
   | "session.failure.modelUnavailableUpdate"
@@ -1343,6 +1666,7 @@ export type HarmonyI18nKey =
   | "session.failure.notDelivered"
   | "session.failure.notDeliveredSendAgain"
   | "session.failure.notSignedIn"
+  | "session.failure.permissionCheckUnavailable"
   | "session.failure.pluginInputRequired"
   | "session.failure.previousExitUnverifiable"
   | "session.failure.providerExitedAnswer"
@@ -1372,6 +1696,7 @@ export type HarmonyI18nKey =
   | "session.failure.sendToTryAgain"
   | "session.failure.sessionBackendChanged"
   | "session.failure.sessionNotRestored"
+  | "session.failure.sessionReplacedForMcpServers"
   | "session.failure.sessionRestoredWithHistory"
   | "session.failure.signInFirst"
   | "session.failure.signInThenRunCommand"
@@ -1413,6 +1738,7 @@ export type HarmonyI18nKey =
   | "session.markdown.share"
   | "session.markdown.shareCode"
   | "session.markdown.shareMessage"
+  | "session.nativeChatCliFork.continueInTerminal"
   | "session.quickCommandLaunch.defaultLabel"
   | "session.quickCommandLaunch.inserted"
   | "session.screen.agentHistory"
@@ -1613,6 +1939,7 @@ export type HarmonyI18nKey =
   | "session.writeNotice.ownerUnproven"
   | "session.writeNotice.pendingWork"
   | "session.writeNotice.pickDropsApprovals"
+  | "session.writeNotice.pickUnavailable"
   | "session.writeNotice.promptPending"
   | "session.writeNotice.questionChanged"
   | "session.writeNotice.queueTooLarge"
@@ -1645,7 +1972,9 @@ export type HarmonyI18nKey =
   | "session.writeNotice.waitForCommand"
   | "session.writeNotice.waitForStart"
   | "session.writeNotice.waitForTurn"
+  | "session.writeNotice.waitForWorkerTask"
   | "session.writeNotice.waitMoment"
+  | "session.writeNotice.workerTaskOpen"
   | "settings.appearance.language.footer"
   | "settings.appearance.language.heading"
   | "settings.appearance.language.systemWithCurrent"
@@ -1653,6 +1982,14 @@ export type HarmonyI18nKey =
   | "settings.appearance.theme.heading"
   | "settings.appearance.theme.light"
   | "settings.appearance.theme.system"
+  | "settings.browserSettingsScreen.askEachTime"
+  | "settings.browserSettingsScreen.askHint"
+  | "settings.browserSettingsScreen.desktopBrowser"
+  | "settings.browserSettingsScreen.desktopHint"
+  | "settings.browserSettingsScreen.openLinks"
+  | "settings.browserSettingsScreen.phoneBrowser"
+  | "settings.browserSettingsScreen.phoneHint"
+  | "settings.browserSettingsScreen.title"
   | "settings.harmony.about.appName"
   | "settings.harmony.about.baseline"
   | "settings.harmony.about.bundleNameLabel"
@@ -1672,6 +2009,12 @@ export type HarmonyI18nKey =
   | "settings.harmony.about.whatsNewEmpty"
   | "settings.harmony.about.whatsNewTitle"
   | "settings.harmony.appearance.displayAndLanguage"
+  | "settings.harmony.defaultAgentView.chatSubtitle"
+  | "settings.harmony.defaultAgentView.chatTitle"
+  | "settings.harmony.defaultAgentView.footer"
+  | "settings.harmony.defaultAgentView.title"
+  | "settings.harmony.defaultAgentView.tuiSubtitle"
+  | "settings.harmony.defaultAgentView.tuiTitle"
   | "settings.harmony.demoMode.bannersBody"
   | "settings.harmony.demoMode.clearFilter"
   | "settings.harmony.demoMode.effectsSection"
@@ -1741,8 +2084,11 @@ export type HarmonyI18nKey =
   | "settings.harmony.diagnostics.troubleshootingBody"
   | "settings.harmony.diagnostics.troubleshootingTitle"
   | "settings.harmony.menu.about"
+  | "settings.harmony.menu.chatUi"
+  | "settings.harmony.menu.defaultAgentView"
   | "settings.harmony.menu.demoModeSubtitle"
   | "settings.harmony.menu.demoModeTitle"
+  | "settings.harmony.menu.devicesAndWorkspaces"
   | "settings.harmony.menu.diagnosticsSubtitle"
   | "settings.harmony.menu.diagnosticsTitle"
   | "settings.harmony.menu.general"
@@ -1752,13 +2098,21 @@ export type HarmonyI18nKey =
   | "settings.harmony.menu.off"
   | "settings.harmony.menu.on"
   | "settings.harmony.menu.securityAndDiagnostics"
+  | "settings.harmony.menu.securityAndSupport"
   | "settings.harmony.menu.securitySubtitle"
   | "settings.harmony.menu.securityTitle"
   | "settings.harmony.menu.tailscaleConnected"
   | "settings.harmony.menu.tailscaleNotConnected"
   | "settings.harmony.menu.tailscaleSubtitle"
+  | "settings.harmony.notifications.channelBadge"
+  | "settings.harmony.notifications.channelBanner"
+  | "settings.harmony.notifications.channelLockScreen"
+  | "settings.harmony.notifications.channelMaster"
+  | "settings.harmony.notifications.channelState"
+  | "settings.harmony.notifications.channelsPartiallyDisabled"
   | "settings.harmony.notifications.deliveryRules"
   | "settings.harmony.notifications.disabled"
+  | "settings.harmony.notifications.enableBannerLockScreenHint"
   | "settings.harmony.notifications.enableNotifications"
   | "settings.harmony.notifications.enabled"
   | "settings.harmony.notifications.liveViewCapability"
@@ -1820,9 +2174,53 @@ export type HarmonyI18nKey =
   | "settings.harmony.terminal.visibleKeys"
   | "settings.menuItems.about"
   | "settings.menuItems.appearance"
+  | "settings.menuItems.chat"
   | "settings.menuItems.notifications"
   | "settings.menuItems.terminal"
+  | "settings.nativeChatText.font"
+  | "settings.nativeChatText.fontMono"
+  | "settings.nativeChatText.fontMonoSubtitle"
+  | "settings.nativeChatText.fontSerif"
+  | "settings.nativeChatText.fontSystem"
+  | "settings.nativeChatText.footer"
+  | "settings.nativeChatText.heading"
+  | "settings.nativeChatText.lineSpacing"
+  | "settings.nativeChatText.reset"
+  | "settings.nativeChatText.size"
+  | "settings.nativeChatText.spacingCompact"
+  | "settings.nativeChatText.spacingDefault"
+  | "settings.nativeChatText.spacingRelaxed"
+  | "settings.notificationDisplayTest.description"
+  | "settings.notificationDisplayTest.disabled"
+  | "settings.notificationDisplayTest.localBody"
+  | "settings.notificationDisplayTest.localScheduled"
+  | "settings.notificationDisplayTest.localTitle"
+  | "settings.notificationDisplayTest.osDisabled"
+  | "settings.notificationDisplayTest.sendButton"
+  | "settings.notificationDisplayTest.sendFailed"
+  | "settings.notificationDisplayTest.sending"
+  | "settings.notificationDisplayTest.troubleReceivingAlerts"
+  | "settings.voiceSettingsScreen.autoMode"
+  | "settings.voiceSettingsScreen.autoModeHint"
+  | "settings.voiceSettingsScreen.dictation"
+  | "settings.voiceSettingsScreen.dictationOffFooter"
+  | "settings.voiceSettingsScreen.holdMode"
+  | "settings.voiceSettingsScreen.holdModeHint"
+  | "settings.voiceSettingsScreen.mode"
+  | "settings.voiceSettingsScreen.title"
+  | "settings.voiceSettingsScreen.toggleMode"
+  | "settings.voiceSettingsScreen.toggleModeHint"
+  | "settings.voiceTranscribeOn.automatic"
+  | "settings.voiceTranscribeOn.computer"
+  | "settings.voiceTranscribeOn.footer"
+  | "settings.voiceTranscribeOn.heading"
+  | "settings.voiceTranscribeOn.phone"
+  | "settings.voiceTranscribeOn.phoneReady"
   | "sidebar.cardSlot.working"
+  | "sourceControl.commitDetail.files_one"
+  | "sourceControl.commitDetail.files_other"
+  | "sourceControl.harmony.binaryDiff"
+  | "sourceControl.harmony.binaryImageDiff"
   | "sourceControl.harmony.cleanSubtitle"
   | "sourceControl.harmony.cleanTitle"
   | "sourceControl.harmony.commit"
@@ -1834,9 +2232,12 @@ export type HarmonyI18nKey =
   | "sourceControl.harmony.stageFile"
   | "sourceControl.harmony.staged"
   | "sourceControl.harmony.title"
+  | "sourceControl.harmony.tooLargeDiff"
+  | "sourceControl.harmony.tooLargeDiffWithSize"
   | "sourceControl.harmony.unstage"
   | "sourceControl.harmony.unstageFile"
   | "sourceControl.harmony.unstaged"
+  | "sourceControl.hubTab.mergeRequest"
   | "tasks.comments.empty"
   | "tasks.comments.member"
   | "tasks.comments.post"
@@ -1953,8 +2354,52 @@ export type HarmonyI18nKey =
   | "tasks.hostedMerge.confirmGitLabMerge"
   | "tasks.hostedMerge.confirmGitLabRebase"
   | "tasks.hostedMerge.confirmGitLabSquash"
+  | "tasks.hostedReview.base"
+  | "tasks.hostedReview.closeIssueConfirm"
+  | "tasks.hostedReview.closeIssueTitle"
+  | "tasks.hostedReview.closeMergeRequestTitle"
+  | "tasks.hostedReview.closeMrConfirm"
+  | "tasks.hostedReview.closeMrLabel"
+  | "tasks.hostedReview.closePrConfirm"
+  | "tasks.hostedReview.closePrLabel"
+  | "tasks.hostedReview.closePullRequestTitle"
+  | "tasks.hostedReview.noReviewers"
+  | "tasks.hostedReview.priorityUrgent"
+  | "tasks.hostedReview.reopenIssueConfirm"
+  | "tasks.hostedReview.reopenIssueTitle"
+  | "tasks.hostedReview.reopenMergeRequestTitle"
+  | "tasks.hostedReview.reopenMrConfirm"
+  | "tasks.hostedReview.reopenMrLabel"
+  | "tasks.hostedReview.reopenPrConfirm"
+  | "tasks.hostedReview.reopenPrLabel"
+  | "tasks.hostedReview.reopenPullRequestTitle"
+  | "tasks.hostedReview.unknownHead"
+  | "tasks.itemFieldEditors.none"
+  | "tasks.itemMapping.gitlabTodoAction.approvalRequired"
+  | "tasks.itemMapping.gitlabTodoAction.assigned"
+  | "tasks.itemMapping.gitlabTodoAction.buildFailed"
+  | "tasks.itemMapping.gitlabTodoAction.directlyAddressed"
+  | "tasks.itemMapping.gitlabTodoAction.marked"
+  | "tasks.itemMapping.gitlabTodoAction.memberAccessRequested"
+  | "tasks.itemMapping.gitlabTodoAction.mentioned"
+  | "tasks.itemMapping.gitlabTodoAction.mergeTrainRemoved"
+  | "tasks.itemMapping.gitlabTodoAction.okToMerge"
+  | "tasks.itemMapping.gitlabTodoAction.reviewRequested"
+  | "tasks.itemMapping.gitlabTodoAction.reviewSubmitted"
+  | "tasks.itemMapping.gitlabTodoAction.unmergeable"
+  | "tasks.itemMapping.status.locked"
+  | "tasks.itemMapping.status.restricted"
+  | "tasks.itemMapping.target.gitlabTodo"
+  | "tasks.jiraFilters.reported"
+  | "tasks.options.all"
+  | "tasks.options.closedState"
+  | "tasks.options.mergedState"
+  | "tasks.options.myIssues"
+  | "tasks.options.openState"
+  | "tasks.projectDetailDrawer.issue"
   | "tasks.reviewerLinear.issues"
   | "tasks.reviewerLinear.unassigned"
+  | "tasks.row.draft"
   | "tasks.workspaceOptions.customize"
   | "tasks.workspaceOptions.hide"
   | "tasks.workspaceOptions.noReposOnHost"
@@ -2071,6 +2516,14 @@ export type HarmonyI18nKey =
   | "terminal.panels.noMatchingSessions"
   | "terminal.panels.noQuickCommands"
   | "terminal.panels.oldest"
+  | "terminal.panels.predictiveEchoAlways"
+  | "terminal.panels.predictiveEchoAutoHighLatency"
+  | "terminal.panels.predictiveEchoOff"
+  | "terminal.panels.predictiveEchoStyleDim"
+  | "terminal.panels.predictiveEchoStyleNone"
+  | "terminal.panels.predictiveEchoStyleTitle"
+  | "terminal.panels.predictiveEchoStyleUnderline"
+  | "terminal.panels.predictiveEchoTitle"
   | "terminal.panels.projectOnly"
   | "terminal.panels.promptPlaceholder"
   | "terminal.panels.quickActions"
@@ -2180,6 +2633,7 @@ export type HarmonyI18nKey =
   | "worktree.agentRowDisplay.unverifiable"
   | "worktree.agentRowDisplay.waiting"
   | "worktree.agentRowDisplay.working"
+  | "worktree.desktopWslHostNotice.distroHost"
   | "worktree.workspaceListSections.all"
   | "worktree.workspaceListSections.closed"
   | "worktree.workspaceListSections.done"
@@ -2210,10 +2664,18 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "accounts.usage.insufficientBalance": "Insufficient balance for API calls",
   "accounts.usage.noBalanceReported": "No balance reported",
   "accounts.usage.percentLeft": "{{value}}% left",
+  "agentHistory.resume.metadataFailed": "Unable to load workspace metadata.",
   "agentHistory.resumeTarget.differentHost": "This session belongs to a different host. Open a workspace on the same host to resume it.",
   "agentHistory.resumeTarget.openWorkspace": "Open a workspace before resuming a session.",
   "agentHistory.resumeTarget.runtimeUnavailable": "Resume from history is not available in runtime-hosted workspaces.",
   "agentHistory.sessionCard.untitledSession": "Untitled session",
+  "agentOptions.modelDescription.claudeFable": "Most capable for the hardest, longest-running tasks",
+  "agentOptions.modelDescription.claudeHaiku": "Fastest for quick answers",
+  "agentOptions.modelDescription.claudeOpus": "Best for everyday, complex tasks",
+  "agentOptions.modelDescription.claudeSonnet": "Efficient for routine tasks",
+  "agentOptions.modelDescription.grok45": "An earlier xAI frontier model",
+  "agentOptions.modelDescription.grok46": "xAI's previous frontier model",
+  "agentOptions.modelDescription.grok47": "xAI's latest frontier model",
   "agents.filterSheet.groupBy": "Group by",
   "agents.filterSheet.showWorkers": "Show worker agents",
   "agents.filterSheet.title": "Filter",
@@ -2225,6 +2687,21 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "app.pairConfirm.title": "Confirm device",
   "app.pairScan.pasteCode": "Paste code",
   "app.pairScan.scanCode": "Scan code",
+  "app.terminalSettings.predictiveEcho": "Predictive local echo",
+  "app.terminalSettings.predictiveEchoAlways": "Always",
+  "app.terminalSettings.predictiveEchoAlwaysDetail": "Predict typing once the prompt confirms echo.",
+  "app.terminalSettings.predictiveEchoAuto": "Auto",
+  "app.terminalSettings.predictiveEchoAutoDetail": "Predict typing automatically on high-latency links.",
+  "app.terminalSettings.predictiveEchoFooter": "Shows typing before the host replies.",
+  "app.terminalSettings.predictiveEchoOff": "Off",
+  "app.terminalSettings.predictiveEchoOffDetail": "Wait for the host to echo every keystroke.",
+  "app.terminalSettings.predictiveEchoStyle": "Predicted text style",
+  "app.terminalSettings.predictiveEchoStyleDim": "Dim",
+  "app.terminalSettings.predictiveEchoStyleNone": "None",
+  "app.terminalSettings.predictiveEchoStyleUnderline": "Underline",
+  "app.terminalSettings.sizePoints": "{{size}} pt",
+  "app.terminalSettings.systemMono": "System mono",
+  "app.terminalSettings.typingHeading": "Typing",
   "application.agentCatalog.readWorkspacesFailed": "Failed to read workspaces",
   "application.agentCatalog.terminal": "Terminal",
   "application.bots.cadenceNightly": "Each night after 2 AM",
@@ -2356,9 +2833,24 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "auto.components.status.bar.tooltip.minimax.expired.apiKey": "MiniMax API key expired. Replace it in Settings.",
   "auto.components.status.bar.tooltip.minimax.expired.cookie": "MiniMax session cookie expired. Replace it in Settings.",
   "auto.components.status.bar.tooltip.minimax.expired.label": "Sign-in expired",
-  "auto.components.status.bar.tooltip.remoteOwnerNotConfigured": "Not configured on {{server}}",
+  "auto.components.status.bar.tooltip.remoteOwnerNotConfigured": "Not configured",
   "auto.components.status.bar.tooltip.remoteOwnerSignInSavedHere": "Its sign-in is saved on this computer only.",
   "auto.components.status.bar.tooltip.usage.noSubscription.label": "No subscription",
+  "auto.lib.rateLimits.errors.antigravityAgyReported": "Antigravity usage is not available. agy reported: {{detail}}",
+  "auto.lib.rateLimits.errors.antigravityAgyReportedExit": "Antigravity usage is not available. agy reported (exit {{code}}): {{detail}}",
+  "auto.lib.rateLimits.errors.antigravityCliStartFailed": "Antigravity usage is not available. The Antigravity CLI could not be started: {{error}}.",
+  "auto.lib.rateLimits.errors.antigravityConflictingSystemProxy": "Antigravity usage is not available. The OS PAC proxy routes Antigravity’s quota and OAuth endpoints through different proxies, which `agy` cannot represent at once. Configure a single proxy under Settings → Advanced → Network.",
+  "auto.lib.rateLimits.errors.antigravityNoQuotaReported": "Antigravity usage is not available. The Antigravity CLI did not report a quota.",
+  "auto.lib.rateLimits.errors.antigravityNoQuotaReportedExit": "Antigravity usage is not available. The Antigravity CLI did not report a quota (exit {{code}}).",
+  "auto.lib.rateLimits.errors.antigravityNotEntitled": "Antigravity usage is not available. This account is signed in but not entitled to Antigravity quota.",
+  "auto.lib.rateLimits.errors.antigravityProxyAuthRequired": "Antigravity usage is not available. The network proxy requires authentication (HTTP 407). Configure proxy credentials under Settings → Advanced → Network.",
+  "auto.lib.rateLimits.errors.antigravityQuotaUnreadable": "Antigravity usage is not available. The CLI could not read this account’s quota.",
+  "auto.lib.rateLimits.errors.antigravityRateLimited": "Antigravity usage is not available right now. The Antigravity API is rate-limiting this account.",
+  "auto.lib.rateLimits.errors.antigravityRefreshCancelled": "Antigravity usage refresh was cancelled.",
+  "auto.lib.rateLimits.errors.antigravityServerError": "Antigravity usage is not available right now. The Antigravity API returned a server error.",
+  "auto.lib.rateLimits.errors.antigravitySignedOut": "Antigravity usage is not available. Sign in with `agy` to report this account’s quota.",
+  "auto.lib.rateLimits.errors.antigravityUnsupportedSystemProxy": "Antigravity usage is not available. The OS system proxy uses a protocol (SOCKS4/QUIC) that `agy` does not support. Configure an HTTP, HTTPS, or SOCKS5 proxy under Settings → Advanced → Network.",
+  "auto.lib.rateLimits.errors.antigravityUsageCommandUnsupported": "Antigravity usage is not available. This version of the Antigravity CLI answers `/usage` as a prompt instead of a command, so Orca stopped asking rather than spend quota on it. Update `agy` and restart Orca.",
   "auto.lib.rateLimits.errors.chatgptAuthRequired": "ChatGPT authentication required to read rate limits",
   "auto.lib.rateLimits.errors.claudeKeychainUnavailable": "Claude Keychain credentials unavailable",
   "auto.lib.rateLimits.errors.claudeOauthTokenUnavailable": "Claude OAuth access token unavailable",
@@ -2378,6 +2870,11 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "auto.lib.rateLimits.errors.codexResetUnknownOutcome": "Unknown Codex reset outcome",
   "auto.lib.rateLimits.errors.codexSignInCheckTimeout": "Timed out while checking Codex sign-in status",
   "auto.lib.rateLimits.errors.codexSignInStatusUnavailable": "Codex sign-in status is unavailable",
+  "auto.lib.rateLimits.errors.codexTemporarilyRateLimited": "Codex usage is temporarily rate limited.",
+  "auto.lib.rateLimits.errors.copilotCreditsNotReadYet": "Copilot CLI login found, but AI credits could not be read yet. Run a Copilot CLI command or sign in to the same account with `gh auth login`.",
+  "auto.lib.rateLimits.errors.copilotNoLocalSignIn": "No GitHub Copilot CLI sign-in found on this computer — run `copilot login` in a terminal.",
+  "auto.lib.rateLimits.errors.copilotNoWslSignIn": "No GitHub Copilot CLI sign-in found in WSL ({{distro}}) — run `copilot login` there.",
+  "auto.lib.rateLimits.errors.copilotUnexpectedUsageResponse": "Unexpected response from GitHub Copilot usage API.",
   "auto.lib.rateLimits.errors.couldNotParseUsageAnyWorkspace": "Could not parse usage data from any available workspace",
   "auto.lib.rateLimits.errors.couldNotParseUsagePage": "Could not parse usage data from page",
   "auto.lib.rateLimits.errors.failedToLoadUsage": "Failed to load usage data",
@@ -2393,11 +2890,15 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "auto.lib.rateLimits.errors.grokBillingConfigMissing": "Grok billing response did not include config",
   "auto.lib.rateLimits.errors.grokBillingUsageMissing": "Grok billing response did not include credit usage",
   "auto.lib.rateLimits.errors.grokBuild2UsageUnsupported": "Grok usage is not available yet for Grok Build 2.0 sign-ins",
+  "auto.lib.rateLimits.errors.grokCapabilityCheckFailed": "Grok CLI capability check failed",
   "auto.lib.rateLimits.errors.grokNotSignedIn": "Not signed in to Grok — run grok login",
+  "auto.lib.rateLimits.errors.grokRefreshCancelled": "Grok usage refresh was cancelled.",
   "auto.lib.rateLimits.errors.grokSignInExpired": "Grok sign-in expired — run grok on the computer running Orca; sign in if prompted. No chat message is needed.",
   "auto.lib.rateLimits.errors.grokUsageFailedHttp": "Grok usage request failed (HTTP {{status}})",
   "auto.lib.rateLimits.errors.grokUsageRequestFailed": "Grok usage request failed",
+  "auto.lib.rateLimits.errors.grokUsageTimedOut": "Grok usage request timed out",
   "auto.lib.rateLimits.errors.grokUsageUnauthorizedHttp": "Grok usage request unauthorized (HTTP {{status}})",
+  "auto.lib.rateLimits.errors.grokUsageUnparseable": "Grok usage response could not be parsed",
   "auto.lib.rateLimits.errors.kimiCredentialsInvalid": "Kimi credentials file is invalid",
   "auto.lib.rateLimits.errors.kimiCredentialsMissingToken": "Kimi credentials file is missing an access token",
   "auto.lib.rateLimits.errors.kimiCredentialsUnreadable": "Unable to read Kimi credentials",
@@ -2418,8 +2919,21 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "auto.lib.rateLimits.errors.minimaxSessionExpired": "MiniMax session expired. Replace the MiniMax cookie in Settings.",
   "auto.lib.rateLimits.errors.minimaxUnknownUsageError": "Unknown MiniMax usage error",
   "auto.lib.rateLimits.errors.minimaxUsageFetchFailed": "MiniMax usage fetch failed ({{status}})",
+  "auto.lib.rateLimits.errors.museAllowanceNotReported": "Muse usage is unavailable. Muse did not report a subscription allowance.",
+  "auto.lib.rateLimits.errors.museApiKeySignIn": "Muse usage is unavailable. Muse is signed in with an API key, not a subscription.",
+  "auto.lib.rateLimits.errors.museNoAllowance": "Muse usage is unavailable. This account has no Muse subscription allowance.",
   "auto.lib.rateLimits.errors.noCredentials": "No credentials",
   "auto.lib.rateLimits.errors.noSubscriptionApiKeyBilling": "No subscription plan — API key billing",
+  "auto.lib.rateLimits.errors.opencodeConsoleSignInRejected": "OpenCode Console rejected the saved sign-in. Open OpenCode and run /connect, or add an OpenCode Go key in Settings.",
+  "auto.lib.rateLimits.errors.opencodeCredentialDatabaseUnreadable": "Could not read OpenCode's credential database, so OPENCODE_API_KEY was not used; it may be a Zen key. Add your OpenCode Go key in Settings, or retry.",
+  "auto.lib.rateLimits.errors.opencodeGoApiKeyRejected": "The OpenCode Go API key was rejected. Run /connect in OpenCode, or replace the key in Settings.",
+  "auto.lib.rateLimits.errors.opencodeGoCancelled": "OpenCode Go usage request cancelled",
+  "auto.lib.rateLimits.errors.opencodeGoFailedErrorName": "OpenCode Go usage request failed ({{errorName}})",
+  "auto.lib.rateLimits.errors.opencodeGoFailedNetwork": "OpenCode Go usage request failed (network error)",
+  "auto.lib.rateLimits.errors.opencodeGoFailedStatus": "OpenCode Go usage request failed ({{status}})",
+  "auto.lib.rateLimits.errors.opencodeGoNoCredentials": "No OpenCode Go API key or session cookie configured",
+  "auto.lib.rateLimits.errors.opencodeGoNoSubscription": "This OpenCode account has no OpenCode Go subscription. Subscribe at opencode.ai to see Go usage.",
+  "auto.lib.rateLimits.errors.opencodeGoUnparseable": "Could not parse OpenCode Go usage response",
   "auto.lib.rateLimits.errors.opencodeInvalidWorkspaceId": "Invalid workspace ID format",
   "auto.lib.rateLimits.errors.opencodeNoAuthCookie": "No auth cookie found — paste the full Cookie header from opencode.ai DevTools",
   "auto.lib.rateLimits.errors.opencodeNoWorkspaceId": "No workspace ID found — set a Workspace ID override in settings",
@@ -2440,10 +2954,12 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "auto.lib.rateLimits.errors.wslClaudeConfigUnavailable": "WSL Claude config unavailable for {{distro}}",
   "auto.lib.rateLimits.errors.wslCodexHomeUnavailable": "WSL Codex home unavailable for {{distro}}",
   "auto.lib.rateLimits.errors.wslKimiHomeUnavailable": "WSL Kimi home unavailable for {{distro}}",
+  "auto.lib.rateLimits.errors.zcodeAccountChanged": "ZCode Coding Plan account changed during refresh",
   "bots.automations.enabled": "Enabled",
   "bots.automations.paused": "Paused",
   "bots.chat.home": "Home Chat",
   "bots.chats.home": "Home Chat",
+  "bots.chats.search": "Search chats and workers",
   "bots.detail.tabChats": "Chats",
   "bots.detail.tabItems": "Items",
   "bots.detail.tabSettings": "Settings",
@@ -2538,7 +3054,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.failures.toolGone": "This bot no longer has that tool.",
   "bots.failures.toolNameTaken": "This bot already has a tool named {{name}}.",
   "bots.failures.toolNameTakenByAgent": "Your {{agent}} already has a tool named {{name}}, which this bot gets too. Pick another name with --name.",
-  "bots.failures.toolNameTakenByCodexStdio": "Your Codex already has a local tool named {{name}}, so this bot's {{name}} can't run. Rename this bot's tool.",
+  "bots.failures.toolNameTakenByCodexStdio": "Codex already has a tool named {{name}}. Rename this bot's {{name}} tool.",
   "bots.failures.toolNeedsNoSignIn": "{{name}} uses its saved values and needs no sign-in.",
   "bots.failures.toolNotFound": "This bot has no tool named {{name}}.",
   "bots.failures.toolNotUpdated": "The tool was not updated.",
@@ -2553,8 +3069,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.failures.toolValueMissing": "Enter a value for each row, or remove the row.",
   "bots.failures.toolValuesUnmoved": "A tool still holds its saved values. Reopen the bot’s tools to move them.",
   "bots.groups.allBots": "All bots",
+  "bots.groups.create": "Create",
   "bots.groups.memberAgents_one": "{{count}} agent",
   "bots.groups.memberAgents_other": "{{count}} agents",
+  "bots.groups.newThread": "New thread in {{name}}",
   "bots.groups.onlyWhenMentioned": "Only when mentioned",
   "bots.groups.you": "You",
   "bots.harmony.automationsSheet.countSubtitle": "{{count}} automations",
@@ -2625,6 +3143,61 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.detailScreen.showClosedCount": "Show closed ({{count}})",
   "bots.harmony.detailScreen.typeReply": "Type a reply…",
   "bots.harmony.detailScreen.waitingOnPrefix": "Waiting on: {{wait}}",
+  "bots.harmony.groups.allBotsReply": "All bots reply",
+  "bots.harmony.groups.chatTab": "Chat",
+  "bots.harmony.groups.create": "Create",
+  "bots.harmony.groups.createButton": "Create Bot Group",
+  "bots.harmony.groups.createFailed": "Failed to create group",
+  "bots.harmony.groups.createTitle": "New Bot Group",
+  "bots.harmony.groups.createdToast": "Created group \"{{name}}\"",
+  "bots.harmony.groups.creating": "Creating…",
+  "bots.harmony.groups.deleteGroup": "Delete group",
+  "bots.harmony.groups.deleteMessage": "Delete \"{{name}}\"? Group room history will be removed.",
+  "bots.harmony.groups.deleteTitle": "Delete Bot Group",
+  "bots.harmony.groups.deletedToast": "Group deleted",
+  "bots.harmony.groups.deleting": "Deleting…",
+  "bots.harmony.groups.emptyChat": "Send a message to collaborate with group bots. Use @Name to address a specific bot.",
+  "bots.harmony.groups.emptyItems": "No items across group members",
+  "bots.harmony.groups.error": "Error",
+  "bots.harmony.groups.groupName": "Group name",
+  "bots.harmony.groups.groupNamePlaceholder": "e.g. Release Crew, Engineering",
+  "bots.harmony.groups.itemsTab": "Items ({{count}})",
+  "bots.harmony.groups.loadEarlier": "Load earlier",
+  "bots.harmony.groups.loadFailed": "Failed to load group chat",
+  "bots.harmony.groups.loading": "Loading…",
+  "bots.harmony.groups.loadingChat": "Loading group chat…",
+  "bots.harmony.groups.loadingItems": "Loading group items…",
+  "bots.harmony.groups.mainThread": "Main",
+  "bots.harmony.groups.markDone": "Mark Done",
+  "bots.harmony.groups.markedDone": "Marked done",
+  "bots.harmony.groups.memberCount": "{{count}} bots",
+  "bots.harmony.groups.members": "Members",
+  "bots.harmony.groups.membersTab": "Members ({{count}})",
+  "bots.harmony.groups.mentionsOnly": "Mentions only",
+  "bots.harmony.groups.messagePlaceholder": "Message group…",
+  "bots.harmony.groups.newGroup": "New Group",
+  "bots.harmony.groups.newThread": "+ Thread",
+  "bots.harmony.groups.noBotsOnDevice": "No bots found on this device yet. Create a bot first.",
+  "bots.harmony.groups.noReply": "(No reply)",
+  "bots.harmony.groups.refresh": "Refresh",
+  "bots.harmony.groups.reply": "Reply",
+  "bots.harmony.groups.replyMode": "Reply mode",
+  "bots.harmony.groups.replyPlaceholder": "Type reply…",
+  "bots.harmony.groups.replySent": "Reply sent",
+  "bots.harmony.groups.saveChanges": "Save changes",
+  "bots.harmony.groups.savedToast": "Group updated",
+  "bots.harmony.groups.saving": "Saving…",
+  "bots.harmony.groups.sectionTitle": "Bot Groups",
+  "bots.harmony.groups.selectMembers": "Select member bots",
+  "bots.harmony.groups.send": "Send",
+  "bots.harmony.groups.sendFailed": "Failed to send",
+  "bots.harmony.groups.sending": "Sending…",
+  "bots.harmony.groups.stop": "Stop",
+  "bots.harmony.groups.stoppedToast": "Stopped active group turns",
+  "bots.harmony.groups.threadLabel": "Thread {{index}}",
+  "bots.harmony.groups.working": "Working",
+  "bots.harmony.groups.workingDetail": "Working…",
+  "bots.harmony.groups.you": "You",
   "bots.harmony.itemDetail.activity": "Activity",
   "bots.harmony.itemDetail.answeredAsk": "Answered",
   "bots.harmony.itemDetail.answeredCount": "{{count}} of {{total}} answered",
@@ -2696,6 +3269,16 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.newSheet.purposePlaceholder": "Describe what this bot owns, its habits, and how it should work…",
   "bots.harmony.newSheet.runsOn": "Runs on",
   "bots.harmony.newSheet.title": "New Bot",
+  "bots.harmony.reorder.button": "Reorder",
+  "bots.harmony.reorder.empty": "Connect a computer with at least 2 bots to reorder.",
+  "bots.harmony.reorder.failed": "Failed to update bot order",
+  "bots.harmony.reorder.groupBadge": "Group",
+  "bots.harmony.reorder.moveDown": "Move down",
+  "bots.harmony.reorder.moveUp": "Move up",
+  "bots.harmony.reorder.saved": "Bot order updated",
+  "bots.harmony.reorder.saving": "Saving…",
+  "bots.harmony.reorder.subtitle": "Order syncs with your computer's manual bot list",
+  "bots.harmony.reorder.title": "Reorder Bots",
   "bots.harmony.row.needsYouCount": "{{count}} need you",
   "bots.harmony.row.offline": "Offline",
   "bots.harmony.row.paused": "Paused",
@@ -2712,6 +3295,8 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.items.activity.snoozedBare": "snoozed this",
   "bots.items.activity.unsnoozed": "unsnoozed this",
   "bots.list.offline": "Offline",
+  "bots.memory.edit": "Edit",
+  "bots.memory.forget": "Forget",
   "bots.panel.needYou_one": "{{count}} needs you",
   "bots.panel.needYou_other": "{{count}} need you",
   "bots.panel.working": "{{count}} working",
@@ -2729,6 +3314,11 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.usageLimit.continues": "Continues {{time}}",
   "bots.usageLimit.continuesAt": "Continues at {{time}}",
   "bots.usageLimit.hitLimit": "Hit limit · resets {{time}}",
+  "chat.agentSession.launchFailed": "Could not open {{agent}} chat.",
+  "chat.agentSession.launchUnconfirmed": "The {{agent}} chat result could not be confirmed.",
+  "chat.sessionOptionCopy.high": "High",
+  "chat.sessionOptionCopy.low": "Low",
+  "chat.sessionOptionCopy.medium": "Medium",
   "chat.stopButton.stopAgent": "Stop the agent",
   "chat.stopButton.stoppingState": "Stopping…",
   "chat.streamFrame.streamEnded": "Transcript stream ended",
@@ -2759,6 +3349,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "common.remove": "Remove",
   "common.removeAttachment": "Remove attachment",
   "common.retry": "Retry",
+  "common.save": "Save",
   "common.search": "Search",
   "common.settings": "Settings",
   "common.share": "Share",
@@ -2797,6 +3388,19 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "components.codexResetCredit.nothingToResetTitle": "Nothing to reset",
   "components.codexResetCredit.refresh": "Codex usage has been refreshed.",
   "components.codexResetCredit.resetTitle": "Rate limits reset",
+  "components.native-chat.duration.hoursMinutesSeconds": "{{hours}}h {{minutes}}m {{seconds}}s",
+  "components.native-chat.duration.minutesSeconds": "{{minutes}}m {{seconds}}s",
+  "components.native-chat.duration.seconds": "{{seconds}}s",
+  "components.native-chat.memoryUpdated.summaryAdded_one": "{{count}} added",
+  "components.native-chat.memoryUpdated.summaryAdded_other": "{{count}} added",
+  "components.native-chat.memoryUpdated.summaryChanges_one": "{{count}} change",
+  "components.native-chat.memoryUpdated.summaryChanges_other": "{{count}} changes",
+  "components.native-chat.memoryUpdated.summaryNotesChanged_one": "{{count}} note changed",
+  "components.native-chat.memoryUpdated.summaryNotesChanged_other": "{{count}} notes changed",
+  "components.native-chat.memoryUpdated.summaryRemoved_one": "{{count}} removed",
+  "components.native-chat.memoryUpdated.summaryRemoved_other": "{{count}} removed",
+  "components.native-chat.memoryUpdated.summarySeparator": ", ",
+  "components.native-chat.memoryUpdated.title": "Memory updated",
   "components.native-chat.typedBy.anotherComputer": "another computer",
   "components.native-chat.typedBy.fromVia": "From {{name}} via {{computer}}",
   "components.native-chat.typedBy.fromViaPhone": "From {{name}}, typed on {{phone}} via {{computer}}",
@@ -2804,10 +3408,72 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "components.newWorkspaceCreateSubmit.uncertainCreate": "This workspace may have been created. Check your workspaces before creating another.",
   "components.newWorkspaceCreateSubmit.uncertainFolderCreate": "This worktree may have been created. Check the folder before creating another.",
   "components.smartRailRow.title": "Smart rail",
+  "connection.connectionHealth.checkConnection": "Check your connection",
+  "connection.connectionHealth.connectFailed": "Can't connect",
+  "connection.connectionHealth.connected": "Connected",
+  "connection.connectionHealth.connecting": "Connecting…",
+  "connection.connectionHealth.connectingViaRelay": "Connecting via Relay…",
+  "connection.connectionHealth.desktopUnreachable": "Can't reach desktop",
+  "connection.connectionHealth.disconnected": "Disconnected",
+  "connection.connectionHealth.hostFallback": "Host",
+  "connection.connectionHealth.hostOffline": "{{host}} is offline",
+  "connection.connectionHealth.hostOfflineDetail": "Check it's awake, Orca is running, and you're signed in",
+  "connection.connectionHealth.labelWithHint": "{{label}} — {{hint}}",
+  "connection.connectionHealth.pairingInvalid": "Pairing invalid — re-pair with your desktop",
+  "connection.connectionHealth.rePairDetail": "Re-pair with your desktop",
+  "connection.connectionHealth.reconnecting": "Reconnecting…",
+  "connection.connectionHealth.relayAccessRefreshDetail": "Connect once on {{host}}’s network to refresh Relay access, or re-pair",
+  "connection.connectionHealth.relayAccessRefused": "Relay refused access for {{host}}",
+  "connection.connectionHealth.relayConnectFailed": "Can't connect via Relay",
+  "connection.connectionHealth.relayUnreachable": "Can't reach Relay",
+  "connection.connectionHealth.signInDetail": "Sign in to Orca on your desktop to reconnect",
+  "connection.connectionHealth.signInRequired": "Sign-in required on {{host}}",
+  "connection.connectionHealth.tailscaleHint": "check Tailscale",
   "connection.connectionPathLabel.directLan": "Direct · LAN",
   "connection.connectionPathLabel.directTailscale": "Direct · Tailscale",
   "connection.connectionPathLabel.directViaLan": "Direct via LAN",
   "connection.connectionPathLabel.directViaTailscale": "Direct via Tailscale",
+  "diagnostics.analysis.authRejected": "The desktop rejected this device during authentication.",
+  "diagnostics.analysis.authRejectedNextStep": "Confirm the device is still paired; pair it again if the rejection repeats.",
+  "diagnostics.analysis.beforeBoundary": "Before {{boundary}}: {{likelyCause}}",
+  "diagnostics.analysis.boundaryAppResumed": "the app last resumed",
+  "diagnostics.analysis.boundaryNetworkChanged": "the last network change",
+  "diagnostics.analysis.checkNetworkAndDesktop": "Check the local/VPN network and confirm the desktop is awake.",
+  "diagnostics.analysis.connectedHost": "The connected host",
+  "diagnostics.analysis.directTimeout": "The saved direct endpoint did not answer before the connection timeout.",
+  "diagnostics.analysis.handshakeTimeout": "The endpoint opened, but the encrypted Orca handshake did not finish.",
+  "diagnostics.analysis.handshakeTimeoutNextStep": "Confirm the desktop is running a compatible Orca version and retry.",
+  "diagnostics.analysis.healthy": "Connection is healthy.",
+  "diagnostics.analysis.healthyViaPath": "Connection is healthy via {{path}}.",
+  "diagnostics.analysis.keepOpenRetryAuto": "Keep Orca open; recovery should retry automatically.",
+  "diagnostics.analysis.livenessTimeout": "{{path}} stopped answering authenticated health checks.",
+  "diagnostics.analysis.livenessTimeoutNextStep": "Orca closed the stale session and started recovery.",
+  "diagnostics.analysis.noActionNeeded": "No action needed.",
+  "diagnostics.analysis.pathLanDirect": "LAN/direct",
+  "diagnostics.analysis.pathTailscaleDirect": "Tailscale/direct",
+  "diagnostics.analysis.relayCredentialRefused": "Relay refused this device’s relay credential (close code {{code}}).",
+  "diagnostics.analysis.relayCredentialRefusedNextStep": "Connect once on the desktop's network to refresh Relay access, or re-pair.",
+  "diagnostics.analysis.relayDialBeforeCell": "The Relay dial failed before the cell answered.",
+  "diagnostics.analysis.relayDialClosedNextStep": "Keep Orca open while Relay recovery retries.",
+  "diagnostics.analysis.relayDialClosedRetry": "Relay closed the dial with code {{code}}; recovery will retry.",
+  "diagnostics.analysis.relayHostOffline": "Relay answered, but the desktop is not connected to it (close code {{code}}, host offline).",
+  "diagnostics.analysis.relayHostOfflineNextStep": "Check the desktop is awake, Orca is running, and it is signed in to Orca Cloud.",
+  "diagnostics.analysis.relayPending": "Relay recovery is selected, but no more specific failure is recorded yet.",
+  "diagnostics.analysis.relayPendingNextStep": "Keep this page open while the next recovery event is recorded.",
+  "diagnostics.analysis.relayRecoveryInProgress": "Relay recovery is in progress; keep Orca open while it retries.",
+  "diagnostics.analysis.relayResumeRejected": "Relay rejected the saved resume credential.",
+  "diagnostics.analysis.relaySessionFailed": "The active Relay session closed unexpectedly.",
+  "diagnostics.analysis.relaySessionFailedNextStep": "Orca started Relay recovery; the event history includes the cell close reason.",
+  "diagnostics.analysis.relayUnavailable": "Relay service was temporarily unavailable.",
+  "diagnostics.analysis.relayUnavailableRetry": "Relay service was temporarily unavailable and asked Orca to retry in {{delay}}.",
+  "diagnostics.analysis.relayUnreachable": "The phone could not reach the Relay cell (transport close {{code}}).",
+  "diagnostics.analysis.relayUnreachableNextStep": "Check this phone’s network connection; Relay recovery retries automatically.",
+  "diagnostics.analysis.repairPhone": "Re-pair this phone.",
+  "diagnostics.analysis.suspendedDial": "Connection deadline delivery was delayed; the app may have been suspended.",
+  "diagnostics.analysis.suspendedDialNextStep": "Orca is re-dialing to check the connection. Keep the app open while it retries.",
+  "diagnostics.analysis.tailscaleTimeout": "The saved Tailscale endpoint did not answer before the connection timeout.",
+  "diagnostics.analysis.unknown": "No single failure cause can be determined from the recorded events.",
+  "diagnostics.analysis.unknownNextStep": "Run diagnostics and copy the report again after the next connection attempt.",
   "files.harmony.copiedContent": "Copied file content",
   "files.harmony.emptyOrBinary": "(Empty or binary file)",
   "files.harmony.emptySubtitle": "Pull to refresh or clear filter",
@@ -2823,7 +3489,54 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "files.harmony.shareFile": "Share file",
   "files.harmony.sourceMode": "Source",
   "files.harmony.unableToOpenFile": "Unable to open file",
+  "harmony.automations.agent": "Agent",
+  "harmony.automations.baseBranch": "Base branch (optional)",
+  "harmony.automations.clearFilter": "Clear filters",
+  "harmony.automations.computer": "Computer",
+  "harmony.automations.countSubtitle": "{{enabled}} active · {{total}} scheduled",
+  "harmony.automations.createTitle": "New Automation",
+  "harmony.automations.createdToast": "Automation created",
+  "harmony.automations.defaultName": "Automation",
+  "harmony.automations.deleteTitle": "Delete automation?",
+  "harmony.automations.deletedToast": "Automation deleted",
+  "harmony.automations.edit": "Edit",
+  "harmony.automations.editAutomation": "Edit Automation",
   "harmony.automations.enabled": "Enabled",
+  "harmony.automations.existingWorkspace": "Existing workspace",
+  "harmony.automations.filterAll": "All",
+  "harmony.automations.filterEnabled": "Active",
+  "harmony.automations.filterPaused": "Paused",
+  "harmony.automations.name": "Name",
+  "harmony.automations.namePlaceholder": "Daily PR triage",
+  "harmony.automations.newAutomation": "New automation",
+  "harmony.automations.newWorktree": "New worktree",
+  "harmony.automations.nextRunPrefix": "Next run {{when}}",
+  "harmony.automations.noAutomationsSubtitle": "Create a scheduled automation to run agents automatically.",
+  "harmony.automations.noAutomationsTitle": "No automations",
+  "harmony.automations.noConnectedSubtitle": "Connect to a paired computer to manage its automations.",
+  "harmony.automations.noConnectedTitle": "No connected computers",
+  "harmony.automations.noMatchesSubtitle": "Try a different search or filter.",
+  "harmony.automations.noMatchesTitle": "No matching automations",
+  "harmony.automations.noProjects": "No ready projects found on this computer.",
+  "harmony.automations.noRunsSubtitle": "Tap Run now to trigger a run immediately.",
+  "harmony.automations.noRunsTitle": "No runs yet",
+  "harmony.automations.presetDaily": "Daily 9:00",
+  "harmony.automations.presetHourly": "Hourly",
+  "harmony.automations.presetMondays": "Mondays 9:00",
+  "harmony.automations.presetWeekdays": "Weekdays 9:00",
+  "harmony.automations.project": "Project",
+  "harmony.automations.prompt": "Prompt",
+  "harmony.automations.promptPlaceholder": "Describe what the agent should do on each run…",
+  "harmony.automations.recentRuns": "Recent Runs",
+  "harmony.automations.runNow": "Run now",
+  "harmony.automations.runTriggered": "Run triggered",
+  "harmony.automations.running": "Running…",
+  "harmony.automations.saving": "Saving…",
+  "harmony.automations.scheduleLabel": "Schedule (cron or RRULE)",
+  "harmony.automations.selectProjectFirst": "Select a project first",
+  "harmony.automations.tapToInspectOutput": "Tap to view output",
+  "harmony.automations.title": "Automations",
+  "harmony.automations.updatedToast": "Automation updated",
   "harmony.bots.itemActivity.askedQuestion": "asked a question",
   "harmony.bots.itemActivity.commented": "commented",
   "harmony.bots.itemActivity.created": "created this item",
@@ -3000,6 +3713,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.harmony.viewBotDetails": "View Bot Details & Items",
   "home.harmony.viewChat": "View Chat",
   "home.harmony.workersCount": "{{count}} workers",
+  "home.hostCard.activeCount": "{{count}} active",
+  "home.hostCard.workspaceCount_one": "{{count}} workspace",
+  "home.hostCard.workspaceCount_other": "{{count}} workspaces",
+  "home.hostCard.workspaceListUnavailable": "Workspace list unavailable",
   "home.onboarding.continueHome": "Continue to Home",
   "home.onboarding.enableNotifications": "Enable Notifications",
   "home.onboarding.next": "Next",
@@ -3022,12 +3739,14 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.pairing.connectingVerifying": "Connecting & verifying…",
   "home.pairing.directLan": "Direct · LAN",
   "home.pairing.directRelay": "Direct + Orca Relay",
+  "home.pairing.directTailscale": "Direct · Tailscale",
   "home.pairing.e2eeVerification": "End-to-End Encrypted Verification",
   "home.pairing.fingerprintMatches": "Fingerprint matches, complete pairing",
   "home.pairing.howToBody": "1. Open Orca Desktop on your device\n2. Go to Settings → Mobile\n3. Scan the QR code or copy the Direct pairing code",
   "home.pairing.howToTitle": "How to get a pairing code?",
   "home.pairing.pastePlaceholder": "Pairing code is only used once; saved only after fingerprint verification",
   "home.pairing.pasteTitle": "Paste pairing code or orca://pair link",
+  "home.pairing.runtimeAccessLinkError": "This pairing link is for another Orca client, not Orca Mobile. Generate a Mobile pairing code in Settings → Mobile.",
   "home.pairing.scanFailed": "Scan cancelled or failed",
   "home.pairing.setUp": "Set up",
   "home.pairing.subtitle": "Direct E2EE Pairing",
@@ -3118,6 +3837,43 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.workspaces.unpin": "Unpin",
   "home.workspaces.unpinnedToast": "Workspace unpinned",
   "home.workspaces.workspaceActions": "Workspace actions",
+  "hostCopy.antigravityIdentifyUnreachable": "Could not reach Google to identify the Antigravity account; nothing was saved.",
+  "hostCopy.antigravityKeychainDenied": "Orca was denied access to agy's login in the keychain. Allow it when asked to show or switch accounts.",
+  "hostCopy.antigravityKeychainUnanswered": "The keychain didn't answer. Unlock it and try again.",
+  "hostCopy.antigravityMultipleSignInRequests": "Antigravity started more than one Google sign-in request.",
+  "hostCopy.antigravitySigningInSelectLater": "Antigravity is signing in. Select an account after it finishes.",
+  "hostCopy.claudeUnrenderableContent": "Claude sent content Orca cannot display yet",
+  "hostCopy.commandNotStarted": "The command has not started yet.",
+  "hostCopy.desktopClientSteps": "In Google Cloud Console, open Credentials ({{page}}), choose Create credentials › OAuth client ID › Desktop app, then click Download JSON in the \"OAuth client created\" dialog.",
+  "hostCopy.gitAmInProgress": "Finish or abort the git am in progress before committing.",
+  "hostCopy.googleClientFileDamaged": "This Desktop app client file is damaged. {{steps}}",
+  "hostCopy.googleClientFileNoSecret": "This Desktop app client file has no client secret. Google includes it only in the file you download right after creating a client. {{steps}}",
+  "hostCopy.googleClientFileNotClient": "This isn't a Google client file. {{steps}}",
+  "hostCopy.googleClientFileNotJson": "This isn't a Google client file (it isn't JSON). {{steps}}",
+  "hostCopy.googleClientFileNotOAuth": "This isn't a Google OAuth client file. {{steps}}",
+  "hostCopy.googleClientFileSavedSignIn": "This is a saved Google sign-in, not a client file. Don't share it; Orca signs you in itself. {{steps}}",
+  "hostCopy.googleClientFileServiceAccount": "This is a service-account key, which can't sign a person in. Choose a Desktop app client instead. {{steps}}",
+  "hostCopy.googleClientFileTooLarge": "This file is too large to be a Google client file. {{steps}}",
+  "hostCopy.googleClientFileWebClient": "This is a Web app client. Choose a Desktop app client. {{steps}}",
+  "hostCopy.googleReadinessUnreachable": "Couldn't reach Google.",
+  "hostCopy.googleSignInCancelled": "The Google sign-in was cancelled.",
+  "hostCopy.googleSignInExpired": "The Google sign-in expired. Start again in Orca.",
+  "hostCopy.googleSignInFailed": "The Google sign-in failed. Start again in Orca.",
+  "hostCopy.googleSignInInvalidClient": "Google rejected this app’s client secret. Download the client file again and import it in Orca.",
+  "hostCopy.googleSignInInvalidGrant": "Google says this sign-in was already used or has expired. Start again in Orca.",
+  "hostCopy.googleSignInNetwork": "Orca couldn’t reach Google from this computer. Check your VPN, proxy or HTTPS inspection, then try again.",
+  "hostCopy.googleSignInNoAccount": "Google didn’t say which account signed in. Try again.",
+  "hostCopy.googleSignInNoRefreshToken": "Google didn’t return a lasting sign-in. Try again.",
+  "hostCopy.googleSignInNotStarted": "The Google sign-in did not start.",
+  "hostCopy.googleSignInPortUnavailable": "Orca couldn't open a local port for Google to return to.",
+  "hostCopy.googleSignInRefused": "Google didn’t finish the sign-in. Start again in Orca.",
+  "hostCopy.googleSignInSaveFailed": "Orca couldn’t save the Google account on this computer. Try again.",
+  "hostCopy.mcpServerRemoved": "Orca removed this server. Your next message restarts the chat without it.",
+  "hostCopy.noMergeInProgress": "There is no merge in progress.",
+  "hostCopy.orcaAccountOrgNotApproved": "This device is managed by your organization. Sign in with an account belonging to an approved organization.",
+  "hostCopy.orcaAccountOrgPolicyInvalid": "This device has an invalid organization policy ({{error}}). Contact your IT administrator.",
+  "hostCopy.piDialogTooLarge": "Pi requested a dialog that was too large or exceeded the open dialog limit, so Orca cancelled it.",
+  "hostCopy.transcriptUnavailable": "Transcript unavailable",
   "hostScreen.hostBottomBar.search": "Search",
   "hostScreen.workspaceOptionsSheet.localLinux": "Local Linux",
   "hostScreen.workspaceOptionsSheet.localMac": "Local Mac",
@@ -3247,6 +4003,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "mcp.harmony.toolsCount": "{{count}} tools",
   "newWorkspace.createdSetupReview.changedAgain": "Setup didn't run: this workspace's orca.yaml changed again since you reviewed it.",
   "newWorkspace.createdSetupReview.runFailed": "Could not start setup.",
+  "newWorkspace.errors.chooseSetupScript": "Choose whether to run the setup script.",
+  "newWorkspace.errors.connectBeforeCreate": "Connect {{repo}} before creating a workspace.",
+  "newWorkspace.errors.projectUnavailableOnHost": "This item's project isn't available on this host.",
+  "newWorkspace.errors.selectedAgentDisabled": "Selected agent is disabled. Choose an enabled agent before creating.",
   "platform.auth.cancelled": "Authentication cancelled",
   "platform.auth.failed": "Authentication failed ({{code}})",
   "platform.auth.noMethods": "No authentication methods available",
@@ -3371,6 +4131,13 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "pullRequest.prActionsState.methodMerge": "Create merge commit",
   "pullRequest.prActionsState.methodRebase": "Rebase and merge",
   "pullRequest.prActionsState.methodSquash": "Squash and merge",
+  "pullRequest.reviewersSection.approved": "Approved",
+  "pullRequest.reviewersSection.changesRequested": "Changes requested",
+  "pullRequest.reviewersSection.commented": "Commented",
+  "pullRequest.reviewersSection.dismissed": "Dismissed",
+  "pullRequest.reviewersSection.pending": "Pending",
+  "pullRequest.reviewersSection.requested": "Requested",
+  "pullRequest.reviewersSection.reviewed": "Reviewed",
   "queueBatch.changed": "The queue changed. Check the latest messages and try again.",
   "queueBatch.command": "Queued slash commands must be sent on their own.",
   "queueBatch.editing": "Finish editing the queued message before sending the queue.",
@@ -3384,6 +4151,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "queueBatch.unavailable": "Wait for the conversation to be ready before sending the queue.",
   "queueBatch.working": "Wait for the agent to finish before sending the queue.",
   "session.accessoryKeys.control": "Control",
+  "session.agentLaunch.reservationTaken": "Couldn't start the agent. Try again.",
+  "session.agentLaunch.startFailed": "Couldn't start the agent.",
+  "session.agentLaunch.tabClosed": "The agent's tab was closed, so the agent was stopped.",
+  "session.agentLaunch.unconfirmed": "Couldn't confirm the agent started. Check the workspace before trying again.",
   "session.aiVaultResumeLaunch.createFailed": "Failed to create terminal",
   "session.aiVaultResumeLaunch.inputLocked": "Terminal input is locked",
   "session.aiVaultResumeLaunch.sendFailed": "Failed to send resume command",
@@ -3451,7 +4222,12 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.failure.agentNotSignedIn": "Sign in to {{agent}}.",
   "session.failure.agentStarting": "The agent is still starting.",
   "session.failure.agentStillWorking": "The agent is still working.",
+  "session.failure.agentSwitchDropsApprovals": "{{targetAgent}} can't ask before it acts, so this chat stays on {{agent}} while it asks for approval.",
+  "session.failure.agentSwitchFailed": "Couldn't switch agents, so this chat stays on {{agent}}.",
+  "session.failure.agentSwitchNoAccount": "Couldn't switch to {{targetAgent}}: it isn't signed in here. Sign in to {{targetAgent}}, then send this message again. This chat is still on {{agent}}.",
+  "session.failure.agentSwitchUnavailable": "{{targetAgent}} isn't available on the computer running this chat, so this chat stays on {{agent}}. Install {{targetAgent}} there or pick another agent.",
   "session.failure.answerUnconfirmed": "Your answer was recorded but the agent did not confirm it.",
+  "session.failure.antigravityAuthUnreachable": "Antigravity couldn't reach Google to verify your sign-in.",
   "session.failure.antigravityNotSignedIn": "Antigravity isn't signed in. Sign in under Settings → Accounts → Antigravity. Then send your message again.",
   "session.failure.antigravitySystemNotSignedIn": "Antigravity isn't signed in. Sign in by running `agy` on the computer running this chat, then send your message again.",
   "session.failure.argumentsMissingValue": "Saved Arguments need a value for {{option}}.",
@@ -3502,7 +4278,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.failure.compactionFailed": "Compaction failed.",
   "session.failure.compactionFailedQuoted": "Compaction failed: {{detail}}.",
   "session.failure.compactionUnconfirmed": "Compaction completion is unconfirmed.",
-  "session.failure.conversationOpenElsewhere": "Codex is still holding this conversation open. Try again in a moment, or close other Codex terminals.",
+  "session.failure.conversationOpenElsewhere": "Another Codex window, terminal or chat has this conversation open. Close it there and try again.",
   "session.failure.conversationOpenInTerminal": "{{agent}} is already running this conversation in another terminal. Quit {{agent}} there or close that terminal to continue here.",
   "session.failure.couldNotRestart": "{{agent}} couldn't restart.",
   "session.failure.couldNotStart": "{{agent}} couldn't start.",
@@ -3528,6 +4304,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.failure.launchPreparationFailed": "Orca couldn't prepare {{agent}} to start on the computer running this chat.",
   "session.failure.managedAccountEnvOverride": "This Claude launch sets its own Anthropic sign-in variables. Remove them to use a managed Claude account.",
   "session.failure.managedAccountUnsupported": "While a Claude account is added in WSL, Claude chats need a Windows Claude account.",
+  "session.failure.mcpServerFailed": "The {{server}} MCP server failed to connect. Reconnect it or remove it.",
   "session.failure.modelNotSelected": "{{agent}} has no model selected. Check your model selection and {{agent}} sign-in, then send again.",
   "session.failure.modelUnavailable": "{{agent}} couldn't use {{detail}}. Pick another model and send again.",
   "session.failure.modelUnavailableUpdate": "{{agent}} couldn't use {{detail}}. Update {{agent}} to {{minimumVersion}} or later to keep it after a restart, or pick another model and send again.",
@@ -3535,6 +4312,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.failure.notDelivered": "This message was not delivered.",
   "session.failure.notDeliveredSendAgain": "This message was not delivered. Send it again to continue.",
   "session.failure.notSignedIn": "{{agent}} is not signed in.",
+  "session.failure.permissionCheckUnavailable": "{{agent}} couldn't check tool permissions. Some actions did not run. You can continue in this chat.",
   "session.failure.pluginInputRequired": "{{agent}} stopped because the \"{{plugin}}\" plugin is waiting for input in a terminal pane. Disable the plugin for chat sessions, or run the task in a {{agent}} terminal.",
   "session.failure.previousExitUnverifiable": "Couldn't stop {{agent}} from before.",
   "session.failure.providerExitedAnswer": "{{agent}} has stopped, so your answer was not sent. Send a message to continue.",
@@ -3564,6 +4342,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.failure.sendToTryAgain": "Send your message to try again.",
   "session.failure.sessionBackendChanged": "Antigravity is signed in differently now, so this chat continues in a new conversation that includes its earlier messages.",
   "session.failure.sessionNotRestored": "{{agent}} couldn't reopen its earlier session, so this chat continues in a new one. {{agent}} doesn't remember the earlier messages.",
+  "session.failure.sessionReplacedForMcpServers": "This chat's saved conversation may have an outdated MCP server setup, so it continues in a new conversation with its earlier messages.",
   "session.failure.sessionRestoredWithHistory": "{{agent}} couldn't reopen its earlier session, so this chat continues in a new conversation that includes its earlier messages.",
   "session.failure.signInFirst": "Sign in first.",
   "session.failure.signInThenRunCommand": "Sign in, then run /{{command}} again.",
@@ -3605,6 +4384,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.markdown.share": "Share",
   "session.markdown.shareCode": "Share code",
   "session.markdown.shareMessage": "Share message",
+  "session.nativeChatCliFork.continueInTerminal": "Continue in terminal",
   "session.quickCommandLaunch.defaultLabel": "Quick command",
   "session.quickCommandLaunch.inserted": "{{label}} inserted",
   "session.screen.agentHistory": "Agent history",
@@ -3805,6 +4585,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.writeNotice.ownerUnproven": "The previous agent in this chat may still be running.",
   "session.writeNotice.pendingWork": "Wait for pending work and messages to finish before using this command.",
   "session.writeNotice.pickDropsApprovals": "That agent can't ask before it acts, and this chat asks for approval, so the chat stays on its agent.",
+  "session.writeNotice.pickUnavailable": "That agent isn't available on the computer running this chat, so this chat stays on its agent. Install it there or pick another agent.",
   "session.writeNotice.promptPending": "The agent is waiting for an answer to a question or approval.",
   "session.writeNotice.questionChanged": "This question was already answered or has changed.",
   "session.writeNotice.queueTooLarge": "Too much text is waiting in the queue.",
@@ -3837,7 +4618,9 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.writeNotice.waitForCommand": "Wait for the /compact or /clear to finish.",
   "session.writeNotice.waitForStart": "Wait for the agent to finish starting.",
   "session.writeNotice.waitForTurn": "Wait for the agent to finish responding, or stop it.",
+  "session.writeNotice.waitForWorkerTask": "Try again after that task ends.",
   "session.writeNotice.waitMoment": "Wait a moment.",
+  "session.writeNotice.workerTaskOpen": "This chat still has an open worker task.",
   "settings.appearance.language.footer": "Permission prompts use the device language.",
   "settings.appearance.language.heading": "Language",
   "settings.appearance.language.systemWithCurrent": "System ({{language}})",
@@ -3845,6 +4628,14 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.appearance.theme.heading": "Theme",
   "settings.appearance.theme.light": "Light",
   "settings.appearance.theme.system": "System",
+  "settings.browserSettingsScreen.askEachTime": "Ask each time",
+  "settings.browserSettingsScreen.askHint": "Pick a browser or copy the link",
+  "settings.browserSettingsScreen.desktopBrowser": "Orca browser on desktop",
+  "settings.browserSettingsScreen.desktopHint": "Streamed from your computer",
+  "settings.browserSettingsScreen.openLinks": "Open links",
+  "settings.browserSettingsScreen.phoneBrowser": "Phone browser",
+  "settings.browserSettingsScreen.phoneHint": "Safari, Chrome or another app",
+  "settings.browserSettingsScreen.title": "Browser",
   "settings.harmony.about.appName": "PodPilot",
   "settings.harmony.about.baseline": "Baseline {{baseline}}",
   "settings.harmony.about.bundleNameLabel": "Bundle Name",
@@ -3864,6 +4655,12 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.about.whatsNewEmpty": "No release notes available for this build.",
   "settings.harmony.about.whatsNewTitle": "What's New (v{{version}})",
   "settings.harmony.appearance.displayAndLanguage": "Display & Language",
+  "settings.harmony.defaultAgentView.chatSubtitle": "Read formatted messages and code.",
+  "settings.harmony.defaultAgentView.chatTitle": "Chat UI",
+  "settings.harmony.defaultAgentView.footer": "Opens agent sessions in the selected view by default. You can switch anytime from the session header.",
+  "settings.harmony.defaultAgentView.title": "Default Agent View",
+  "settings.harmony.defaultAgentView.tuiSubtitle": "Control the agent in the terminal.",
+  "settings.harmony.defaultAgentView.tuiTitle": "TUI",
   "settings.harmony.demoMode.bannersBody": "• Connected-device toasts, offline status banners, local notifications, and Live View cards are suppressed while Demo Mode is active.",
   "settings.harmony.demoMode.clearFilter": "Clear",
   "settings.harmony.demoMode.effectsSection": "What Gets Masked",
@@ -3933,8 +4730,11 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.diagnostics.troubleshootingBody": "• Tailscale endpoints use 100.64.0.0/10 (100.x.x.x) or MagicDNS (*.ts.net). Discover or verify them under Device Connection Settings.\n• Auto mode tries Direct LAN → Private Mesh / Tailscale → Orca Relay and probes direct return when on Relay.",
   "settings.harmony.diagnostics.troubleshootingTitle": "Tailscale / Relay Troubleshooting",
   "settings.harmony.menu.about": "About",
+  "settings.harmony.menu.chatUi": "Chat",
+  "settings.harmony.menu.defaultAgentView": "Default Agent View",
   "settings.harmony.menu.demoModeSubtitle": "Mask device names, IPs & filter private sessions for screenshots",
   "settings.harmony.menu.demoModeTitle": "Demo Mode",
+  "settings.harmony.menu.devicesAndWorkspaces": "Devices & Workspaces",
   "settings.harmony.menu.diagnosticsSubtitle": "Send feedback, export logs, inspect connections & Live View lab",
   "settings.harmony.menu.diagnosticsTitle": "Feedback & Diagnostics",
   "settings.harmony.menu.general": "General",
@@ -3944,13 +4744,21 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.menu.off": "Off",
   "settings.harmony.menu.on": "On",
   "settings.harmony.menu.securityAndDiagnostics": "Security & Diagnostics",
+  "settings.harmony.menu.securityAndSupport": "Security & Support",
   "settings.harmony.menu.securitySubtitle": "Require biometric/PIN before sensitive actions",
   "settings.harmony.menu.securityTitle": "Security & Biometrics",
   "settings.harmony.menu.tailscaleConnected": "Connected",
   "settings.harmony.menu.tailscaleNotConnected": "Not connected",
   "settings.harmony.menu.tailscaleSubtitle": "Sign in once to reach all devices on your Tailnet",
+  "settings.harmony.notifications.channelBadge": "Badge",
+  "settings.harmony.notifications.channelBanner": "Banner",
+  "settings.harmony.notifications.channelLockScreen": "Lock screen",
+  "settings.harmony.notifications.channelMaster": "Master",
+  "settings.harmony.notifications.channelState": "{{label}}: {{state}}",
+  "settings.harmony.notifications.channelsPartiallyDisabled": "Some system alert channels are disabled; banner or lock-screen alerts may be hidden.",
   "settings.harmony.notifications.deliveryRules": "Delivery Rules",
   "settings.harmony.notifications.disabled": "Notifications disabled",
+  "settings.harmony.notifications.enableBannerLockScreenHint": "Enable Banner and Lock screen notifications so approval and completion alerts surface reliably.",
   "settings.harmony.notifications.enableNotifications": "Enable Notifications",
   "settings.harmony.notifications.enabled": "Notifications enabled",
   "settings.harmony.notifications.liveViewCapability": "Live View Capability",
@@ -4012,9 +4820,53 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "settings.harmony.terminal.visibleKeys": "Visible Terminal Keys",
   "settings.menuItems.about": "About",
   "settings.menuItems.appearance": "Appearance",
+  "settings.menuItems.chat": "Chat",
   "settings.menuItems.notifications": "Notifications",
   "settings.menuItems.terminal": "Terminal",
+  "settings.nativeChatText.font": "Font",
+  "settings.nativeChatText.fontMono": "Monospace",
+  "settings.nativeChatText.fontMonoSubtitle": "Same as code",
+  "settings.nativeChatText.fontSerif": "Serif",
+  "settings.nativeChatText.fontSystem": "System",
+  "settings.nativeChatText.footer": "Pinch to resize text in chat.",
+  "settings.nativeChatText.heading": "Text",
+  "settings.nativeChatText.lineSpacing": "Line spacing",
+  "settings.nativeChatText.reset": "Reset text settings",
+  "settings.nativeChatText.size": "Text size",
+  "settings.nativeChatText.spacingCompact": "Compact",
+  "settings.nativeChatText.spacingDefault": "Default",
+  "settings.nativeChatText.spacingRelaxed": "Relaxed",
+  "settings.notificationDisplayTest.description": "Test push delivery, or a local notification when push is unavailable.",
+  "settings.notificationDisplayTest.disabled": "Notifications are turned off in Orca. Enable notifications and try again.",
+  "settings.notificationDisplayTest.localBody": "Local notification test from this phone.",
+  "settings.notificationDisplayTest.localScheduled": "{{reason}} Local test scheduled. Check for the notification. This checks display only; it does not verify agent alert delivery.",
+  "settings.notificationDisplayTest.localTitle": "Test notification",
+  "settings.notificationDisplayTest.osDisabled": "Notifications are turned off in system settings. Allow notifications and try again.",
+  "settings.notificationDisplayTest.sendButton": "Send test notification",
+  "settings.notificationDisplayTest.sendFailed": "Could not send push test.",
+  "settings.notificationDisplayTest.sending": "Sending…",
+  "settings.notificationDisplayTest.troubleReceivingAlerts": "Having trouble receiving alerts?",
+  "settings.voiceSettingsScreen.autoMode": "Auto",
+  "settings.voiceSettingsScreen.autoModeHint": "Tap to start and stop; hold the shortcut on the computer",
+  "settings.voiceSettingsScreen.dictation": "Dictation",
+  "settings.voiceSettingsScreen.dictationOffFooter": "Talk instead of typing in chats and terminals.",
+  "settings.voiceSettingsScreen.holdMode": "Hold",
+  "settings.voiceSettingsScreen.holdModeHint": "Talk while you hold",
+  "settings.voiceSettingsScreen.mode": "Mode",
+  "settings.voiceSettingsScreen.title": "Voice",
+  "settings.voiceSettingsScreen.toggleMode": "Toggle",
+  "settings.voiceSettingsScreen.toggleModeHint": "Tap to start, tap again to stop",
+  "settings.voiceTranscribeOn.automatic": "Automatic",
+  "settings.voiceTranscribeOn.computer": "Computer",
+  "settings.voiceTranscribeOn.footer": "Automatic uses this phone when it can.",
+  "settings.voiceTranscribeOn.heading": "Transcribe on",
+  "settings.voiceTranscribeOn.phone": "This phone",
+  "settings.voiceTranscribeOn.phoneReady": "Ready on this phone",
   "sidebar.cardSlot.working": "Working",
+  "sourceControl.commitDetail.files_one": "{{count}} file",
+  "sourceControl.commitDetail.files_other": "{{count}} files",
+  "sourceControl.harmony.binaryDiff": "Binary file changed (text diff unavailable)",
+  "sourceControl.harmony.binaryImageDiff": "Image file changed (binary diff)",
   "sourceControl.harmony.cleanSubtitle": "No uncommitted changes. Pull to refresh.",
   "sourceControl.harmony.cleanTitle": "Working tree clean",
   "sourceControl.harmony.commit": "Commit",
@@ -4026,9 +4878,12 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "sourceControl.harmony.stageFile": "Stage file",
   "sourceControl.harmony.staged": "Staged",
   "sourceControl.harmony.title": "Source Control",
+  "sourceControl.harmony.tooLargeDiff": "Diff is too large to display on device",
+  "sourceControl.harmony.tooLargeDiffWithSize": "Diff is too large to display ({{size}})",
   "sourceControl.harmony.unstage": "Unstage",
   "sourceControl.harmony.unstageFile": "Unstage file",
   "sourceControl.harmony.unstaged": "Unstaged",
+  "sourceControl.hubTab.mergeRequest": "Merge request",
   "tasks.comments.empty": "No comments yet",
   "tasks.comments.member": "Member",
   "tasks.comments.post": "Post Comment",
@@ -4145,8 +5000,52 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "tasks.hostedMerge.confirmGitLabMerge": "Merge merge request #{{number}}?",
   "tasks.hostedMerge.confirmGitLabRebase": "Rebase and merge merge request #{{number}}?",
   "tasks.hostedMerge.confirmGitLabSquash": "Squash and merge merge request #{{number}}?",
+  "tasks.hostedReview.base": "base",
+  "tasks.hostedReview.closeIssueConfirm": "Close Issue #{{number}}?",
+  "tasks.hostedReview.closeIssueTitle": "Close Issue",
+  "tasks.hostedReview.closeMergeRequestTitle": "Close Merge Request",
+  "tasks.hostedReview.closeMrConfirm": "Close MR #{{number}}?",
+  "tasks.hostedReview.closeMrLabel": "Close MR",
+  "tasks.hostedReview.closePrConfirm": "Close PR #{{number}}?",
+  "tasks.hostedReview.closePrLabel": "Close PR",
+  "tasks.hostedReview.closePullRequestTitle": "Close Pull Request",
+  "tasks.hostedReview.noReviewers": "No reviewers",
+  "tasks.hostedReview.priorityUrgent": "Urgent",
+  "tasks.hostedReview.reopenIssueConfirm": "Reopen Issue #{{number}}?",
+  "tasks.hostedReview.reopenIssueTitle": "Reopen Issue",
+  "tasks.hostedReview.reopenMergeRequestTitle": "Reopen Merge Request",
+  "tasks.hostedReview.reopenMrConfirm": "Reopen MR #{{number}}?",
+  "tasks.hostedReview.reopenMrLabel": "Reopen MR",
+  "tasks.hostedReview.reopenPrConfirm": "Reopen PR #{{number}}?",
+  "tasks.hostedReview.reopenPrLabel": "Reopen PR",
+  "tasks.hostedReview.reopenPullRequestTitle": "Reopen Pull Request",
+  "tasks.hostedReview.unknownHead": "unknown head",
+  "tasks.itemFieldEditors.none": "None",
+  "tasks.itemMapping.gitlabTodoAction.approvalRequired": "approval required",
+  "tasks.itemMapping.gitlabTodoAction.assigned": "assigned",
+  "tasks.itemMapping.gitlabTodoAction.buildFailed": "build failed",
+  "tasks.itemMapping.gitlabTodoAction.directlyAddressed": "directly addressed",
+  "tasks.itemMapping.gitlabTodoAction.marked": "marked",
+  "tasks.itemMapping.gitlabTodoAction.memberAccessRequested": "member access requested",
+  "tasks.itemMapping.gitlabTodoAction.mentioned": "mentioned",
+  "tasks.itemMapping.gitlabTodoAction.mergeTrainRemoved": "merge train removed",
+  "tasks.itemMapping.gitlabTodoAction.okToMerge": "ok to merge",
+  "tasks.itemMapping.gitlabTodoAction.reviewRequested": "review requested",
+  "tasks.itemMapping.gitlabTodoAction.reviewSubmitted": "review submitted",
+  "tasks.itemMapping.gitlabTodoAction.unmergeable": "unmergeable",
+  "tasks.itemMapping.status.locked": "Locked",
+  "tasks.itemMapping.status.restricted": "Restricted",
+  "tasks.itemMapping.target.gitlabTodo": "GitLab todo",
+  "tasks.jiraFilters.reported": "Reported",
+  "tasks.options.all": "All",
+  "tasks.options.closedState": "Closed",
+  "tasks.options.mergedState": "Merged",
+  "tasks.options.myIssues": "My Issues",
+  "tasks.options.openState": "Open",
+  "tasks.projectDetailDrawer.issue": "Issue",
   "tasks.reviewerLinear.issues": "Issues",
   "tasks.reviewerLinear.unassigned": "Unassigned",
+  "tasks.row.draft": "Draft",
   "tasks.workspaceOptions.customize": "Customize",
   "tasks.workspaceOptions.hide": "Hide",
   "tasks.workspaceOptions.noReposOnHost": "No Git repositories found on this device",
@@ -4263,6 +5162,14 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "terminal.panels.noMatchingSessions": "No matching sessions",
   "terminal.panels.noQuickCommands": "No quick commands yet.",
   "terminal.panels.oldest": "Oldest",
+  "terminal.panels.predictiveEchoAlways": "Always",
+  "terminal.panels.predictiveEchoAutoHighLatency": "Auto (High Latency)",
+  "terminal.panels.predictiveEchoOff": "Off",
+  "terminal.panels.predictiveEchoStyleDim": "Dim",
+  "terminal.panels.predictiveEchoStyleNone": "None",
+  "terminal.panels.predictiveEchoStyleTitle": "Unconfirmed Text Style",
+  "terminal.panels.predictiveEchoStyleUnderline": "Underline",
+  "terminal.panels.predictiveEchoTitle": "Predictive Local Echo",
   "terminal.panels.projectOnly": "Project",
   "terminal.panels.promptPlaceholder": "Prompt",
   "terminal.panels.quickActions": "Quick command actions",
@@ -4372,6 +5279,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "worktree.agentRowDisplay.unverifiable": "No recent update",
   "worktree.agentRowDisplay.waiting": "Waiting for input",
   "worktree.agentRowDisplay.working": "Working",
+  "worktree.desktopWslHostNotice.distroHost": "WSL distro {{distro}}",
   "worktree.workspaceListSections.all": "All",
   "worktree.workspaceListSections.closed": "Closed",
   "worktree.workspaceListSections.done": "Done",

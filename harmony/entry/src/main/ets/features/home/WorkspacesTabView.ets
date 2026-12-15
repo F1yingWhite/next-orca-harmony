@@ -15,7 +15,14 @@ import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { showConfirmDialog, showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
-import { OrcaGroupedCard, OrcaStatusPill } from '../../ui/OrcaPrimitives';
+import { orcaImmersiveSurface, orcaPointLight } from '../../ui/OrcaImmersiveLight';
+import {
+  OrcaGroupedCard,
+  OrcaPrimaryButton,
+  OrcaStatusPill,
+  OrcaTextField
+} from '../../ui/OrcaPrimitives';
+import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
 import { normalizeOrcaLiveState, OrcaActivityPill } from '../../ui/OrcaStatusIndicator';
 import {
   OrcaIconSize,
@@ -30,6 +37,7 @@ import {
   safeBottomInset
 } from '../../ui/OrcaTheme';
 import { EmptyStateView, OfflineBanner, SectionHeaderView, StatusDot } from '../../ui/StatusViews';
+import { ExtendedWorkspacesGroupBy, workspacesGroupByStore } from './WorkspacesFilterSheet';
 
 const EMPTY_COMPUTER_CARD: ComputerCard = {
   id: '',
@@ -49,6 +57,38 @@ const EMPTY_COMPUTER_CARD: ComputerCard = {
 interface WorkspaceNavEntry {
   hostId: string;
   workspaceId: string;
+}
+
+interface WorkspaceCustomSection {
+  key: string;
+  title: string;
+  items: WorkspaceCardItem[];
+}
+
+function workspaceCardNeedsYou(card: ComputerCard): boolean {
+  if (card.state === 'waiting' || card.state === 'blocked' || card.state === 'permission' || card.state === 'needs-you') {
+    return true;
+  }
+  for (let i = 0; i < card.agents.length; i++) {
+    const s = card.agents[i].state;
+    if (s === 'waiting' || s === 'blocked' || s === 'permission' || s === 'needs-you') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function workspaceCardIsActive(card: ComputerCard): boolean {
+  if (card.active || card.state === 'working' || card.state === 'monitoring' || card.state === 'active') {
+    return true;
+  }
+  for (let i = 0; i < card.agents.length; i++) {
+    const s = card.agents[i].state;
+    if (s === 'working' || s === 'monitoring' || s === 'active') {
+      return true;
+    }
+  }
+  return false;
 }
 
 @ComponentV2
@@ -141,6 +181,10 @@ struct WorkspaceCardItemView {
   @Param isFocused: boolean = false;
   @Event onOpenWorkspace: (hostId: string, workspaceId: string, pane: string) => void = () => {};
   @Event onOpenFiles: (hostId: string, workspaceId: string, title: string) => void = () => {};
+  @Event onOpenSourceControl: (hostId: string, workspaceId: string, title: string) => void = () => {};
+  @Event onRename: (hostId: string, card: ComputerCard) => void = () => {};
+  @Event onSleep: (hostId: string, card: ComputerCard) => void = () => {};
+  @Event onCopyPath: (card: ComputerCard) => void = () => {};
   @Event onArchive: (hostId: string, card: ComputerCard) => void = () => {};
   @Event onTogglePin: (hostId: string, card: ComputerCard) => void = () => {};
 
@@ -240,6 +284,32 @@ struct WorkspaceCardItemView {
         .onClick(() => this.onTogglePin(this.hostId, this.card))
 
       MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil'))
+          .fontSize(OrcaIconSize.LG)
+          .fontColor([$r('app.color.orca_foreground')]),
+        content: 'Rename'
+      })
+        .onClick(() => this.onRename(this.hostId, this.card))
+
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.moon'))
+          .fontSize(OrcaIconSize.LG)
+          .fontColor([$r('app.color.orca_foreground')]),
+        content: 'Sleep'
+      })
+        .onClick(() => this.onSleep(this.hostId, this.card))
+
+      if (this.card.path) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.doc_text'))
+            .fontSize(OrcaIconSize.LG)
+            .fontColor([$r('app.color.orca_foreground')]),
+          content: 'Copy path'
+        })
+          .onClick(() => this.onCopyPath(this.card))
+      }
+
+      MenuItem({
         symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder'))
           .fontSize(OrcaIconSize.LG)
           .fontColor([$r('app.color.orca_foreground')]),
@@ -248,6 +318,18 @@ struct WorkspaceCardItemView {
         .onClick(() => {
           this.onOpenFiles(this.hostId, this.card.id, this.card.title);
         })
+
+      if (!this.card.isFolder) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_triangle_merge'))
+            .fontSize(OrcaIconSize.LG)
+            .fontColor([$r('app.color.orca_foreground')]),
+          content: t('sourceControl.harmony.title')
+        })
+          .onClick(() => {
+            this.onOpenSourceControl(this.hostId, this.card.id, this.card.title);
+          })
+      }
 
       MenuItem({
         symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.archivebox'))
@@ -386,6 +468,24 @@ struct WorkspaceCardItemView {
               .backgroundColor($r('app.color.orca_accent'))
             }
 
+            if (this.card.host && this.card.host !== this.hostName) {
+              Row({ space: OrcaSpacing.XS }) {
+                SymbolGlyph($r('sys.symbol.link'))
+                  .fontSize(10)
+                  .fontColor([$r('app.color.orca_muted')])
+                Text(this.store.maskText(this.card.host))
+                  .fontSize($r('app.float.orca_badge_size'))
+                  .fontColor($r('app.color.orca_muted'))
+                  .flexShrink(1)
+                  .maxLines(1)
+                  .constraintSize({ maxWidth: 120 })
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM, top: 3, bottom: 3 })
+              .borderRadius(OrcaRadius.PILL)
+              .backgroundColor($r('app.color.orca_accent'))
+            }
+
             if (this.showDeviceBadge && this.store.catalogStore.hosts.length > 1) {
               Row({ space: OrcaSpacing.XS }) {
                 Image($r('app.media.orca_laptop'))
@@ -490,7 +590,7 @@ struct WorkspaceCardItemView {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        Button({ type: ButtonType.Circle }) {
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
             .fontSize(OrcaIconSize.LG)
             .fontWeight(FontWeight.Medium)
@@ -499,9 +599,7 @@ struct WorkspaceCardItemView {
           .width(OrcaTouch.ICON_BUTTON)
           .height(OrcaTouch.ICON_BUTTON)
           .padding(0)
-          .backgroundColor($r('app.color.orca_button_secondary_bg'))
-          .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-          .border({ width: 0.5, color: $r('app.color.orca_border') })
+          .attributeModifier(orcaImmersiveSurface('control', true, 'pill'))
           .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
           .accessibilityText(t('home.workspaces.workspaceActions'))
           .bindMenu(this.workspaceMenu())
@@ -542,6 +640,9 @@ struct WorkspaceCardItemView {
     })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
     .hoverEffect(HoverEffect.Highlight)
+    .attributeModifier(
+      this.cardNeedsYouCount() > 0 ? orcaPointLight('row', 'needs_you') : orcaPointLight('row')
+    )
     .onHover((isHover: boolean) => {
       this.hovered = isHover;
     })
@@ -565,6 +666,11 @@ export struct WorkspacesTabView {
 
   @Local private refreshing: boolean = false;
   @Local private focusedIndex: number = -1;
+  @Local private renameSheetOpen: boolean = false;
+  @Local private renameHostId: string = '';
+  @Local private renameCard: ComputerCard | null = null;
+  @Local private renameDraft: string = '';
+  @Local private renameBusy: boolean = false;
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
   private readonly listScroller: Scroller = new Scroller();
@@ -588,9 +694,79 @@ export struct WorkspacesTabView {
   }
 
   @Computed
+  get effectiveGroupBy(): ExtendedWorkspacesGroupBy {
+    if (this.hasSearchQuery) {
+      return 'recent';
+    }
+    const storeGroupBy = this.store.catalogStore.workspacesFilterState.groupBy;
+    if (storeGroupBy === 'recent' && (workspacesGroupByStore.mode === 'repo' || workspacesGroupByStore.mode === 'status')) {
+      return workspacesGroupByStore.mode;
+    }
+    return storeGroupBy;
+  }
+
+  @Computed
   get useFlatRecentList(): boolean {
-    const filterState = this.store.catalogStore.workspacesFilterState;
-    return filterState.groupBy === 'recent' || this.hasSearchQuery;
+    return this.effectiveGroupBy === 'recent';
+  }
+
+  @Computed
+  get useCustomGroupedSections(): boolean {
+    return this.effectiveGroupBy === 'repo' || this.effectiveGroupBy === 'status';
+  }
+
+  @Computed
+  get customSections(): WorkspaceCustomSection[] {
+    const items = this.store.catalogStore.recentWorkspaces;
+    if (this.effectiveGroupBy === 'repo') {
+      const map: Map<string, WorkspaceCardItem[]> = new Map();
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i];
+        const repoLabel = entry.card.repo
+          ? entry.card.repo
+          : (entry.card.isFolder ? t('home.workspaces.folder') : 'Other');
+        const bucket = map.get(repoLabel);
+        if (bucket) {
+          bucket.push(entry);
+        } else {
+          map.set(repoLabel, [entry]);
+        }
+      }
+      const keys = Array.from(map.keys()).sort((a: string, b: string) => a.localeCompare(b));
+      const sections: WorkspaceCustomSection[] = [];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        sections.push({ key: `repo:${k}`, title: k, items: map.get(k) ?? [] });
+      }
+      return sections;
+    }
+    if (this.effectiveGroupBy === 'status') {
+      const needsYou: WorkspaceCardItem[] = [];
+      const active: WorkspaceCardItem[] = [];
+      const idle: WorkspaceCardItem[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i];
+        if (workspaceCardNeedsYou(entry.card)) {
+          needsYou.push(entry);
+        } else if (workspaceCardIsActive(entry.card)) {
+          active.push(entry);
+        } else {
+          idle.push(entry);
+        }
+      }
+      const sections: WorkspaceCustomSection[] = [];
+      if (needsYou.length > 0) {
+        sections.push({ key: 'status:needs-you', title: 'Needs you', items: needsYou });
+      }
+      if (active.length > 0) {
+        sections.push({ key: 'status:active', title: t('home.workspaces.active'), items: active });
+      }
+      if (idle.length > 0) {
+        sections.push({ key: 'status:idle', title: 'Idle', items: idle });
+      }
+      return sections;
+    }
+    return [];
   }
 
   @Computed
@@ -605,7 +781,7 @@ export struct WorkspacesTabView {
 
   @Computed
   get hasAnyCards(): boolean {
-    if (this.useFlatRecentList) {
+    if (this.useFlatRecentList || this.useCustomGroupedSections) {
       return this.store.catalogStore.recentWorkspaces.length > 0;
     }
     for (const grp of this.store.catalogStore.workspaceGroups) {
@@ -636,6 +812,12 @@ export struct WorkspacesTabView {
       for (const item of this.store.catalogStore.recentWorkspaces) {
         entries.push({ hostId: item.hostId, workspaceId: item.card.id });
       }
+    } else if (this.useCustomGroupedSections) {
+      for (const section of this.customSections) {
+        for (const item of section.items) {
+          entries.push({ hostId: item.hostId, workspaceId: item.card.id });
+        }
+      }
     } else {
       for (const group of this.visibleGroups) {
         for (const card of group.flatCards) {
@@ -660,6 +842,16 @@ export struct WorkspacesTabView {
       return 0;
     }
     let offset = 0;
+    if (this.useCustomGroupedSections) {
+      const sections = this.customSections;
+      for (let i = 0; i < sections.length; i++) {
+        offset += sections[i].items.length;
+        if (flatIdx < offset) {
+          return i;
+        }
+      }
+      return -1;
+    }
     const groups = this.visibleGroups;
     for (let i = 0; i < groups.length; i++) {
       offset += groups[i].flatCards.length;
@@ -699,12 +891,17 @@ export struct WorkspacesTabView {
     }
   }
 
-  private async openWorkspace(hostId: string, workspaceId: string, pane: string = ''): Promise<void> {
+  private async openWorkspace(
+    hostId: string,
+    workspaceId: string,
+    pane: string = '',
+    executionHost?: string
+  ): Promise<void> {
     systemKits.haptics.impact('selection');
     this.store.activeBotRow = null;
     this.store.activeBotId = '';
     this.store.activeBotHostId = '';
-    const opened = await this.store.openWorkspaceCard(hostId, workspaceId, pane);
+    const opened = await this.store.openWorkspaceCard(hostId, workspaceId, pane, executionHost);
     if (opened) {
       this.store.openRoute({
         kind: 'session',
@@ -717,20 +914,22 @@ export struct WorkspacesTabView {
     }
   }
 
-  private prepareWorkspaceContext(hostId: string, workspaceId: string): boolean {
+  private prepareWorkspaceContext(hostId: string, workspaceId: string, executionHost?: string): boolean {
     const host = this.store.catalogStore.hosts.find((h: PairedHost) => h.id === hostId);
     if (!host) {
       return false;
     }
     this.store.currentHost = host;
-    this.store.workspaces = this.store.catalogStore.hostCatalogs.get(host.id) ?? [];
+    this.store.workspaces = this.store.catalogStore.mergedHostWorkspaces(host.id);
     this.store.selectedWorkspace = workspaceId;
+    this.store.selectedExecutionHost = executionHost ||
+      this.store.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId);
     return true;
   }
 
-  private openWorkspaceFiles(hostId: string, workspaceId: string, title: string): void {
+  private openWorkspaceFiles(hostId: string, workspaceId: string, title: string, executionHost?: string): void {
     systemKits.haptics.impact('selection');
-    if (this.prepareWorkspaceContext(hostId, workspaceId)) {
+    if (this.prepareWorkspaceContext(hostId, workspaceId, executionHost)) {
       this.store.openRoute({
         kind: 'files',
         hostId: hostId,
@@ -739,6 +938,114 @@ export struct WorkspacesTabView {
         workspacePath: ''
       });
     }
+  }
+
+  private openWorkspaceSourceControl(hostId: string, workspaceId: string, title: string, executionHost?: string): void {
+    systemKits.haptics.impact('selection');
+    if (this.prepareWorkspaceContext(hostId, workspaceId, executionHost)) {
+      this.store.openRoute({
+        kind: 'source-control',
+        hostId: hostId,
+        workspaceId: workspaceId,
+        workspaceName: title,
+        workspacePath: ''
+      });
+    }
+  }
+
+  private openRenameWorkspaceSheet(hostId: string, card: ComputerCard): void {
+    this.renameHostId = hostId;
+    this.renameCard = card;
+    this.renameDraft = card.title;
+    this.renameBusy = false;
+    this.renameSheetOpen = true;
+  }
+
+  private async submitRenameWorkspace(): Promise<void> {
+    if (!this.renameCard || !this.renameHostId || !this.renameDraft.trim() || this.renameBusy) {
+      return;
+    }
+    this.renameBusy = true;
+    const uiContext = this.getUIContext();
+    try {
+      const ok = await this.store.catalogStore.renameWorkspace(
+        this.renameHostId,
+        this.renameCard.id,
+        this.renameDraft.trim(),
+        this.renameCard.executionHostId
+      );
+      if (ok) {
+        this.renameSheetOpen = false;
+        showToastMessage('Renamed', 1600, uiContext);
+      } else if (this.store.bannerMessage) {
+        showHarmonySnackBar(uiContext, this.store.bannerMessage, true);
+      }
+    } finally {
+      this.renameBusy = false;
+    }
+  }
+
+  private sleepWorkspace(hostId: string, card: ComputerCard): void {
+    systemKits.haptics.impact('light');
+    const uiContext = this.getUIContext();
+    void this.store.catalogStore.sleepWorkspace(hostId, card.id, card.executionHostId).then((ok: boolean) => {
+      if (ok) {
+        showToastMessage('Workspace put to sleep', 1800, uiContext);
+      } else if (this.store.bannerMessage) {
+        showHarmonySnackBar(uiContext, this.store.bannerMessage, true);
+      }
+    });
+  }
+
+  private copyWorkspacePath(card: ComputerCard): void {
+    if (!card.path) {
+      return;
+    }
+    systemKits.haptics.impact('light');
+    void this.store.kits?.pasteboard.copyText(card.path);
+    showToastMessage('Path copied', 1600, this.getUIContext());
+  }
+
+  @Builder
+  private renameWorkspaceSheet() {
+    Column({ space: OrcaSpacing.MD }) {
+      OrcaSheetHeader({
+        title: 'Rename workspace',
+        cancelLabel: t('common.cancel'),
+        onCancel: () => {
+          this.renameSheetOpen = false;
+        }
+      })
+
+      Column({ space: OrcaSpacing.MD }) {
+        OrcaTextField({
+          value: this.renameDraft,
+          placeholder: 'Workspace name',
+          fieldHeight: OrcaTouch.ICON_BUTTON,
+          showClearButton: true,
+          onChange: (value: string) => {
+            this.renameDraft = value;
+          },
+          onSubmit: () => {
+            void this.submitRenameWorkspace();
+          }
+        })
+
+        OrcaPrimaryButton({
+          label: 'Save',
+          loading: this.renameBusy,
+          isEnabled: !this.renameBusy && this.renameDraft.trim().length > 0,
+          onTap: () => void this.submitRenameWorkspace()
+        })
+      }
+      .width('100%')
+      .padding({
+        left: OrcaSpacing.LG,
+        right: OrcaSpacing.LG,
+        bottom: safeBottomInset(this.windowMetrics.navIndicatorHeightVp, OrcaSpacing.LG)
+      })
+    }
+    .width('100%')
   }
 
   private confirmArchiveWorkspace(hostId: string, card: ComputerCard): void {
@@ -750,7 +1057,7 @@ export struct WorkspacesTabView {
       cancelLabel: t('common.cancel'),
       destructive: true,
       onConfirm: () => {
-        void this.store.archiveWorkspace(hostId, card.id).then((ok: boolean) => {
+        void this.store.archiveWorkspace(hostId, card.id, card.executionHostId).then((ok: boolean) => {
           if (ok) {
             showToastMessage(t('home.workspaces.archivedToast'), 1800, uiContext);
           } else if (this.store.bannerMessage) {
@@ -765,7 +1072,7 @@ export struct WorkspacesTabView {
     systemKits.haptics.impact('light');
     const uiContext = this.getUIContext();
     const nextPinned = !card.pinned;
-    void this.store.setWorkspacePinned(hostId, card.id, nextPinned).then((ok: boolean) => {
+    void this.store.setWorkspacePinned(hostId, card.id, nextPinned, card.executionHostId).then((ok: boolean) => {
       if (ok) {
         showToastMessage(
           nextPinned
@@ -813,6 +1120,7 @@ export struct WorkspacesTabView {
               if (this.hasSearchQuery) {
                 this.store.setWorkspacesSearchQuery('');
               } else if (this.hasActiveFilters) {
+                workspacesGroupByStore.mode = 'desktop';
                 this.store.resetWorkspacesFilters();
               } else {
                 this.onOpenNewWorkspace();
@@ -857,10 +1165,22 @@ export struct WorkspacesTabView {
                               showDeviceBadge: true,
                               isFocused: this.isCardFocused(entryItem.item.hostId, entryItem.item.card.id),
                               onOpenWorkspace: (hId: string, wId: string, pane: string) => {
-                                void this.openWorkspace(hId, wId, pane);
+                                void this.openWorkspace(hId, wId, pane, entryItem.item.card.executionHostId);
                               },
                               onOpenFiles: (hId: string, wId: string, title: string) => {
-                                this.openWorkspaceFiles(hId, wId, title);
+                                this.openWorkspaceFiles(hId, wId, title, entryItem.item.card.executionHostId);
+                              },
+                              onOpenSourceControl: (hId: string, wId: string, title: string) => {
+                                this.openWorkspaceSourceControl(hId, wId, title, entryItem.item.card.executionHostId);
+                              },
+                              onRename: (hId: string, c: ComputerCard) => {
+                                this.openRenameWorkspaceSheet(hId, c);
+                              },
+                              onSleep: (hId: string, c: ComputerCard) => {
+                                this.sleepWorkspace(hId, c);
+                              },
+                              onCopyPath: (c: ComputerCard) => {
+                                this.copyWorkspacePath(c);
                               },
                               onArchive: (hId: string, c: ComputerCard) => {
                                 this.confirmArchiveWorkspace(hId, c);
@@ -872,12 +1192,13 @@ export struct WorkspacesTabView {
                           }
                           .width('100%')
                         })
-                        .key((entry: WorkspaceCardItem) => `ws-recent:${entry.hostId}:${entry.card.id}`)
+                        .key((entry: WorkspaceCardItem) => `ws-recent:${entry.hostId}:${entry.card.executionHostId ?? ''}:${entry.card.id}`)
                     }
                     .width('100%')
                     .backgroundColor($r('app.color.orca_card'))
                     .borderRadius(OrcaRadius.CARD)
                     .border({ width: 0.5, color: $r('app.color.orca_border') })
+                    .attributeModifier(orcaPointLight('card'))
                     .clip(true)
                   }
                   .width('100%')
@@ -885,6 +1206,75 @@ export struct WorkspacesTabView {
                 }
                 .width('100%')
               }
+            } else if (this.useCustomGroupedSections) {
+              Repeat(this.customSections)
+                .each((sectionItem: RepeatItem<WorkspaceCustomSection>) => {
+                  ListItemGroup({
+                    header: this.customSectionHeader(sectionItem.item.title, sectionItem.item.items.length)
+                  }) {
+                    ListItem() {
+                      Column() {
+                        Column() {
+                          Repeat(sectionItem.item.items)
+                            .each((entryItem: RepeatItem<WorkspaceCardItem>) => {
+                              Column() {
+                                if (entryItem.index > 0) {
+                                  Divider()
+                                    .color($r('app.color.orca_separator'))
+                                    .strokeWidth(0.5)
+                                    .margin({ left: 44 })
+                                }
+                                WorkspaceCardItemView({
+                                  store: this.store,
+                                  hostId: entryItem.item.hostId,
+                                  hostName: entryItem.item.hostName,
+                                  card: entryItem.item.card,
+                                  showDeviceBadge: true,
+                                  isFocused: this.isCardFocused(entryItem.item.hostId, entryItem.item.card.id),
+                                  onOpenWorkspace: (hId: string, wId: string, pane: string) => {
+                                    void this.openWorkspace(hId, wId, pane, entryItem.item.card.executionHostId);
+                                  },
+                                  onOpenFiles: (hId: string, wId: string, title: string) => {
+                                    this.openWorkspaceFiles(hId, wId, title, entryItem.item.card.executionHostId);
+                                  },
+                                  onOpenSourceControl: (hId: string, wId: string, title: string) => {
+                                    this.openWorkspaceSourceControl(hId, wId, title, entryItem.item.card.executionHostId);
+                                  },
+                                  onRename: (hId: string, c: ComputerCard) => {
+                                    this.openRenameWorkspaceSheet(hId, c);
+                                  },
+                                  onSleep: (hId: string, c: ComputerCard) => {
+                                    this.sleepWorkspace(hId, c);
+                                  },
+                                  onCopyPath: (c: ComputerCard) => {
+                                    this.copyWorkspacePath(c);
+                                  },
+                                  onArchive: (hId: string, c: ComputerCard) => {
+                                    this.confirmArchiveWorkspace(hId, c);
+                                  },
+                                  onTogglePin: (hId: string, c: ComputerCard) => {
+                                    this.toggleWorkspacePin(hId, c);
+                                  }
+                                })
+                              }
+                              .width('100%')
+                            })
+                            .key((entry: WorkspaceCardItem) => `ws-custom:${sectionItem.item.key}:${entry.hostId}:${entry.card.executionHostId ?? ''}:${entry.card.id}`)
+                        }
+                        .width('100%')
+                        .backgroundColor($r('app.color.orca_card'))
+                        .borderRadius(OrcaRadius.CARD)
+                        .border({ width: 0.5, color: $r('app.color.orca_border') })
+                        .attributeModifier(orcaPointLight('card'))
+                        .clip(true)
+                      }
+                      .width('100%')
+                      .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
+                    }
+                    .width('100%')
+                  }
+                })
+                .key((section: WorkspaceCustomSection) => `${section.key}:${section.items.length}`)
             } else {
               Repeat(this.visibleGroups)
                 .each((groupItem: RepeatItem<WorkspaceHostGroup>) => {
@@ -920,10 +1310,22 @@ export struct WorkspacesTabView {
                                     showDeviceBadge: false,
                                     isFocused: this.isCardFocused(groupItem.item.hostId, cardItem.item.id),
                                     onOpenWorkspace: (hId: string, wId: string, pane: string) => {
-                                      void this.openWorkspace(hId, wId, pane);
+                                      void this.openWorkspace(hId, wId, pane, cardItem.item.executionHostId);
                                     },
                                     onOpenFiles: (hId: string, wId: string, title: string) => {
-                                      this.openWorkspaceFiles(hId, wId, title);
+                                      this.openWorkspaceFiles(hId, wId, title, cardItem.item.executionHostId);
+                                    },
+                                    onOpenSourceControl: (hId: string, wId: string, title: string) => {
+                                      this.openWorkspaceSourceControl(hId, wId, title, cardItem.item.executionHostId);
+                                    },
+                                    onRename: (hId: string, c: ComputerCard) => {
+                                      this.openRenameWorkspaceSheet(hId, c);
+                                    },
+                                    onSleep: (hId: string, c: ComputerCard) => {
+                                      this.sleepWorkspace(hId, c);
+                                    },
+                                    onCopyPath: (c: ComputerCard) => {
+                                      this.copyWorkspacePath(c);
                                     },
                                     onArchive: (hId: string, c: ComputerCard) => {
                                       this.confirmArchiveWorkspace(hId, c);
@@ -935,12 +1337,13 @@ export struct WorkspacesTabView {
                                 }
                                 .width('100%')
                               })
-                              .key((card: ComputerCard) => `ws-card:${groupItem.item.hostId}:${card.id}`)
+                              .key((card: ComputerCard) => `ws-card:${groupItem.item.hostId}:${card.executionHostId ?? ''}:${card.id}`)
                           }
                           .width('100%')
                           .backgroundColor($r('app.color.orca_card'))
                           .borderRadius(OrcaRadius.CARD)
                           .border({ width: 0.5, color: $r('app.color.orca_border') })
+                          .attributeModifier(orcaPointLight('card'))
                           .clip(true)
                         }
                       }
@@ -979,6 +1382,11 @@ export struct WorkspacesTabView {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_grouped'))
+    .bindSheet(
+      this.renameSheetOpen!!,
+      this.renameWorkspaceSheet(),
+      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.FIT_CONTENT)
+    )
   }
 
   @Builder
@@ -997,5 +1405,21 @@ export struct WorkspacesTabView {
       fallbackHostName: hostName,
       fallbackBreakpoint: this.breakpoint
     })
+  }
+
+  @Builder
+  customSectionHeader(title: string, count: number) {
+    Column() {
+      Column() {
+        SectionHeaderView({
+          title: title,
+          countText: String(count)
+        })
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
   }
 }

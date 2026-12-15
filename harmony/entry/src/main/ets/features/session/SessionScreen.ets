@@ -37,6 +37,7 @@ import {
   activeSessionTabOf,
   BotChatEntry,
   canForkChatToTerminal,
+  ChatAgent,
   chatAgents,
   ChatStreamingRowSummary,
   deriveChatStreamingPreview,
@@ -57,13 +58,23 @@ import {
 import { BreakpointType, computeBreakpoint, ROUTE_FILES, WorkspaceToolParam } from '../../navigation/Routes';
 import { PickedAttachment } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
-import { AppStore, connectionStateLabel, HostSummary, SessionOptionsState } from '../../state/AppStore';
+import {
+  AppStore,
+  connectionStateLabel,
+  HostSummary,
+  SessionFindResult,
+  SessionOptionsState,
+  SessionTargetSelection
+} from '../../state/AppStore';
 import { BasicDataSource } from '../../state/DataSource';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { DirectTransport } from '../../transport/direct-transport';
 import { showConfirmDialog } from '../../ui/Feedback';
+import { OrcaToggleRow } from '../../ui/OrcaFormRows';
+import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaImmersiveSurface } from '../../ui/OrcaImmersiveLight';
 import { BANNER_TRANSITION, SPRING_SMOOTH } from '../../ui/OrcaMotion';
-import { OrcaSkeletonCard } from '../../ui/OrcaPrimitives';
+import { OrcaGroupedCard, OrcaSkeletonCard, OrcaTextField } from '../../ui/OrcaPrimitives';
 import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
 import { normalizeOrcaLiveState, OrcaLiveState, OrcaStreamingBanner } from '../../ui/OrcaStatusIndicator';
 import {
@@ -82,7 +93,7 @@ import { hostOfflineDiagnosticText } from '../hosts/host-device-actions';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 import { LeaveDraftSheet } from '../composer/LeaveDraftSheet';
 import { ComposerQuote, formatQuotedPrompt, normalizeQuotedText } from '../composer/quote-reply';
-import { QuickSlashCommand, RichComposer } from '../composer/RichComposer';
+import { ComposerBotMention, QuickSlashCommand, RichComposer } from '../composer/RichComposer';
 import { TerminalPane } from '../terminal/TerminalPane';
 import {
   HistoryScope,
@@ -199,6 +210,26 @@ export struct SessionScreen {
   @Local private filePreviewAsSource: boolean = false;
   @Local private filePreviewFromAttachment: boolean = false;
   @Local private reconnectingHost: boolean = false;
+  @Local private rewindSheetOpen: boolean = false;
+  @Local private rewindTargetRow: ChatRow | null = null;
+  @Local private rewindProbing: boolean = false;
+  @Local private rewindCanRestoreFiles: boolean = false;
+  @Local private rewindRestoreFiles: boolean = false;
+  @Local private rewindBusy: boolean = false;
+  @Local private forkingChat: boolean = false;
+  @Local private searchBarOpen: boolean = false;
+  @Local private searchQuery: string = '';
+  @Local private searchBusy: boolean = false;
+  @Local private searchResult: SessionFindResult | null = null;
+  @Local private searchCurrentIndex: number = 0;
+  @Local private keyboardHeightVp: number = 0;
+  @Local private linkChoiceSheetOpen: boolean = false;
+  @Local private pendingExternalUrl: string = '';
+  @Local private chatViewportHeightVp: number = 0;
+  private searchSeq: number = 0;
+  private searchDebounceTimer: number = -1;
+  private scrollBottomTimer: number = -1;
+  private lastTailRowSignature: string = '';
   private lastEscHandledAt: number = 0;
 
   @Computed
@@ -228,6 +259,11 @@ export struct SessionScreen {
   }
 
   @Computed
+  private get trackedCommandsVersion(): number {
+    return this.store.commandsVersion;
+  }
+
+  @Computed
   private get activeQuestions(): QuestionCard[] {
     if (this.store.questions.length > 0) {
       return this.store.questions;
@@ -239,7 +275,7 @@ export struct SessionScreen {
   @Computed
   private get trackedTurnCollapseSignal(): string {
     const live = this.activeLiveState();
-    return `${live}|${this.store.sending ? 1 : 0}|${this.alwaysShowFullMessages ? 1 : 0}|${this.expandedTurnKeys.join(',')}`;
+    return `${live}|${this.store.sending ? 1 : 0}|${this.store.sessionStore.awaitingTurnStart ? 1 : 0}|${this.store.runningTurnId}|${this.alwaysShowFullMessages ? 1 : 0}|${this.expandedTurnKeys.join(',')}`;
   }
 
   private subscriberId: string = '';
@@ -341,6 +377,14 @@ export struct SessionScreen {
 
   aboutToDisappear(): void {
     clearTimeout(this.railTimer);
+    if (this.searchDebounceTimer >= 0) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = -1;
+    }
+    if (this.scrollBottomTimer >= 0) {
+      clearTimeout(this.scrollBottomTimer);
+      this.scrollBottomTimer = -1;
+    }
     if (this.isDictating) {
       void this.store.kits?.dictation.stopListening();
       if (!this.store.keepScreenOn) {
@@ -356,7 +400,9 @@ export struct SessionScreen {
   }
 
   private transportClient(hostId: string): DirectTransport | null {
-    return this.store.service ? this.store.service.client(hostId) : null;
+    return this.store.service
+      ? this.store.service.clientForExecutionHost(hostId, this.store.selectedExecutionHost)
+      : null;
   }
 
   private isDarkTheme(): boolean {
@@ -367,6 +413,82 @@ export struct SessionScreen {
       return false;
     }
     return this.store.context?.config?.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
+
+  private isFloatingChatHeaderActive(): boolean {
+    return this.store.chatMode || (!this.store.currentSession?.terminal && this.store.sessionOpening);
+  }
+
+  private chatHeaderHeightVp(): number {
+    return (getWindowMetrics().windowHeightCompact ? 46 : 56) + getWindowMetrics().statusBarHeightVp;
+  }
+
+  private chatListTopInsetVp(): number {
+    let inset = this.chatHeaderHeightVp() + 12;
+    if (this.searchBarOpen && this.store.chatMode) {
+      inset += 48;
+    }
+    if (this.isHostDisconnected()) {
+      inset += 52;
+    }
+    return inset;
+  }
+
+  private chatTopBlurOptions(): LinearGradientBlurOptions | undefined {
+    const listH = this.chatViewportHeightVp;
+    const headerH = this.chatHeaderHeightVp();
+    if (listH <= headerH + 40) {
+      return undefined;
+    }
+    const stop1 = Math.max(0.02, Math.min(0.32, (headerH * 0.72) / listH));
+    const stop2 = Math.max(stop1 + 0.01, Math.min(0.42, (headerH + 8) / listH));
+    const stop3 = Math.max(stop2 + 0.01, Math.min(0.50, (headerH + 26) / listH));
+    const stops: FractionStop[] = [
+      [1, 0],
+      [0.82, stop1],
+      [0.28, stop2],
+      [0, stop3]
+    ];
+    return {
+      fractionStops: stops,
+      direction: GradientDirection.Bottom
+    };
+  }
+
+  private chatHeaderCanvasFadeStops(): Array<[ResourceColor, number]> {
+    if (this.isDarkTheme()) {
+      return [
+        ['#F2151515', 0.0],
+        ['#D9151515', 0.46],
+        ['#8C151515', 0.72],
+        ['#29151515', 0.88],
+        ['#00151515', 1.0]
+      ];
+    }
+    return [
+      ['#F5FFFFFF', 0.0],
+      ['#E0FFFFFF', 0.44],
+      ['#99FFFFFF', 0.70],
+      ['#2EFFFFFF', 0.88],
+      ['#00FFFFFF', 1.0]
+    ];
+  }
+
+  private chatHeaderLuminousWashStops(): Array<[ResourceColor, number]> {
+    if (this.isDarkTheme()) {
+      return [
+        ['#2E3A7AF0', 0.0],
+        ['#1C5B8CFF', 0.28],
+        ['#0BFFFFFF', 0.56],
+        ['#00151515', 1.0]
+      ];
+    }
+    return [
+      ['#263276F2', 0.0],
+      ['#164E8CFF', 0.32],
+      ['#08669FFF', 0.62],
+      ['#00FFFFFF', 1.0]
+    ];
   }
 
   private chatRowEquals(a: ChatRow, b: ChatRow): boolean {
@@ -466,11 +588,62 @@ export struct SessionScreen {
     return '';
   }
 
+  private chatRowContentSignature(row: ChatRow): string {
+    const textLen = row.text.length;
+    const tail = textLen > 0 ? row.text.slice(Math.max(0, textLen - 16)) : '';
+    let toolSig = '0';
+    if (row.tools && row.tools.length > 0) {
+      let stateBits = '';
+      let outLen = 0;
+      for (let i = 0; i < row.tools.length; i++) {
+        const tool = row.tools[i];
+        stateBits += tool.state ? tool.state.charAt(0) : '_';
+        outLen += (tool.summary?.length ?? 0) + (tool.output?.length ?? 0) + (tool.inputDetail?.length ?? 0);
+      }
+      toolSig = `${row.tools.length}:${stateBits}:${outLen}`;
+    }
+    let subSig = '0';
+    if (row.subagents && row.subagents.length > 0) {
+      let subStates = '';
+      for (let i = 0; i < row.subagents.length; i++) {
+        subStates += row.subagents[i].state ? row.subagents[i].state.charAt(0) : '_';
+      }
+      subSig = `${row.subagents.length}:${subStates}`;
+    }
+    let bgSig = '0';
+    if (row.backgroundTasks && row.backgroundTasks.length > 0) {
+      let bgStates = '';
+      for (let i = 0; i < row.backgroundTasks.length; i++) {
+        bgStates += row.backgroundTasks[i].state ? row.backgroundTasks[i].state.charAt(0) : '_';
+      }
+      bgSig = `${row.backgroundTasks.length}:${bgStates}`;
+    }
+    return `${textLen}:${tail}:${row.pending ? 1 : 0}:${row.turnIsRunning ? 1 : 0}:${toolSig}:${subSig}:${bgSig}`;
+  }
+
+  private hasRunningTranscriptRow(): boolean {
+    const rows = this.store.chat;
+    for (let i = rows.length - 1; i >= 0 && i >= rows.length - 6; i--) {
+      const row = rows[i];
+      if (row.turnIsRunning === true || row.pending === true) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private activeLiveState(): OrcaLiveState {
     if (this.store.approvals.length > 0 || this.store.workerCards.length > 0 || this.activeQuestions.length > 0) {
       return 'needs_you';
     }
-    if (this.store.sending || this.runningToolName() || this.runningSubagentLabel()) {
+    if (
+      this.store.sending ||
+      this.store.sessionStore.awaitingTurnStart ||
+      this.store.runningTurnId.length > 0 ||
+      this.runningToolName() ||
+      this.runningSubagentLabel() ||
+      this.hasRunningTranscriptRow()
+    ) {
       return 'working';
     }
     const botState: string = this.resolvedActiveBot()?.state ?? '';
@@ -555,8 +728,7 @@ export struct SessionScreen {
     if (this.runningToolName().length > 0) {
       return false;
     }
-    // Avoid repeating a bare "Working…" / "Responding…" banner when no real step or unarrived preview is active.
-    return this.hasLiveStepActivity();
+    return true;
   }
 
   private streamingBannerLabel(): string {
@@ -632,6 +804,44 @@ export struct SessionScreen {
     this.syncChatSource();
   }
 
+  @Monitor('trackedCommandsVersion')
+  private onCommandsVersionChanged(): void {
+    const hostId = this.store.currentHost?.id ?? '';
+    const sid = this.store.currentSession?.providerId ?? '';
+    if (hostId && sid && this.store.chatMode && !this.store.currentSession?.terminal) {
+      void this.refreshSlashCommandsCatalog(hostId, sid);
+    }
+  }
+
+  private async refreshSlashCommandsCatalog(hostId: string, sessionId: string): Promise<void> {
+    const client = this.transportClient(hostId);
+    if (!client || !client.isAuthenticated()) {
+      return;
+    }
+    const agentId = this.store.currentSession?.agent || this.resolvedActiveBot()?.botAgent || '';
+    const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
+    try {
+      const slashCatalog = await loadAgentSlashCatalog(
+        client,
+        sessionId,
+        agentId,
+        worktreeId,
+        this.store.language
+      );
+      if (`${this.store.currentHost?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}` === `${hostId}|${sessionId}`) {
+        this.supportsInteractionMode = slashCatalog.supportsInteractionMode;
+        this.slashCommands = slashCatalog.commands.map((entry: AgentSlashCommandEntry): QuickSlashCommand => ({
+          id: entry.id,
+          command: entry.command,
+          label: entry.label,
+          description: entry.description
+        }));
+      }
+    } catch {
+      // Non-fatal slash catalog refresh
+    }
+  }
+
   private syncChatSource(): void {
     const activeBot = this.resolvedActiveBot();
     const sessionKey = `${this.store.currentHost?.id ?? ''}|${this.store.selectedWorkspace}|${this.store.currentSession?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}|${activeBot?.botId ?? ''}`;
@@ -640,6 +850,12 @@ export struct SessionScreen {
         this.panelSheetOpen = false;
         this.newAgentSheetOpen = false;
         this.terminalPanelVisible = false;
+        this.rewindSheetOpen = false;
+        this.rewindTargetRow = null;
+        this.searchBarOpen = false;
+        this.searchQuery = '';
+        this.searchResult = null;
+        this.searchCurrentIndex = 0;
         this.firstUnreadRowId = '';
         this.pendingQuote = null;
       }
@@ -699,14 +915,24 @@ export struct SessionScreen {
       (a: ChatTimelineEntry, b: ChatTimelineEntry) =>
         timelineEntryEquals(a, b, (ra: ChatRow, rb: ChatRow) => this.chatRowEquals(ra, rb))
     );
-    if (this.followChat && this.store.chatMode && this.store.chat.length > this.lastChatCount) {
-      setTimeout(() => {
+    const tailRow = this.store.chat.length > 0 ? this.store.chat[this.store.chat.length - 1] : null;
+    const tailSig = tailRow ? `${tailRow.id}:${this.chatRowContentSignature(tailRow)}` : '';
+    const grewOrUpdatedTail =
+      this.store.chat.length > this.lastChatCount ||
+      (tailSig.length > 0 && tailSig !== this.lastTailRowSignature);
+    if (this.followChat && this.store.chatMode && grewOrUpdatedTail) {
+      if (this.scrollBottomTimer >= 0) {
+        clearTimeout(this.scrollBottomTimer);
+      }
+      this.scrollBottomTimer = setTimeout(() => {
+        this.scrollBottomTimer = -1;
         if (this.followChat && this.store.chatMode) {
           this.chatScroll.scrollEdge(Edge.Bottom);
         }
       }, 60);
     }
     this.lastChatCount = this.store.chat.length;
+    this.lastTailRowSignature = tailSig;
   }
 
   private dismissOpenSheet(): boolean {
@@ -728,6 +954,19 @@ export struct SessionScreen {
     }
     if (this.leaveSheetOpen) {
       this.leaveSheetOpen = false;
+      return true;
+    }
+    if (this.rewindSheetOpen) {
+      this.rewindSheetOpen = false;
+      return true;
+    }
+    if (this.linkChoiceSheetOpen) {
+      this.linkChoiceSheetOpen = false;
+      this.pendingExternalUrl = '';
+      return true;
+    }
+    if (this.searchBarOpen) {
+      this.toggleSearchBar();
       return true;
     }
     return false;
@@ -906,7 +1145,11 @@ export struct SessionScreen {
     return this.resolvedActiveBot() ? 4 : 3;
   }
 
-  private async refreshSessionOptions(hostId: string, sessionId: string): Promise<void> {
+  private async refreshSessionOptions(
+    hostId: string,
+    sessionId: string,
+    relistModels: boolean = false
+  ): Promise<void> {
     if (!hostId || !sessionId) {
       return;
     }
@@ -916,7 +1159,7 @@ export struct SessionScreen {
       const client = this.transportClient(hostId);
       const agentId = this.store.currentSession?.agent || this.resolvedActiveBot()?.botAgent || '';
       const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
-      const opts = await this.store.loadSessionOptions(hostId, sessionId);
+      const opts = await this.store.loadSessionOptions(hostId, sessionId, relistModels);
       void this.store.catalogStore.refreshPairedServerAsks(hostId);
       const slashCatalog = await loadAgentSlashCatalog(
         client,
@@ -947,14 +1190,51 @@ export struct SessionScreen {
 
   private async loadMentionCandidates(): Promise<void> {
     const hostId = this.store.currentHost?.id ?? '';
-    const worktreeId = this.store.selectedWorkspace;
-    if (!hostId || !worktreeId) {
+    const worktreeId = this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '';
+    if (!hostId) {
       return;
     }
     const list = await this.store.listWorkspaceFilesAndSkills(hostId, worktreeId);
-    if (list.length > 0) {
-      this.mentionCandidates = list;
+    this.mentionCandidates = list;
+  }
+
+  private composerBotMentionCandidates(): ComposerBotMention[] {
+    const hostId = this.store.currentHost?.id ?? '';
+    const rawBots = hostId
+      ? (this.store.hostBotsByHost.get(hostId) ?? this.store.feedBots)
+      : this.store.feedBots;
+    if (!rawBots || rawBots.length === 0) {
+      return [];
     }
+    const out: ComposerBotMention[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < rawBots.length; i++) {
+      const bot = rawBots[i];
+      if (!bot.botId || (hostId && bot.hostId && bot.hostId !== hostId) || seen.has(bot.botId)) {
+        continue;
+      }
+      seen.add(bot.botId);
+      const rawName = (bot.title || bot.botId).trim();
+      const handleBody = rawName.replace(/\s+/g, '-');
+      out.push({
+        botId: bot.botId,
+        name: rawName,
+        handle: `@${handleBody}`,
+        agent: bot.botAgent ?? '',
+        avatarUri: bot.avatarUri ?? '',
+        mascot: bot.mascot ?? '',
+        avatarColor: bot.avatarColor ?? '',
+        avatarText: bot.avatarText ?? '',
+        paused: bot.paused === true
+      });
+    }
+    out.sort((a: ComposerBotMention, b: ComposerBotMention) => {
+      if (a.paused !== b.paused) {
+        return a.paused ? 1 : -1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    return out;
   }
 
   private async handleCloseSessionTab(tab: SessionTab): Promise<void> {
@@ -1282,6 +1562,380 @@ export struct SessionScreen {
     return caps.includes(AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY);
   }
 
+  private isZhLanguage(): boolean {
+    return this.store.language.toLowerCase().startsWith('zh');
+  }
+
+  private canRewindChat(): boolean {
+    const session = this.store.currentSession;
+    const hostId = this.store.currentHost?.id ?? '';
+    if (!session || session.terminal || !session.providerId || !hostId) {
+      return false;
+    }
+    return this.store.hostSupportsRewind(hostId) && this.sessionOptions?.rewindSupported === true;
+  }
+
+  private canForkCurrentChat(): boolean {
+    const session = this.store.currentSession;
+    const hostId = this.store.currentHost?.id ?? '';
+    if (!session || session.terminal || !session.providerId || !hostId) {
+      return false;
+    }
+    const workspace = (this.store.selectedWorkspace || this.resolvedActiveBot()?.workspace || '').trim();
+    return Boolean(
+      workspace &&
+      this.store.chat.length > 0 &&
+      this.store.hostSupportsFork(hostId) &&
+      this.sessionOptions?.forkSupported !== false
+    );
+  }
+
+  private canSwitchCurrentHarness(): boolean {
+    const session = this.store.currentSession;
+    const hostId = this.store.currentHost?.id ?? '';
+    if (!session || session.terminal || !session.providerId || !hostId || this.resolvedActiveBot() !== null) {
+      return false;
+    }
+    return this.store.hostSupportsSwitchProvider(hostId);
+  }
+
+  private switchableAgentsForHost(): ChatAgent[] {
+    const hostId = this.store.currentHost?.id ?? '';
+    if (!hostId) {
+      return chatAgents;
+    }
+    const enabled = this.store.enabledAgentsForHost(hostId);
+    return enabled.filter((a: ChatAgent) => this.store.canAgentUseChat(hostId, a.id));
+  }
+
+  private cloneSessionOptions(opts: SessionOptionsState): SessionOptionsState {
+    return {
+      models: opts.models,
+      efforts: opts.efforts,
+      permissionModes: opts.permissionModes,
+      currentModel: opts.currentModel,
+      currentEffort: opts.currentEffort,
+      currentPermissionMode: opts.currentPermissionMode,
+      planFirst: opts.planFirst,
+      contextUsage: opts.contextUsage,
+      commands: opts.commands,
+      fastMode: opts.fastMode,
+      supportsFastMode: opts.supportsFastMode,
+      currentServiceTier: opts.currentServiceTier,
+      serviceTiers: opts.serviceTiers,
+      steering: opts.steering,
+      compactInstructionsSupported: opts.compactInstructionsSupported,
+      threadGoalObjective: opts.threadGoalObjective,
+      threadGoalStatus: opts.threadGoalStatus,
+      supportsThreadGoal: opts.supportsThreadGoal,
+      rewindSupported: opts.rewindSupported,
+      forkSupported: opts.forkSupported,
+      stagedTargetAgent: opts.stagedTargetAgent,
+      stagedTargetModel: opts.stagedTargetModel
+    };
+  }
+
+  private async openRewindForRow(row: ChatRow): Promise<void> {
+    const hostId = this.store.currentHost?.id ?? '';
+    const sid = this.store.currentSession?.providerId ?? '';
+    if (!hostId || !sid || !row.id || this.rewindBusy) {
+      return;
+    }
+    this.rewindTargetRow = row;
+    this.rewindCanRestoreFiles = false;
+    this.rewindRestoreFiles = false;
+    this.rewindProbing = this.store.hostSupportsRewindFiles(hostId);
+    this.rewindSheetOpen = true;
+    if (this.rewindProbing) {
+      try {
+        const avail = await this.store.probeRewindCheckpoint(hostId, sid, row.id);
+        if (this.rewindTargetRow?.id === row.id) {
+          this.rewindCanRestoreFiles = avail.canRestoreFiles;
+          this.rewindRestoreFiles = avail.canRestoreFiles;
+        }
+      } catch {
+        if (this.rewindTargetRow?.id === row.id) {
+          this.rewindCanRestoreFiles = false;
+          this.rewindRestoreFiles = false;
+        }
+      } finally {
+        if (this.rewindTargetRow?.id === row.id) {
+          this.rewindProbing = false;
+        }
+      }
+    }
+  }
+
+  private async confirmRewindTarget(): Promise<void> {
+    const hostId = this.store.currentHost?.id ?? '';
+    const sid = this.store.currentSession?.providerId ?? '';
+    const row = this.rewindTargetRow;
+    if (!hostId || !sid || !row || this.rewindBusy) {
+      return;
+    }
+    this.rewindBusy = true;
+    try {
+      const outcome = await this.store.rewindSessionToItem(
+        hostId,
+        sid,
+        row.id,
+        this.rewindCanRestoreFiles ? this.rewindRestoreFiles : undefined
+      );
+      if (outcome.ok) {
+        this.rewindSheetOpen = false;
+        this.rewindTargetRow = null;
+        if (row.role === 'user' && row.text.trim().length > 0 && !this.store.draft.trim()) {
+          this.store.updateDraft(row.text);
+        }
+        this.store.setBanner(this.isZhLanguage() ? '已回退会话到选中位置' : 'Conversation rewound', false);
+        void this.refreshSessionOptions(hostId, sid);
+      } else if (!outcome.error) {
+        this.store.setBanner(this.isZhLanguage() ? '回退失败，请稍后重试' : 'Rewind failed', true);
+      }
+    } catch (err) {
+      this.store.setBanner(
+        (err as Error)?.message || (this.isZhLanguage() ? '回退失败，请稍后重试' : 'Rewind failed'),
+        true
+      );
+    } finally {
+      this.rewindBusy = false;
+    }
+  }
+
+  private async handleForkChat(throughItemId?: string): Promise<void> {
+    if (this.forkingChat) {
+      return;
+    }
+    this.forkingChat = true;
+    try {
+      const ok = await this.store.forkStructuredChat(throughItemId);
+      if (ok) {
+        this.store.setBanner(this.isZhLanguage() ? '已创建分叉会话' : 'Forked chat created', false);
+      }
+    } catch (err) {
+      this.store.setBanner(
+        (err as Error)?.message || (this.isZhLanguage() ? '创建分叉会话失败' : 'Fork failed'),
+        true
+      );
+    } finally {
+      this.forkingChat = false;
+    }
+  }
+
+  private toggleSearchBar(): void {
+    this.searchBarOpen = !this.searchBarOpen;
+    if (!this.searchBarOpen) {
+      if (this.searchDebounceTimer >= 0) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = -1;
+      }
+      this.searchSeq++;
+      this.searchQuery = '';
+      this.searchResult = null;
+      this.searchCurrentIndex = 0;
+      this.searchBusy = false;
+    }
+  }
+
+  private scheduleChatSearch(query: string): void {
+    this.searchQuery = query;
+    if (this.searchDebounceTimer >= 0) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = -1;
+    }
+    if (!query.trim()) {
+      this.searchSeq++;
+      this.searchResult = null;
+      this.searchCurrentIndex = 0;
+      this.searchBusy = false;
+      return;
+    }
+    this.searchDebounceTimer = setTimeout(() => {
+      this.searchDebounceTimer = -1;
+      void this.runChatSearch(query, 0);
+    }, 220);
+  }
+
+  private scrollToChatItemId(itemId: string): void {
+    if (!itemId) {
+      return;
+    }
+    const tryScrollInSource = (): boolean => {
+      const total = this.chatSource.totalCount();
+      for (let i = 0; i < total; i++) {
+        const entry = this.chatSource.getData(i);
+        if (entry.row && entry.row.id === itemId) {
+          this.followChat = false;
+          const listIdx = this.store.chatHasOlder ? i + 1 : i;
+          try {
+            this.chatScroll.scrollToIndex(listIdx, true, ScrollAlign.CENTER);
+          } catch {
+            // Ignore scroll race
+          }
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (tryScrollInSource()) {
+      return;
+    }
+    // If match is inside a collapsed turn, expand that turn and jump cleanly
+    const matchedRow = this.store.chat.find((r: ChatRow) => r.id === itemId);
+    if (matchedRow?.turnKey && !this.expandedTurnKeys.includes(matchedRow.turnKey)) {
+      this.expandedTurnKeys = toggleExpandedTurnKey(this.currentChatKey(), matchedRow.turnKey);
+      this.syncChatSource();
+      setTimeout(() => {
+        tryScrollInSource();
+      }, 60);
+      return;
+    }
+    // If match is in older unloaded history, load earlier page once and retry jump
+    if (!matchedRow && this.store.chatHasOlder && !this.store.chatLoadingEarlier) {
+      this.followChat = false;
+      void this.store.loadEarlierChat().then(() => {
+        this.syncChatSource();
+        setTimeout(() => {
+          tryScrollInSource();
+        }, 80);
+      });
+    }
+  }
+
+  private async runChatSearch(query: string, targetIndex: number = 0): Promise<void> {
+    const trimmed = query.trim();
+    const seq = ++this.searchSeq;
+    if (!trimmed) {
+      this.searchResult = null;
+      this.searchCurrentIndex = 0;
+      this.searchBusy = false;
+      return;
+    }
+    this.searchBusy = true;
+    try {
+      const res = await this.store.findInCurrentChat(trimmed, targetIndex);
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.searchResult = res;
+      this.searchCurrentIndex = res.match ? res.match.index : 0;
+      if (res.match?.itemId) {
+        this.scrollToChatItemId(res.match.itemId);
+      }
+    } finally {
+      if (seq === this.searchSeq) {
+        this.searchBusy = false;
+      }
+    }
+  }
+
+  private stepChatSearch(delta: number): void {
+    const total = this.searchResult?.totalMatches ?? 0;
+    if (total <= 0) {
+      return;
+    }
+    const nextIdx = ((this.searchCurrentIndex + delta) % total + total) % total;
+    void this.runChatSearch(this.searchQuery, nextIdx);
+  }
+
+  @Builder
+  private rewindConfirmSheetBuilder() {
+    Column({ space: OrcaSpacing.MD }) {
+      OrcaSheetHeader({
+        title: this.isZhLanguage() ? '回退对话' : 'Rewind Conversation',
+        cancelLabel: t('session.composer.close'),
+        onCancel: () => {
+          this.rewindSheetOpen = false;
+        }
+      })
+
+      Column({ space: OrcaSpacing.MD }) {
+        Text(
+          this.isZhLanguage()
+            ? '回退后，该消息之后的对话内容将被移除，无法撤销。'
+            : 'Messages after this point will be removed from the conversation.'
+        )
+          .fontSize($r('app.float.orca_footnote_size'))
+          .lineHeight($r('app.float.orca_footnote_line'))
+          .fontColor($r('app.color.orca_muted'))
+          .width('100%')
+
+        if (this.rewindTargetRow && this.rewindTargetRow.text.trim().length > 0) {
+          Text(this.rewindTargetRow.text.trim())
+            .fontSize($r('app.float.orca_meta_size'))
+            .fontColor($r('app.color.orca_foreground'))
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .padding(OrcaSpacing.MD)
+            .backgroundColor($r('app.color.orca_panel'))
+            .borderRadius(OrcaRadius.SURFACE)
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+        }
+
+        if (this.rewindProbing) {
+          Text(this.isZhLanguage() ? '正在检查文件检查点…' : 'Checking workspace file checkpoint…')
+            .fontSize($r('app.float.orca_meta_size'))
+            .fontColor($r('app.color.orca_muted'))
+            .width('100%')
+        } else if (this.rewindCanRestoreFiles) {
+          OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
+            OrcaToggleRow({
+              title: this.isZhLanguage() ? '同时恢复工作区文件' : 'Also restore workspace files',
+              subtitle: this.isZhLanguage()
+                ? '将工作区文件还原到该消息对应的检查点'
+                : 'Restore workspace files to the checkpoint for this turn',
+              isOn: this.rewindRestoreFiles,
+              grouped: true,
+              onChange: (isOn: boolean) => {
+                this.rewindRestoreFiles = isOn;
+              }
+            })
+          }
+        }
+
+        Row({ space: OrcaSpacing.SM }) {
+          Button(t('session.screen.cancel'), { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .layoutWeight(1)
+            .height(42)
+            .fontSize($r('app.float.orca_rowtitle_size'))
+            .fontColor($r('app.color.orca_foreground'))
+            .backgroundColor($r('app.color.orca_button_secondary_bg'))
+            .enabled(!this.rewindBusy)
+            .onClick(() => {
+              this.rewindSheetOpen = false;
+            })
+          Button(
+            this.rewindBusy
+              ? (this.isZhLanguage() ? '回退中…' : 'Rewinding…')
+              : (this.isZhLanguage() ? '确认回退' : 'Rewind'),
+            { type: ButtonType.Capsule }
+          )
+            .layoutWeight(1)
+            .height(42)
+            .fontSize($r('app.float.orca_rowtitle_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_button_primary_fg'))
+            .backgroundColor($r('app.color.orca_destructive'))
+            .enabled(!this.rewindBusy && !this.rewindProbing)
+            .opacity(!this.rewindBusy && !this.rewindProbing ? 1 : 0.5)
+            .onClick(() => {
+              void this.confirmRewindTarget();
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({
+        left: OrcaSpacing.LG,
+        right: OrcaSpacing.LG,
+        bottom: safeBottomInset(getWindowMetrics().navIndicatorHeightVp, OrcaSpacing.LGX)
+      })
+    }
+    .width('100%')
+  }
+
   private canCloseCurrentTab(): boolean {
     const session = this.store.currentSession;
     if (!session) {
@@ -1555,7 +2209,10 @@ export struct SessionScreen {
         nextId = created.tabId;
       } else if (action === 'rename') {
         const trimmed = renameText.trim();
-        await renameSessionOnClient(client, tab, trimmed);
+        await renameSessionOnClient(client, tab, trimmed, {
+          expectedName: tab.title || null,
+          hostCapabilities: caps
+        });
         if (!tab.terminal && tab.providerId) {
           if (!isCurrent()) {
             return;
@@ -1743,6 +2400,22 @@ export struct SessionScreen {
     const session = this.store.currentSession;
     const isStructuredChat = Boolean(this.store.chatMode && session && !session.terminal && session.providerId);
     if (isStructuredChat && session && hostId) {
+      const compactMatch = /^\/compact(?:\s+([\s\S]*))?$/i.exec(text.trim());
+      if (compactMatch && picked.length === 0) {
+        const customInstructions = (compactMatch[1] ?? '').trim();
+        const compacted = await this.store.compactSession(
+          hostId,
+          session.providerId,
+          customInstructions.length > 0 ? customInstructions : undefined
+        );
+        if (compacted) {
+          this.store.updateDraft('');
+          this.pendingQuote = null;
+          this.store.setBanner(t('session.screen.compactionStarted'), false);
+          void this.refreshSessionOptions(hostId, session.providerId);
+        }
+        return;
+      }
       const agentId = session.agent || this.resolvedActiveBot()?.botAgent || '';
       const parsed = parseAgentSessionInteractionCommand(agentId, text);
       if (parsed !== null) {
@@ -1771,17 +2444,9 @@ export struct SessionScreen {
         const nextPlanFirst = parsed.mode === 'plan';
         this.planFirst = nextPlanFirst;
         if (this.sessionOptions) {
-          this.sessionOptions = {
-            models: this.sessionOptions.models,
-            efforts: this.sessionOptions.efforts,
-            permissionModes: this.sessionOptions.permissionModes,
-            currentModel: this.sessionOptions.currentModel,
-            currentEffort: this.sessionOptions.currentEffort,
-            currentPermissionMode: this.sessionOptions.currentPermissionMode,
-            planFirst: nextPlanFirst,
-            contextUsage: this.sessionOptions.contextUsage,
-            commands: this.sessionOptions.commands
-          };
+          const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+          nextOpts.planFirst = nextPlanFirst;
+          this.sessionOptions = nextOpts;
         }
         void this.refreshSessionOptions(hostId, session.providerId);
 
@@ -2159,7 +2824,7 @@ export struct SessionScreen {
     this.filePreviewOpen = true;
     try {
       const content = await readWorkspaceFilePreview(
-        this.store.service.client(hostId),
+        this.store.service.clientForExecutionHost(hostId, this.store.selectedExecutionHost),
         selector,
         target.relativePath
       );
@@ -2173,6 +2838,30 @@ export struct SessionScreen {
     }
   }
 
+  private openUrlInPhoneBrowser(url: string): void {
+    if (this.store.context) {
+      void this.store.context.openLink(url, { appLinkingOnly: false }).catch(() => {
+        this.onOpenBrowser(url);
+      });
+      return;
+    }
+    this.onOpenBrowser(url);
+  }
+
+  private openExternalUrlByPreference(url: string): void {
+    const mode = this.store.settingsState.browserLinkMode;
+    if (mode === 'orca-browser') {
+      this.onOpenBrowser(url);
+      return;
+    }
+    if (mode === 'phone-browser') {
+      this.openUrlInPhoneBrowser(url);
+      return;
+    }
+    this.pendingExternalUrl = url;
+    this.linkChoiceSheetOpen = true;
+  }
+
   private handleChatOpenLink(url: string, fromPreviewSheet: boolean = false): void {
     const target = resolveMarkdownFileLinkTarget(
       url,
@@ -2184,10 +2873,153 @@ export struct SessionScreen {
       return;
     }
     if (url.startsWith('http://') || url.startsWith('https://')) {
-      this.onOpenBrowser(url);
+      this.openExternalUrlByPreference(url);
       return;
     }
     this.store.setBanner(t('files.harmony.unableToOpenFile'), true);
+  }
+
+  @Builder
+  private linkChoiceSheetBuilder() {
+    Column({ space: OrcaSpacing.MD }) {
+      OrcaSheetHeader({
+        title: this.isZhLanguage() ? '打开链接' : 'Open Link',
+        cancelLabel: t('common.close'),
+        onCancel: () => {
+          this.linkChoiceSheetOpen = false;
+        }
+      })
+
+      Column({ space: OrcaSpacing.SM }) {
+        if (this.pendingExternalUrl.length > 0) {
+          Text(this.pendingExternalUrl)
+            .width('100%')
+            .fontFamily(OrcaTypography.MONO_FAMILY)
+            .fontSize($r('app.float.orca_meta_size'))
+            .lineHeight(18)
+            .fontColor($r('app.color.orca_muted'))
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .padding(OrcaSpacing.MD)
+            .backgroundColor($r('app.color.orca_panel'))
+            .borderRadius(OrcaRadius.SURFACE)
+            .border({ width: 0.5, color: $r('app.color.orca_border') })
+        }
+
+        OrcaGroupedCard({ cardRadius: OrcaRadius.CARD }) {
+          Row({ space: OrcaSpacing.MD }) {
+            SymbolGlyph(OrcaIcons.BROWSER)
+              .fontSize(OrcaIconSize.LG)
+              .fontColor([$r('app.color.orca_blue')])
+            Column({ space: 2 }) {
+              Text(this.isZhLanguage() ? '在应用内置浏览器打开' : 'Open in PodPilot Browser')
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+              Text(this.isZhLanguage() ? '保留在当前工作流中快速预览' : 'Stay inside PodPilot for quick preview')
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontColor($r('app.color.orca_muted'))
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+            SymbolGlyph(OrcaIcons.CHEVRON_RIGHT)
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([$r('app.color.orca_muted')])
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 56 })
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+          .alignItems(VerticalAlign.Center)
+          .stateStyles({
+            normal: { .backgroundColor(Color.Transparent) },
+            pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+          })
+          .onClick(() => {
+            const url = this.pendingExternalUrl;
+            this.linkChoiceSheetOpen = false;
+            this.pendingExternalUrl = '';
+            if (url) {
+              this.onOpenBrowser(url);
+            }
+          })
+
+          Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG })
+
+          Row({ space: OrcaSpacing.MD }) {
+            SymbolGlyph($r('sys.symbol.discover'))
+              .fontSize(OrcaIconSize.LG)
+              .fontColor([$r('app.color.orca_blue')])
+            Column({ space: 2 }) {
+              Text(this.isZhLanguage() ? '在系统浏览器打开' : 'Open in Phone Browser')
+                .fontSize($r('app.float.orca_rowtitle_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+              Text(this.isZhLanguage() ? '使用默认浏览器或对应系统应用' : 'Use system browser or installed app')
+                .fontSize($r('app.float.orca_meta_size'))
+                .fontColor($r('app.color.orca_muted'))
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+            SymbolGlyph(OrcaIcons.CHEVRON_RIGHT)
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([$r('app.color.orca_muted')])
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 56 })
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+          .alignItems(VerticalAlign.Center)
+          .stateStyles({
+            normal: { .backgroundColor(Color.Transparent) },
+            pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+          })
+          .onClick(() => {
+            const url = this.pendingExternalUrl;
+            this.linkChoiceSheetOpen = false;
+            this.pendingExternalUrl = '';
+            if (url) {
+              this.openUrlInPhoneBrowser(url);
+            }
+          })
+
+          Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG })
+
+          Row({ space: OrcaSpacing.MD }) {
+            SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
+              .fontSize(OrcaIconSize.LG)
+              .fontColor([$r('app.color.orca_muted')])
+            Text(this.isZhLanguage() ? '复制链接' : 'Copy link')
+              .layoutWeight(1)
+              .fontSize($r('app.float.orca_rowtitle_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_foreground'))
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 50 })
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+          .alignItems(VerticalAlign.Center)
+          .stateStyles({
+            normal: { .backgroundColor(Color.Transparent) },
+            pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+          })
+          .onClick(() => {
+            const url = this.pendingExternalUrl;
+            this.linkChoiceSheetOpen = false;
+            this.pendingExternalUrl = '';
+            if (url) {
+              void this.store.kits?.pasteboard.copyText(url);
+              this.store.setBanner(this.isZhLanguage() ? '已复制链接' : 'Link copied', false);
+            }
+          })
+        }
+      }
+      .width('100%')
+      .padding({
+        left: OrcaSpacing.LG,
+        right: OrcaSpacing.LG,
+        bottom: safeBottomInset(getWindowMetrics().navIndicatorHeightVp, OrcaSpacing.LGX)
+      })
+    }
+    .width('100%')
   }
 
   @Builder
@@ -2210,7 +3042,7 @@ export struct SessionScreen {
       if (!this.filePreviewLoading && isMarkdownFilePath(this.filePreviewPath)) {
         Row({ space: OrcaSpacing.SM }) {
           Row({ space: OrcaSpacing.XXS }) {
-            Button(t('files.harmony.previewMode'), { type: ButtonType.Capsule })
+            Button(t('files.harmony.previewMode'), { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
               .height(30)
               .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
               .fontSize($r('app.float.orca_meta_size'))
@@ -2221,7 +3053,7 @@ export struct SessionScreen {
                 systemKits.haptics.impact('selection');
                 this.filePreviewAsSource = false;
               })
-            Button(t('files.harmony.sourceMode'), { type: ButtonType.Capsule })
+            Button(t('files.harmony.sourceMode'), { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
               .height(30)
               .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
               .fontSize($r('app.float.orca_meta_size'))
@@ -2312,177 +3144,300 @@ export struct SessionScreen {
     })
   }
 
+  @Builder
+  private chatHeaderFadingBackdrop() {
+    Stack({ alignContent: Alignment.Top }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .linearGradient({
+          direction: GradientDirection.Bottom,
+          colors: this.chatHeaderCanvasFadeStops()
+        })
+      Column()
+        .width('100%')
+        .height('100%')
+        .linearGradient({
+          direction: GradientDirection.Bottom,
+          colors: this.chatHeaderLuminousWashStops()
+        })
+    }
+    .width('100%')
+    .height(this.chatHeaderHeightVp() + 24)
+    .hitTestBehavior(HitTestMode.None)
+  }
+
+  @Builder
+  private sessionHeaderBarView() {
+    SessionHeaderBar({
+      title: this.store.currentSession?.title ?? t('session.screen.terminal'),
+      subtitle: this.sessionSubtitle(),
+      liveState: this.activeLiveState(),
+      chatMode: this.store.chatMode,
+      activeBot: this.resolvedActiveBot(),
+      agentId: this.store.currentSession?.agent ?? '',
+      breakpoint: this.currentBreakpoint(),
+      paneCompact: this.paneCompact,
+      botPendingCount: this.currentBotPendingCount(),
+      hasHost: this.store.currentHost !== null,
+      tabCount: this.effectiveTabCount(),
+      showSessionMenu: this.hasSessionMenuItems(),
+      isTerminalSession: !!this.store.currentSession?.terminal,
+      hasProviderId: !!this.store.currentSession?.providerId,
+      chatAction: this.chatAction,
+      terminalMode: this.terminalMode,
+      workerKept: this.workerKept,
+      canContinueInTerminal: this.canContinueInTerminal(),
+      hasPairedTab: !!this.pairedTab(),
+      onSwitchSurface: () => this.switchChatSurface(),
+      canRenameChatSession: this.canRenameChatSession(),
+      canForkChat: this.canForkCurrentChat(),
+      searchActive: this.searchBarOpen,
+      workspaceMenuAllowed: this.workspaceMenuAllowed(),
+      supportsAiVault: Boolean(
+        this.store.service?.capabilities.get(this.store.currentHost?.id ?? '')?.includes('aiVault.v1')
+      ),
+      hasMultipleTerminalOrSplit:
+        this.store.sessions.filter((tab: SessionTab) => !!tab.terminal).length > 1 || !!this.splitHandle,
+      canCloseCurrentTab: this.canCloseCurrentTab(),
+      hasOtherClosableTabs: Boolean(
+        this.store.currentSession && selectBulkCloseTabs(this.store.sessions, this.store.currentSession.id).length > 0
+      ),
+      menuEnabled: !this.terminalPanelBusy && this.store.connectedIds.includes(this.store.currentHost?.id ?? ''),
+      alwaysShowFullMessages: this.alwaysShowFullMessages,
+      canStop: this.canStopActiveTurn(),
+      stoppingTurn: this.store.stoppingTurn,
+      showSidebarToggle: this.canToggleSplitSidebar,
+      sidebarCollapsed: this.splitSidebarCollapsed,
+      hostDisconnected: this.isHostDisconnected(),
+      hostAuthFailed: this.isHostAuthFailed(),
+      hostReconnecting: this.isHostReconnecting(),
+      hostStatusText: this.hostStatusText(),
+      isZh: this.isZhLanguage(),
+      floatingFade: this.isFloatingChatHeaderActive(),
+      onToggleSidebar: () => this.onToggleSplitSidebar(),
+      onToggleAlwaysShowFullMessages: () => this.toggleAlwaysShowFullMessages(),
+      onStopTurn: () => {
+        void this.store.cancelActiveTurn();
+      },
+      onBackTap: () => {
+        this.store.kits?.haptics.impact('selection');
+        this.requestLeave();
+      },
+      onSwipeTab: (delta: number) => this.swipeWorkspaceTab(delta),
+      onCloseHub: () => {},
+      onOpenBotItems: () => this.openPanelSheet(0),
+      onOpenBotChats: () => this.openPanelSheet(1),
+      onOpenBotFiles: () => {
+        systemKits.haptics.impact('selection');
+        const bot = this.resolvedActiveBot();
+        const hostId = this.store.currentHost?.id ?? '';
+        const botId = bot?.botId || this.store.activeBotId;
+        if (hostId && botId) {
+          void this.store.openBotFiles(hostId, botId);
+        }
+      },
+      onOpenBotAutomations: () => this.openPanelSheet(2),
+      onOpenHistory: () => {
+        systemKits.haptics.impact('selection');
+        this.showPanel('history');
+      },
+      onOpenFiles: () => this.openCurrentWorkspaceTool(ROUTE_FILES),
+      onToggleHub: () => this.openPanelSheet(this.resolvedActiveBot() ? 3 : 1),
+      onToggleChatMode: () => {
+        if (this.store.chatMode) {
+          this.store.stopChat();
+        } else {
+          this.store.startChat();
+        }
+      },
+      onContinueInChat: () => void this.runTerminalAction('continue'),
+      onContinueInTerminal: () => void this.runTerminalAction('continueInTerminal'),
+      onToggleDisplayMode: () => void this.runTerminalAction('mode'),
+      onRename: () => this.showPanel('rename'),
+      onForkChat: () => void this.handleForkChat(),
+      onToggleSearch: () => this.toggleSearchBar(),
+      onClearTerminal: () => void this.runTerminalAction('clear'),
+      onAllowWorkerAutoClose: () => void this.runTerminalAction('worker'),
+      onOpenQuickCommands: () => this.showPanel('quick'),
+      onOpenLayout: () => this.showPanel('layout'),
+      onCloseCurrentTab: () => this.confirmCloseTabs(false),
+      onCloseOtherTabs: () => this.confirmCloseTabs(true)
+    })
+  }
+
+  @Builder
+  private chatSearchBarView() {
+    Row({ space: OrcaSpacing.XS }) {
+      OrcaTextField({
+        value: this.searchQuery,
+        placeholder: this.isZhLanguage() ? '在对话中查找…' : 'Find in chat…',
+        fieldHeight: 36,
+        fieldRadius: OrcaRadius.CONTROL,
+        showClearButton: true,
+        onChange: (val: string) => {
+          this.scheduleChatSearch(val);
+        },
+        onSubmit: () => {
+          if (this.searchDebounceTimer >= 0) {
+            clearTimeout(this.searchDebounceTimer);
+            this.searchDebounceTimer = -1;
+          }
+          void this.runChatSearch(this.searchQuery, 0);
+        }
+      })
+        .layoutWeight(1)
+
+      if (this.searchQuery.trim().length > 0) {
+        Text(
+          this.searchBusy
+            ? '…'
+            : (this.searchResult && this.searchResult.totalMatches > 0
+              ? `${this.searchCurrentIndex + 1}/${this.searchResult.totalMatches}${this.searchResult.complete ? '' : '+'}`
+              : '0')
+        )
+          .fontSize($r('app.float.orca_badge_size'))
+          .fontColor($r('app.color.orca_muted'))
+          .constraintSize({ minWidth: 28 })
+          .textAlign(TextAlign.Center)
+      }
+
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolGlyph($r('sys.symbol.chevron_up'))
+          .fontSize(OrcaIconSize.SM)
+          .fontColor([$r('app.color.orca_foreground')])
+      }
+      .width(32)
+      .height(32)
+      .padding(0)
+      .backgroundColor($r('app.color.orca_composer_control'))
+      .enabled((this.searchResult?.totalMatches ?? 0) > 0)
+      .opacity((this.searchResult?.totalMatches ?? 0) > 0 ? 1 : 0.4)
+      .onClick(() => this.stepChatSearch(-1))
+
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(OrcaIconSize.SM)
+          .fontColor([$r('app.color.orca_foreground')])
+      }
+      .width(32)
+      .height(32)
+      .padding(0)
+      .backgroundColor($r('app.color.orca_composer_control'))
+      .enabled((this.searchResult?.totalMatches ?? 0) > 0)
+      .opacity((this.searchResult?.totalMatches ?? 0) > 0 ? 1 : 0.4)
+      .onClick(() => this.stepChatSearch(1))
+
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolGlyph(OrcaIcons.CLOSE)
+          .fontSize(OrcaIconSize.SM)
+          .fontColor([$r('app.color.orca_muted')])
+      }
+      .width(32)
+      .height(32)
+      .padding(0)
+      .backgroundColor($r('app.color.orca_composer_control'))
+      .onClick(() => this.toggleSearchBar())
+    }
+    .width('100%')
+    .padding({
+      left: OrcaSpacing.MD,
+      right: OrcaSpacing.MD,
+      top: OrcaSpacing.XS,
+      bottom: OrcaSpacing.XS
+    })
+    .borderRadius(OrcaRadius.CARD)
+    .attributeModifier(orcaImmersiveSurface('bar', false))
+    .alignItems(VerticalAlign.Center)
+    .transition(BANNER_TRANSITION)
+  }
+
+  @Builder
+  private hostDisconnectedBannerView(floating: boolean) {
+    Row({ space: OrcaSpacing.SM }) {
+      SymbolGlyph(
+        this.isHostReconnecting()
+          ? $r('sys.symbol.arrow_clockwise')
+          : $r('sys.symbol.exclamationmark_triangle_fill')
+      )
+        .fontSize(OrcaIconSize.MD)
+        .fontColor([
+          this.isHostAuthFailed()
+            ? $r('app.color.orca_destructive')
+            : $r('app.color.orca_question')
+        ])
+      Text(this.hostConnectionDiagnostic())
+        .fontSize($r('app.float.orca_meta_size'))
+        .lineHeight($r('app.float.orca_meta_line'))
+        .fontColor($r('app.color.orca_foreground'))
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.isHostAuthFailed()) {
+        Button(t('home.computers.pairComputer'), { type: ButtonType.Capsule })
+          .height(32)
+          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+          .fontSize($r('app.float.orca_buttoncompact_size'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.orca_button_primary_fg'))
+          .backgroundColor($r('app.color.orca_destructive'))
+          .responseRegion({ x: -4, y: -6, width: '110%', height: OrcaTouch.MIN_TARGET })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+          .onClick(() => {
+            systemKits.haptics.impact('selection');
+            this.store.openPairingSheet();
+          })
+      } else {
+        Button(
+          this.isHostReconnecting() ? t('hosts.tab.reconnecting') : t('hosts.devices.reconnect'),
+          { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }
+        )
+          .height(32)
+          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+          .fontSize($r('app.float.orca_buttoncompact_size'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.orca_button_secondary_fg'))
+          .backgroundColor($r('app.color.orca_button_secondary_bg'))
+          .border({ width: 0.5, color: $r('app.color.orca_border') })
+          .enabled(!this.isHostReconnecting())
+          .opacity(this.isHostReconnecting() ? 0.6 : 1)
+          .responseRegion({ x: -4, y: -6, width: '110%', height: OrcaTouch.MIN_TARGET })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+          .onClick(() => {
+            void this.handleReconnectHost();
+          })
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 42 })
+    .padding({
+      left: floating ? OrcaSpacing.MD : (OrcaSpacing.MD + getWindowMetrics().cutoutLeftVp),
+      right: floating ? OrcaSpacing.MD : (OrcaSpacing.MD + getWindowMetrics().cutoutRightVp),
+      top: OrcaSpacing.XS,
+      bottom: OrcaSpacing.XS
+    })
+    .borderRadius(floating ? OrcaRadius.CARD : 0)
+    .attributeModifier(orcaImmersiveSurface('bar', false))
+    .alignItems(VerticalAlign.Center)
+    .transition(BANNER_TRANSITION)
+  }
+
   build() {
     Column() {
-      Column() {
-        SessionHeaderBar({
-          title: this.store.currentSession?.title ?? t('session.screen.terminal'),
-          subtitle: this.sessionSubtitle(),
-          liveState: this.activeLiveState(),
-          chatMode: this.store.chatMode,
-          activeBot: this.resolvedActiveBot(),
-          agentId: this.store.currentSession?.agent ?? '',
-          breakpoint: this.currentBreakpoint(),
-          paneCompact: this.paneCompact,
-          botPendingCount: this.currentBotPendingCount(),
-          hasHost: this.store.currentHost !== null,
-          tabCount: this.effectiveTabCount(),
-          showSessionMenu: this.hasSessionMenuItems(),
-          isTerminalSession: !!this.store.currentSession?.terminal,
-          hasProviderId: !!this.store.currentSession?.providerId,
-          chatAction: this.chatAction,
-          terminalMode: this.terminalMode,
-          workerKept: this.workerKept,
-          canContinueInTerminal: this.canContinueInTerminal(),
-          hasPairedTab: !!this.pairedTab(),
-          onSwitchSurface: () => this.switchChatSurface(),
-          canRenameChatSession: this.canRenameChatSession(),
-          workspaceMenuAllowed: this.workspaceMenuAllowed(),
-          supportsAiVault: Boolean(
-            this.store.service?.capabilities.get(this.store.currentHost?.id ?? '')?.includes('aiVault.v1')
-          ),
-          hasMultipleTerminalOrSplit:
-            this.store.sessions.filter((tab: SessionTab) => !!tab.terminal).length > 1 || !!this.splitHandle,
-          canCloseCurrentTab: this.canCloseCurrentTab(),
-          hasOtherClosableTabs: Boolean(
-            this.store.currentSession && selectBulkCloseTabs(this.store.sessions, this.store.currentSession.id).length > 0
-          ),
-          menuEnabled: !this.terminalPanelBusy && this.store.connectedIds.includes(this.store.currentHost?.id ?? ''),
-          alwaysShowFullMessages: this.alwaysShowFullMessages,
-          canStop: this.canStopActiveTurn(),
-          stoppingTurn: this.store.stoppingTurn,
-          showSidebarToggle: this.canToggleSplitSidebar,
-          sidebarCollapsed: this.splitSidebarCollapsed,
-          hostDisconnected: this.isHostDisconnected(),
-          hostAuthFailed: this.isHostAuthFailed(),
-          hostReconnecting: this.isHostReconnecting(),
-          hostStatusText: this.hostStatusText(),
-          onToggleSidebar: () => this.onToggleSplitSidebar(),
-          onToggleAlwaysShowFullMessages: () => this.toggleAlwaysShowFullMessages(),
-          onStopTurn: () => {
-            void this.store.cancelActiveTurn();
-          },
-          onBackTap: () => {
-            this.store.kits?.haptics.impact('selection');
-            this.requestLeave();
-          },
-          onSwipeTab: (delta: number) => this.swipeWorkspaceTab(delta),
-          onCloseHub: () => {},
-          onOpenBotItems: () => this.openPanelSheet(0),
-          onOpenBotChats: () => this.openPanelSheet(1),
-          onOpenBotFiles: () => {
-            systemKits.haptics.impact('selection');
-            const bot = this.resolvedActiveBot();
-            const hostId = this.store.currentHost?.id ?? '';
-            const botId = bot?.botId || this.store.activeBotId;
-            if (hostId && botId) {
-              void this.store.openBotFiles(hostId, botId);
-            }
-          },
-          onOpenBotAutomations: () => this.openPanelSheet(2),
-          onOpenHistory: () => {
-            systemKits.haptics.impact('selection');
-            this.showPanel('history');
-          },
-          onOpenFiles: () => this.openCurrentWorkspaceTool(ROUTE_FILES),
-          onToggleHub: () => this.openPanelSheet(this.resolvedActiveBot() ? 3 : 1),
-          onToggleChatMode: () => {
-            if (this.store.chatMode) {
-              this.store.stopChat();
-            } else {
-              this.store.startChat();
-            }
-          },
-          onContinueInChat: () => void this.runTerminalAction('continue'),
-          onContinueInTerminal: () => void this.runTerminalAction('continueInTerminal'),
-          onToggleDisplayMode: () => void this.runTerminalAction('mode'),
-          onRename: () => this.showPanel('rename'),
-          onClearTerminal: () => void this.runTerminalAction('clear'),
-          onAllowWorkerAutoClose: () => void this.runTerminalAction('worker'),
-          onOpenQuickCommands: () => this.showPanel('quick'),
-          onOpenLayout: () => this.showPanel('layout'),
-          onCloseCurrentTab: () => this.confirmCloseTabs(false),
-          onCloseOtherTabs: () => this.confirmCloseTabs(true)
-        })
-      }
-      .width('100%')
-      .bindSheet(
-        this.panelSheetOpen!!,
-        this.unifiedPanelSheetBuilder(),
-        orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE)
-      )
-
-      if (this.isHostDisconnected()) {
-        Row({ space: OrcaSpacing.SM }) {
-          SymbolGlyph(
-            this.isHostReconnecting()
-              ? $r('sys.symbol.arrow_clockwise')
-              : $r('sys.symbol.exclamationmark_triangle_fill')
-          )
-            .fontSize(OrcaIconSize.MD)
-            .fontColor([
-              this.isHostAuthFailed()
-                ? $r('app.color.orca_destructive')
-                : $r('app.color.orca_question')
-            ])
-          Text(this.hostConnectionDiagnostic())
-            .fontSize($r('app.float.orca_meta_size'))
-            .lineHeight($r('app.float.orca_meta_line'))
-            .fontColor($r('app.color.orca_foreground'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-          if (this.isHostAuthFailed()) {
-            Button(t('home.computers.pairComputer'), { type: ButtonType.Capsule })
-              .height(32)
-              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-              .fontSize($r('app.float.orca_buttoncompact_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_button_primary_fg'))
-              .backgroundColor($r('app.color.orca_destructive'))
-              .responseRegion({ x: -4, y: -6, width: '110%', height: OrcaTouch.MIN_TARGET })
-              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-              .onClick(() => {
-                systemKits.haptics.impact('selection');
-                this.store.openPairingSheet();
-              })
-          } else {
-            Button(
-              this.isHostReconnecting() ? t('hosts.tab.reconnecting') : t('hosts.devices.reconnect'),
-              { type: ButtonType.Capsule }
-            )
-              .height(32)
-              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-              .fontSize($r('app.float.orca_buttoncompact_size'))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.orca_button_secondary_fg'))
-              .backgroundColor($r('app.color.orca_button_secondary_bg'))
-              .border({ width: 0.5, color: $r('app.color.orca_border') })
-              .enabled(!this.isHostReconnecting())
-              .opacity(this.isHostReconnecting() ? 0.6 : 1)
-              .responseRegion({ x: -4, y: -6, width: '110%', height: OrcaTouch.MIN_TARGET })
-              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-              .onClick(() => {
-                void this.handleReconnectHost();
-              })
+      Stack({ alignContent: Alignment.Top }) {
+        Column() {
+          if (!this.isFloatingChatHeaderActive()) {
+            Blank()
+              .width('100%')
+              .height(this.chatHeaderHeightVp())
           }
-        }
-        .width('100%')
-        .constraintSize({ minHeight: 42 })
-        .padding({
-          left: OrcaSpacing.MD + getWindowMetrics().cutoutLeftVp,
-          right: OrcaSpacing.MD + getWindowMetrics().cutoutRightVp,
-          top: OrcaSpacing.XS,
-          bottom: OrcaSpacing.XS
-        })
-        .backgroundColor($r('app.color.orca_card'))
-        .border({ width: { bottom: 0.5 }, color: $r('app.color.orca_separator') })
-        .alignItems(VerticalAlign.Center)
-        .transition(BANNER_TRANSITION)
-      }
 
-      Column() {
-        Stack() {
+          if (!this.isFloatingChatHeaderActive() && this.isHostDisconnected()) {
+            this.hostDisconnectedBannerView(false)
+          }
+
+          Column() {
+            Stack() {
           if (this.store.currentSession?.terminal && this.store.currentHost && this.store.service) {
             TerminalPane({
               client: this.transportClient(this.store.currentHost.id) ?? undefined,
@@ -2535,7 +3490,7 @@ export struct SessionScreen {
                 void this.store.kits?.pasteboard.copyText(text);
                 this.store.setBanner(t('session.screen.copiedTerminalText'), false);
               },
-              onOpenLink: (url: string) => this.onOpenBrowser(url),
+              onOpenLink: (url: string) => this.openExternalUrlByPreference(url),
               onMoreKeysToggle: (open: boolean) => {
                 this.moreKeysOpen = open;
                 if (open && !this.store.smartRail) {
@@ -2560,21 +3515,31 @@ export struct SessionScreen {
           if (this.store.chatMode || (!this.store.currentSession?.terminal && this.store.sessionOpening)) {
             Column() {
               if (this.store.chat.length === 0) {
-              ChatEmptyStateView({
-                activeBot: this.resolvedActiveBot(),
-                sessionTitle: this.store.currentSession?.title ?? '',
-                sessionAgent: this.store.currentSession?.agent ?? '',
-                sessionOpening: this.store.sessionOpening,
-                chatFence: this.store.chatFence,
-                breakpoint: this.currentBreakpoint()
-              })
+              Column() {
+                ChatEmptyStateView({
+                  activeBot: this.resolvedActiveBot(),
+                  sessionTitle: this.store.currentSession?.title ?? '',
+                  sessionAgent: this.store.currentSession?.agent ?? '',
+                  sessionOpening: this.store.sessionOpening,
+                  chatFence: this.store.chatFence,
+                  breakpoint: this.currentBreakpoint()
+                })
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .padding({ top: this.chatHeaderHeightVp() })
             } else {
               Stack({ alignContent: Alignment.BottomEnd }) {
-                List({ space: OrcaSpacing.XSM, scroller: this.chatScroll }) {
+                List({
+                  space: this.store.settingsState.chatLineSpacing === 'compact'
+                    ? OrcaSpacing.XS
+                    : (this.store.settingsState.chatLineSpacing === 'relaxed' ? OrcaSpacing.SM : OrcaSpacing.XSM),
+                  scroller: this.chatScroll
+                }) {
                   if (this.store.chatHasOlder) {
                     ListItem() {
                       Row() {
-                        Button({ type: ButtonType.Capsule }) {
+                        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
                           Text(
                             this.store.chatLoadingEarlier
                               ? t('session.screen.loadingEarlier')
@@ -2629,6 +3594,17 @@ export struct SessionScreen {
                           compactWidth: this.paneCompact,
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
+                          canRewind: this.canRewindChat(),
+                          canForkChat: this.canForkCurrentChat(),
+                          isSearchMatch: Boolean(
+                            this.searchBarOpen &&
+                            this.searchResult?.match?.itemId &&
+                            entry.row.id === this.searchResult.match.itemId
+                          ),
+                          isZh: this.isZhLanguage(),
+                          chatTextSize: this.store.settingsState.chatTextSize,
+                          chatFontStyle: this.store.settingsState.chatFontStyle,
+                          chatLineSpacing: this.store.settingsState.chatLineSpacing,
                           maskText: (text: string) => this.store.maskText(text),
                           onOpenLink: (url: string) => this.handleChatOpenLink(url, false),
                           onCopyText: (text: string, bannerMsg: string) => {
@@ -2637,7 +3613,9 @@ export struct SessionScreen {
                           },
                           onShareCode: (code: string, lang: string) => this.shareCodeText(code, lang),
                           onOpenBotItems: () => this.openPanelSheet(0),
-                          onQuoteReply: (quote: ComposerQuote) => this.handleQuoteReply(quote)
+                          onQuoteReply: (quote: ComposerQuote) => this.handleQuoteReply(quote),
+                          onRewindMessage: (targetRow: ChatRow) => void this.openRewindForRow(targetRow),
+                          onForkFromMessage: (targetRow: ChatRow) => void this.handleForkChat(targetRow.id)
                         })
                       }
                     }
@@ -2649,18 +3627,35 @@ export struct SessionScreen {
                       entry.row && this.replyActionRowIds.has(entry.row.id)
                         ? 1
                         : 0;
-                    return `${timelineEntryKey(entry, idx)}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.paneCompact ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
+                    const searchMatchBit =
+                      entry.row && this.searchBarOpen && this.searchResult?.match?.itemId === entry.row.id
+                        ? 1
+                        : 0;
+                    const contentSig = entry.row ? this.chatRowContentSignature(entry.row) : '';
+                    return `${timelineEntryKey(entry, idx)}:${contentSig}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.paneCompact ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${searchMatchBit}:${this.canRewindChat() ? 1 : 0}:${this.canForkCurrentChat() ? 1 : 0}:${this.store.settingsState.chatTextSize}:${this.store.settingsState.chatFontStyle}:${this.store.settingsState.chatLineSpacing}`;
                   })
                 }
                 .width('100%')
                 .height('100%')
+                .stackFromEnd(true)
                 .cachedCount(8)
                 .scrollBar(orcaScrollBarState(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
                 .scrollBarWidth(orcaScrollBarWidth(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
                 .fadingEdge(true)
-                .contentStartOffset(8)
+                .contentStartOffset(this.chatListTopInsetVp())
                 .contentEndOffset(16)
                 .edgeEffect(EdgeEffect.Spring)
+                .linearGradientBlur(this.chatTopBlurOptions() ? 20 : 0, this.chatTopBlurOptions())
+                .onAreaChange((oldArea: Area, newArea: Area) => {
+                  const prevH = Number(oldArea.height);
+                  const nextH = Number(newArea.height);
+                  if (nextH > 0 && Math.abs(nextH - this.chatViewportHeightVp) >= 2) {
+                    this.chatViewportHeightVp = nextH;
+                  }
+                  if (prevH > 0 && nextH > 0 && nextH < prevH - 1 && this.followChat && this.store.chatMode) {
+                    this.chatScroll.scrollEdge(Edge.Bottom);
+                  }
+                })
                 .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource) => {
                   if (source === ScrollSource.DRAG && offset < 0 && this.followChat) {
                     try {
@@ -2685,7 +3680,7 @@ export struct SessionScreen {
                 })
 
                 if (!this.followChat) {
-                  Button({ type: ButtonType.Capsule }) {
+                  Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
                     Row({ space: OrcaSpacing.XSM }) {
                       SymbolGlyph($r('sys.symbol.chevron_down'))
                         .fontSize(OrcaIconSize.MD)
@@ -2702,10 +3697,7 @@ export struct SessionScreen {
                   .height(36)
                   .padding({ left: 14, right: 14 })
                   .margin({ right: OrcaSpacing.LG, bottom: OrcaSpacing.MD })
-                  .backgroundColor($r('app.color.orca_composer_surface'))
-                  .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-                  .border({ width: 0.5, color: $r('app.color.orca_floating_border') })
-                  .shadow(OrcaShadow.FLOATING)
+                  .attributeModifier(orcaImmersiveSurface('pill', true, 'pill'))
                   .responseRegion({ x: -4, y: -6, width: '115%', height: OrcaTouch.MIN_TARGET })
                   .stateEffect(false)
                   .stateStyles({
@@ -2763,7 +3755,9 @@ export struct SessionScreen {
                       chatFence: this.store.chatFence,
                       breakpoint: this.currentBreakpoint(),
                       language: this.store.language,
-                      onAnswer: (card, choice) => void this.store.answerApprovalCard(card, choice)
+                      isDark: this.isDarkTheme(),
+                      onAnswer: (card, choice, feedback) => void this.store.answerApprovalCard(card, choice, feedback),
+                      onOpenLink: (url: string) => this.handleChatOpenLink(url, false)
                     })
                   }
 
@@ -2817,12 +3811,60 @@ export struct SessionScreen {
                   sessionOptions: this.sessionOptions,
                   optionsLoading: this.optionsLoading,
                   mentionCandidates: this.mentionCandidates,
+                  botMentionCandidates: this.composerBotMentionCandidates(),
                   planFirst: this.planFirst,
                   supportsInteractionMode: this.supportsInteractionMode,
                   resolvedThumbnails: this.resolvedThumbnails,
                   loadingThumbnailKeys: this.loadingThumbnailKeys,
                   paneCompact: this.paneCompact,
                   pendingQuote: this.pendingQuote,
+                  supportsRelist: this.store.hostSupportsModelRelist(this.store.currentHost?.id ?? ''),
+                  canSwitchHarness: this.canSwitchCurrentHarness(),
+                  currentAgent: this.store.currentSession?.agent ?? '',
+                  availableAgents: this.switchableAgentsForHost(),
+                  supportsThreadGoal: this.store.hostSupportsThreadGoal(this.store.currentHost?.id ?? ''),
+                  isZh: this.isZhLanguage(),
+                  queuedMessages: this.store.queuedMessages,
+                  queuePause: this.store.queuePause,
+                  nextQueuedMessageId: this.store.nextQueuedMessageId,
+                  canSendAllQueued: this.store.canSendAllQueuedMessages(),
+                  queueActionBusyId: this.store.queueActionBusyId,
+                  promptSuggestion: this.store.promptSuggestion,
+                  onRemoveQueuedMessage: (messageId: string) => {
+                    void this.store.removeQueuedMessage(messageId);
+                  },
+                  onSendQueuedMessageNow: (messageId: string) => {
+                    void this.store.sendQueuedMessageNow(messageId);
+                  },
+                  onSendAllQueuedMessages: () => {
+                    void this.store.sendAllQueuedMessages();
+                  },
+                  onResumeQueuedMessages: () => {
+                    void this.store.resumeQueuedMessages();
+                  },
+                  onAcceptPromptSuggestion: (suggestionText: string, submit: boolean) => {
+                    this.store.dismissPromptSuggestion();
+                    if (submit) {
+                      void this.handleComposerSend(suggestionText, [], true);
+                    } else {
+                      this.store.updateDraft(suggestionText);
+                    }
+                  },
+                  onDismissPromptSuggestion: () => {
+                    this.store.dismissPromptSuggestion();
+                  },
+                  onKeyboardHeightChange: (heightVp: number) => {
+                    const opened = heightVp > 0 && this.keyboardHeightVp <= 0;
+                    this.keyboardHeightVp = heightVp;
+                    if ((opened || heightVp > 0) && this.followChat && this.store.chatMode) {
+                      this.chatScroll.scrollEdge(Edge.Bottom);
+                      setTimeout(() => {
+                        if (this.followChat && this.store.chatMode) {
+                          this.chatScroll.scrollEdge(Edge.Bottom);
+                        }
+                      }, 120);
+                    }
+                  },
                   onClearQuote: () => {
                     this.pendingQuote = null;
                   },
@@ -2837,17 +3879,14 @@ export struct SessionScreen {
                       return;
                     }
                     if (this.sessionOptions) {
-                      this.sessionOptions = {
-                        models: this.sessionOptions.models,
-                        efforts: this.sessionOptions.efforts,
-                        permissionModes: this.sessionOptions.permissionModes,
-                        currentModel: modelId || this.sessionOptions.currentModel,
-                        currentEffort: effort !== undefined ? effort : this.sessionOptions.currentEffort,
-                        currentPermissionMode: this.sessionOptions.currentPermissionMode,
-                        planFirst: this.sessionOptions.planFirst,
-                        contextUsage: this.sessionOptions.contextUsage,
-                        commands: this.sessionOptions.commands
-                      };
+                      const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+                      if (modelId) {
+                        nextOpts.currentModel = modelId;
+                      }
+                      if (effort !== undefined) {
+                        nextOpts.currentEffort = effort;
+                      }
+                      this.sessionOptions = nextOpts;
                     }
                     void (async () => {
                       if (modelId) {
@@ -2866,17 +3905,9 @@ export struct SessionScreen {
                       return;
                     }
                     if (this.sessionOptions) {
-                      this.sessionOptions = {
-                        models: this.sessionOptions.models,
-                        efforts: this.sessionOptions.efforts,
-                        permissionModes: this.sessionOptions.permissionModes,
-                        currentModel: this.sessionOptions.currentModel,
-                        currentEffort: this.sessionOptions.currentEffort,
-                        currentPermissionMode: modeId,
-                        planFirst: this.sessionOptions.planFirst,
-                        contextUsage: this.sessionOptions.contextUsage,
-                        commands: this.sessionOptions.commands
-                      };
+                      const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+                      nextOpts.currentPermissionMode = modeId;
+                      this.sessionOptions = nextOpts;
                     }
                     void this.store.updateSessionOption(hostId, sid, 'permissionMode', modeId).then(() => {
                       void this.refreshSessionOptions(hostId, sid);
@@ -2892,15 +3923,98 @@ export struct SessionScreen {
                       });
                     }
                   },
-                  onCompact: () => {
+                  onCompact: (instructions?: string) => {
                     const hostId = this.store.currentHost?.id ?? '';
                     const sid = this.store.currentSession?.providerId ?? '';
                     if (!hostId || !sid) {
                       return;
                     }
-                    void this.store.compactSession(hostId, sid).then((ok: boolean) => {
+                    void this.store.compactSession(hostId, sid, instructions).then((ok: boolean) => {
                       if (ok) {
                         this.store.setBanner(t('session.screen.compactionStarted'), false);
+                        void this.refreshSessionOptions(hostId, sid);
+                      }
+                    });
+                  },
+                  onRelistModels: () => {
+                    const hostId = this.store.currentHost?.id ?? '';
+                    const sid = this.store.currentSession?.providerId ?? '';
+                    if (hostId && sid) {
+                      void this.refreshSessionOptions(hostId, sid, true);
+                    }
+                  },
+                  onToggleFastMode: (enabled: boolean) => {
+                    const hostId = this.store.currentHost?.id ?? '';
+                    const sid = this.store.currentSession?.providerId ?? '';
+                    if (!hostId || !sid) {
+                      return;
+                    }
+                    if (this.sessionOptions) {
+                      const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+                      nextOpts.fastMode = enabled;
+                      this.sessionOptions = nextOpts;
+                    }
+                    void this.store.updateSessionOption(hostId, sid, 'fastMode', enabled).then(() => {
+                      void this.refreshSessionOptions(hostId, sid);
+                    });
+                  },
+                  onSelectServiceTier: (tierId: string) => {
+                    const hostId = this.store.currentHost?.id ?? '';
+                    const sid = this.store.currentSession?.providerId ?? '';
+                    if (!hostId || !sid || !tierId) {
+                      return;
+                    }
+                    if (this.sessionOptions) {
+                      const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+                      nextOpts.currentServiceTier = tierId;
+                      this.sessionOptions = nextOpts;
+                    }
+                    void this.store.updateSessionOption(hostId, sid, 'serviceTier', tierId).then(() => {
+                      void this.refreshSessionOptions(hostId, sid);
+                    });
+                  },
+                  onSelectSteering: (mode: string) => {
+                    const hostId = this.store.currentHost?.id ?? '';
+                    const sid = this.store.currentSession?.providerId ?? '';
+                    if (!hostId || !sid || !mode) {
+                      return;
+                    }
+                    if (this.sessionOptions) {
+                      const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+                      nextOpts.steering = mode;
+                      this.sessionOptions = nextOpts;
+                    }
+                    void this.store.updateSessionOption(hostId, sid, 'steering', mode).then(() => {
+                      void this.refreshSessionOptions(hostId, sid);
+                    });
+                  },
+                  onSelectHarness: (agentId: string) => {
+                    const hostId = this.store.currentHost?.id ?? '';
+                    const sid = this.store.currentSession?.providerId ?? '';
+                    if (!hostId || !sid) {
+                      return;
+                    }
+                    const nextTarget: SessionTargetSelection | null = agentId ? { agent: agentId } : null;
+                    void this.store.setStagedTargetSelection(hostId, sid, nextTarget).then((ok: boolean) => {
+                      if (ok && this.sessionOptions) {
+                        const nextOpts = this.cloneSessionOptions(this.sessionOptions);
+                        nextOpts.stagedTargetAgent = agentId;
+                        this.sessionOptions = nextOpts;
+                      }
+                    });
+                  },
+                  onUpdateThreadGoal: (
+                    kind: 'set' | 'status' | 'clear',
+                    objective?: string,
+                    status?: 'active' | 'paused'
+                  ) => {
+                    const hostId = this.store.currentHost?.id ?? '';
+                    const sid = this.store.currentSession?.providerId ?? '';
+                    if (!hostId || !sid) {
+                      return;
+                    }
+                    void this.store.updateThreadGoal(hostId, sid, kind, objective, status).then((outcome) => {
+                      if (outcome.ok) {
                         void this.refreshSessionOptions(hostId, sid);
                       }
                     });
@@ -2940,7 +4054,7 @@ export struct SessionScreen {
             }
             .width('100%')
             .alignItems(HorizontalAlign.Center)
-            .padding({ bottom: getWindowMetrics().navIndicatorHeightVp })
+            .padding({ bottom: this.keyboardHeightVp > 0 ? 0 : getWindowMetrics().navIndicatorHeightVp })
             .backgroundColor($r('app.color.orca_chat_canvas'))
             .bindSheet(
               this.filePreviewOpen!!,
@@ -2969,6 +4083,57 @@ export struct SessionScreen {
         this.newAgentSheetBuilder(),
         orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE)
       )
+        }
+        .width('100%')
+        .height('100%')
+
+        Column() {
+          Stack({ alignContent: Alignment.Top }) {
+            if (this.isFloatingChatHeaderActive()) {
+              this.chatHeaderFadingBackdrop()
+            }
+            Column() {
+              this.sessionHeaderBarView()
+            }
+            .width('100%')
+            .bindSheet(
+              this.panelSheetOpen!!,
+              this.unifiedPanelSheetBuilder(),
+              orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE)
+            )
+          }
+          .width('100%')
+          .hitTestBehavior(HitTestMode.Transparent)
+
+          if (this.searchBarOpen && this.store.chatMode) {
+            Column() {
+              this.chatSearchBarView()
+            }
+            .width('100%')
+            .padding({
+              left: OrcaSpacing.SM + getWindowMetrics().cutoutLeftVp,
+              right: OrcaSpacing.SM + getWindowMetrics().cutoutRightVp,
+              top: OrcaSpacing.XXS
+            })
+          }
+
+          if (this.isFloatingChatHeaderActive() && this.isHostDisconnected()) {
+            Column() {
+              this.hostDisconnectedBannerView(true)
+            }
+            .width('100%')
+            .padding({
+              left: OrcaSpacing.SM + getWindowMetrics().cutoutLeftVp,
+              right: OrcaSpacing.SM + getWindowMetrics().cutoutRightVp,
+              top: OrcaSpacing.XS
+            })
+          }
+        }
+        .width('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+      .layoutWeight(1)
+      .width('100%')
     }
     .width('100%')
     .height('100%')
@@ -2983,6 +4148,16 @@ export struct SessionScreen {
     .bindSheet(
       this.leaveSheetOpen!!,
       this.leaveDraftSheetBuilder(),
+      orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
+    )
+    .bindSheet(
+      this.rewindSheetOpen!!,
+      this.rewindConfirmSheetBuilder(),
+      orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
+    )
+    .bindSheet(
+      this.linkChoiceSheetOpen!!,
+      this.linkChoiceSheetBuilder(),
       orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.FIT_CONTENT)
     )
     .keyboardShortcut('t', [ModifierKey.CTRL], () => this.switchChatSurface())

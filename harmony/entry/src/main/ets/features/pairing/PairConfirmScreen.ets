@@ -95,7 +95,7 @@ export struct PairConfirmScreen {
                     label: this.store.pendingOffer.relay
                       ? t('home.pairing.directRelay')
                       : (isTailscaleEndpoint(this.store.pendingOffer.endpoint)
-                        ? 'Direct · Tailscale'
+                        ? t('home.pairing.directTailscale')
                         : t('home.pairing.directLan')),
                     tone: 'accent'
                   })

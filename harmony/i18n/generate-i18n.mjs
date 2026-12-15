@@ -160,7 +160,7 @@ async function collectAdapterBundledDeps(root) {
           b.onResolve(
             {
               filter:
-                /^(lucide-react-native|expo-crypto|react-native|react|expo-secure-store|@react-native-async-storage\/async-storage|@ohos\..*)$/
+                /^(lucide-react-native|expo-crypto|expo-haptics|react-native|react|expo-secure-store|@react-native-async-storage\/async-storage|@tanstack\/react-query|@tanstack\/query-persist-client-core|@ohos\..*)$/
             },
             (args) => ({ path: args.path, external: true })
           )

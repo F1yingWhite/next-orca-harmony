@@ -86,19 +86,37 @@ const adapter = {
       path: 'expo-secure-store',
       namespace: 'harmony-stub'
     }))
+    b.onResolve({ filter: /^expo-haptics$/ }, () => ({
+      path: 'expo-haptics',
+      namespace: 'harmony-stub'
+    }))
     b.onResolve({ filter: /^@react-native-async-storage\/async-storage$/ }, () => ({
       path: 'async-storage',
+      namespace: 'harmony-stub'
+    }))
+    b.onResolve({ filter: /^@tanstack\/react-query$/ }, () => ({
+      path: 'tanstack-react-query',
+      namespace: 'harmony-stub'
+    }))
+    b.onResolve({ filter: /^@tanstack\/query-persist-client-core$/ }, () => ({
+      path: 'tanstack-query-persist-client-core',
       namespace: 'harmony-stub'
     }))
     b.onLoad({ filter: /.*/, namespace: 'harmony-stub' }, (a) => ({
       contents:
         a.path === 'react'
-          ? 'export const useCallback=fn=>fn;export const useEffect=()=>{};export const useMemo=fn=>fn();export const useRef=v=>({current:v});export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const createContext=d=>({Provider:()=>null});export const useContext=()=>({});export const forwardRef=fn=>fn;export const createElement=()=>null;export const Fragment=Symbol("Fragment");export const useId=()=>"";export default {useCallback,useEffect,useMemo,useRef,useState,createContext,useContext,forwardRef,createElement,Fragment,useId};'
+          ? 'export const useCallback=fn=>fn;export const useEffect=()=>{};export const useMemo=fn=>fn();export const useRef=v=>({current:v});export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useSyncExternalStore=(_s,g)=>g();export const createContext=d=>({Provider:()=>null});export const useContext=()=>({});export const forwardRef=fn=>fn;export const createElement=()=>null;export const Fragment=Symbol("Fragment");export const useId=()=>"";export default {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,createContext,useContext,forwardRef,createElement,Fragment,useId};'
           : a.path === 'react-native'
             ? "export const Platform={OS:'harmony',select:o=>o.default??o.android??o.ios};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};"
             : a.path === 'expo-secure-store'
-              ? "export const WHEN_UNLOCKED_THIS_DEVICE_ONLY='WHEN_UNLOCKED_THIS_DEVICE_ONLY';export const getItemAsync=async()=>null;export const setItemAsync=async()=>{};export const deleteItemAsync=async()=>{};"
-              : 'const s={getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}};export default s;'
+              ? "export const WHEN_UNLOCKED_THIS_DEVICE_ONLY='WHEN_UNLOCKED_THIS_DEVICE_ONLY';export const getItemAsync=async()=>null;export const setItemAsync=async(k)=>{throw new Error('expo-secure-store.setItemAsync is unsupported on HarmonyOS (key='+String(k)+')');};export const deleteItemAsync=async(k)=>{throw new Error('expo-secure-store.deleteItemAsync is unsupported on HarmonyOS (key='+String(k)+')');};"
+              : a.path === 'expo-haptics'
+                ? "const emitHaptic=(kind,value)=>{const fn=globalThis.__orcaHarmonyHaptics;if(typeof fn==='function'){try{fn(kind,value);}catch{}}};export const ImpactFeedbackStyle={Light:'Light',Medium:'Medium',Heavy:'Heavy'};export const NotificationFeedbackType={Success:'Success',Warning:'Warning',Error:'Error'};export const AndroidHaptics={Long_Press:'Long_Press',Gesture_Start:'Gesture_Start',Gesture_End:'Gesture_End',Confirm:'Confirm',Reject:'Reject',Clock_Tick:'Clock_Tick',Segment_Tick:'Segment_Tick',Segment_Frequent_Tick:'Segment_Frequent_Tick'};export const impactAsync=async(style)=>{emitHaptic('impact',style);};export const selectionAsync=async()=>{emitHaptic('selection','selection');};export const notificationAsync=async(type)=>{emitHaptic('notification',type);};export const performAndroidHapticsAsync=async(type)=>{emitHaptic('android',type);};"
+                : a.path === 'tanstack-react-query'
+                  ? 'export const hashKey=key=>JSON.stringify(key);export const replaceEqualDeep=(_a,b)=>b;'
+                  : a.path === 'tanstack-query-persist-client-core'
+                    ? 'export const experimental_createQueryPersister=()=>({persisterFn:(fn)=>fn,persistQuery:async()=>{},restoreQuery:async()=>undefined,removePersistedQuery:async()=>{}});'
+                    : "const s={getItem:async()=>null,setItem:async(k)=>{throw new Error('AsyncStorage.setItem is unsupported on HarmonyOS (key='+String(k)+')');},removeItem:async(k)=>{throw new Error('AsyncStorage.removeItem is unsupported on HarmonyOS (key='+String(k)+')');}};export default s;"
     }))
     b.onResolve({ filter: /^@ohos\./ }, (a) => ({ path: a.path, external: true }))
     b.onResolve({ filter: /^\.\/locale-catalog-imports$/ }, (a) =>
@@ -139,6 +157,11 @@ const assets = await build({
     {
       name: 'build-time-elements',
       setup(b) {
+        b.onResolve({ filter: /^\.\/locale-catalog-imports$/ }, (a) =>
+          a.importer.endsWith('/mobile/src/i18n/mobile-i18n.ts')
+            ? { path: resolve(here, 'locale-catalog.ts') }
+            : undefined
+        )
         b.onResolve({ filter: /use-mobile-color-scheme$/ }, () => ({
           path: 'palette',
           namespace: 'static'
@@ -321,7 +344,13 @@ const HARMONY_SCHEME_COLORS = {
     orca_answer_card_inset: '#F5F5F5',
     orca_answer_card_row: '#ECECEC',
     orca_answer_card_text_secondary: '#404040',
-    orca_answer_card_destructive_text: '#C10012'
+    orca_answer_card_destructive_text: '#C10012',
+    orca_glass_surface: '#CCFFFFFF',
+    orca_glass_sheet: '#D9F5F5F7',
+    orca_luminous_border: '#66FFFFFF',
+    orca_glow_blue: '#33225BE3',
+    orca_glow_question: '#33D97706',
+    orca_glow_destructive: '#33C10012'
   },
   dark: {
     start_window_background: '#0F2C40',
@@ -344,7 +373,13 @@ const HARMONY_SCHEME_COLORS = {
     orca_answer_card_inset: '#1F1F1F',
     orca_answer_card_row: '#3C3C3C',
     orca_answer_card_text_secondary: '#CDCDCD',
-    orca_answer_card_destructive_text: '#FF8080'
+    orca_answer_card_destructive_text: '#FF8080',
+    orca_glass_surface: '#B8202024',
+    orca_glass_sheet: '#CC1C1C1F',
+    orca_luminous_border: '#38FFFFFF',
+    orca_glow_blue: '#4D3276F2',
+    orca_glow_question: '#4DF59E0B',
+    orca_glow_destructive: '#4DFF5555'
   }
 }
 for (const [dir, scheme] of [

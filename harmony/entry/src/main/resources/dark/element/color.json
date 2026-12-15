@@ -106,7 +106,7 @@
     },
     {
       "name": "orca_chat_canvas",
-      "value": "#161616"
+      "value": "#151515"
     },
     {
       "name": "orca_chat_panel",
@@ -271,6 +271,30 @@
     {
       "name": "orca_answer_card_destructive_text",
       "value": "#FF8080"
+    },
+    {
+      "name": "orca_glass_surface",
+      "value": "#B8202024"
+    },
+    {
+      "name": "orca_glass_sheet",
+      "value": "#CC1C1C1F"
+    },
+    {
+      "name": "orca_luminous_border",
+      "value": "#38FFFFFF"
+    },
+    {
+      "name": "orca_glow_blue",
+      "value": "#4D3276F2"
+    },
+    {
+      "name": "orca_glow_question",
+      "value": "#4DF59E0B"
+    },
+    {
+      "name": "orca_glow_destructive",
+      "value": "#4DFF5555"
     }
   ]
 }

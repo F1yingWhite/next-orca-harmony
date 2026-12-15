@@ -1,4 +1,5 @@
 import { t } from '../i18n/harmony-i18n';
+import { computeUnifiedDiffLines } from '../mobile/orca-mobile';
 import { readResult, RpcRefusal, RpcResponse } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 
@@ -9,17 +10,115 @@ export interface FileNodeEntry {
   size: number;
 }
 
+export interface FileDirCursor {
+  name: string;
+  isDirectory: boolean;
+}
+
+export interface FileDirPageResult {
+  entries: FileNodeEntry[];
+  hasMore: boolean;
+  total: number;
+  nextCursor?: FileDirCursor;
+}
+
+export interface FileSearchMatchEntry {
+  line: number;
+  column: number;
+  lineContent: string;
+}
+
+export interface FileContentSearchHit {
+  relativePath: string;
+  matches: FileSearchMatchEntry[];
+}
+
+export interface FileSearchResult {
+  paths: string[];
+  contentHits: FileContentSearchHit[];
+  truncated: boolean;
+}
+
+export interface FileSaveOutcome {
+  ok: boolean;
+  conflict: boolean;
+  message: string;
+}
+
+export interface FileImagePreviewResult {
+  dataUri: string;
+  mimeType: string;
+  isImage: boolean;
+  isBinary: boolean;
+}
+
 export interface GitChangeEntry {
   path: string;
   status: string;
   staged: boolean;
+  oldPath?: string;
+  added?: number;
+  removed?: number;
 }
 
 export interface GitStatusSnapshot {
   branch: string;
   ahead: number;
   behind: number;
+  hasUpstream: boolean;
+  upstreamName: string;
+  conflictOperation: string;
+  conflictCount: number;
   changes: GitChangeEntry[];
+}
+
+export interface GitLocalBranchesSnapshot {
+  current: string;
+  branches: string[];
+}
+
+export interface GitHistoryCommitItem {
+  id: string;
+  displayId: string;
+  subject: string;
+  author: string;
+  timestamp: number;
+  files: number;
+  insertions: number;
+  deletions: number;
+  pushed?: boolean;
+  parentId?: string;
+}
+
+export interface GitHistoryPage {
+  items: GitHistoryCommitItem[];
+  hasMore: boolean;
+}
+
+export interface GitCommitCompareEntry {
+  path: string;
+  status: string;
+  oldPath?: string;
+  added?: number;
+  removed?: number;
+}
+
+export interface GitCommitCompareSnapshot {
+  commitId: string;
+  parentOid: string;
+  entries: GitCommitCompareEntry[];
+  errorMessage: string;
+}
+
+export type GitDiffKind = 'text' | 'binary' | 'too-large';
+
+export interface GitDiffSnapshot {
+  kind: GitDiffKind;
+  lines: string[];
+  rawText: string;
+  isImage: boolean;
+  mimeType: string;
+  byteLength: number;
 }
 
 export interface McpServerItem {
@@ -37,7 +136,34 @@ export interface WorkspaceCardSettingsSnapshot {
   platform: Record<string, Object>;
 }
 
-function parseDirReply(reply: RpcResponse): Object[] {
+const DIFF_CONTEXT_LINES = 3;
+const DIFF_MAX_LINES = 600;
+
+function ensureWorktreeSelector(worktreeId: string): string {
+  return worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`;
+}
+
+export function computeDiskBaselineSignature(content: string): string {
+  // Match src/shared/file-write/disk-baseline-signature.ts (2-lane FNV + UTF-16 length).
+  const normalized = content.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
+  let hashA = 2166136261;
+  let hashB = 84696351;
+  for (let i = 0; i < normalized.length; i++) {
+    const code = normalized.charCodeAt(i);
+    hashA = hashA ^ code;
+    hashA = Math.imul(hashA, 16777619);
+    hashB = Math.imul(hashB ^ code, 1099511627);
+  }
+  return `${(hashA >>> 0).toString(16)}-${(hashB >>> 0).toString(16)}-${normalized.length.toString(16)}`;
+}
+
+interface ParsedDirPageReply {
+  rawEntries: Object[];
+  hasMore: boolean;
+  total: number;
+}
+
+function parseDirPageReply(reply: RpcResponse): ParsedDirPageReply {
   if (!reply.ok) {
     throw new RpcRefusal(reply.error?.message || t('application.workspaceTools.desktopRefused'), reply.error?.code || 'refused');
   }
@@ -46,7 +172,8 @@ function parseDirReply(reply: RpcResponse): Object[] {
     throw new RpcRefusal(t('application.workspaceTools.invalidReply'), 'invalid_reply');
   }
   if (Array.isArray(raw)) {
-    return raw as Object[];
+    const arr = raw as Object[];
+    return { rawEntries: arr, hasMore: false, total: arr.length };
   }
   const rec = raw as Record<string, Object>;
   if (rec['ok'] === false) {
@@ -57,7 +184,10 @@ function parseDirReply(reply: RpcResponse): Object[] {
     throw new RpcRefusal(message);
   }
   const list = rec['entries'] ?? rec['files'];
-  return Array.isArray(list) ? (list as Object[]) : [];
+  const entries = Array.isArray(list) ? (list as Object[]) : [];
+  const hasMore = rec['hasMore'] === true;
+  const total = typeof rec['total'] === 'number' ? (rec['total'] as number) : entries.length;
+  return { rawEntries: entries, hasMore: hasMore, total: total };
 }
 
 function isMethodUnavailable(error: Error): boolean {
@@ -65,7 +195,7 @@ function isMethodUnavailable(error: Error): boolean {
   return msg.includes('method') || msg.includes('not found') || msg.includes('allowlist') || msg.includes('unsupported');
 }
 
-function parseDirectoryEntries(rawEntries: Object[], currentDir: string): FileNodeEntry[] {
+function parseDirectoryEntries(rawEntries: Object[], currentDir: string, sortEntries: boolean = true): FileNodeEntry[] {
   const parsed: FileNodeEntry[] = [];
   const seen = new Set<string>();
   const prefix = currentDir ? `${currentDir}/` : '';
@@ -106,13 +236,67 @@ function parseDirectoryEntries(rawEntries: Object[], currentDir: string): FileNo
       parsed.push({ name: name, path: fullPath, isDir: isDir, size: 0 });
     }
   }
-  parsed.sort((a: FileNodeEntry, b: FileNodeEntry) => {
-    if (a.isDir !== b.isDir) {
-      return a.isDir ? -1 : 1;
-    }
-    return a.name.localeCompare(b.name);
-  });
+  if (sortEntries) {
+    parsed.sort((a: FileNodeEntry, b: FileNodeEntry) => {
+      if (a.isDir !== b.isDir) {
+        return a.isDir ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }
   return parsed;
+}
+
+export async function readWorkspaceDirectoryPage(
+  client: DirectTransport,
+  worktreeSelector: string,
+  currentDir: string,
+  after?: FileDirCursor,
+  limit: number = 200
+): Promise<FileDirPageResult> {
+  const selector = ensureWorktreeSelector(worktreeSelector);
+  const params: Record<string, Object> = {
+    'worktree': selector,
+    'relativePath': currentDir,
+    'limit': limit
+  };
+  if (after) {
+    const cursorObj: Record<string, Object> = {
+      'name': after.name,
+      'isDirectory': after.isDirectory
+    };
+    params['after'] = cursorObj;
+  }
+  let page: ParsedDirPageReply;
+  try {
+    page = parseDirPageReply(await client.request('files.readDir', params));
+  } catch (err) {
+    const errorObj = err as Error;
+    if (currentDir === '' && !after && isMethodUnavailable(errorObj)) {
+      const legacyParams: Record<string, Object> = { 'worktree': selector };
+      page = parseDirPageReply(await client.request('files.list', legacyParams));
+    } else {
+      throw errorObj;
+    }
+  }
+  // Preserve host page order when paginated so nextCursor matches the host's last entry.
+  const entries = parseDirectoryEntries(page.rawEntries, currentDir, !page.hasMore && !after);
+  let nextCursor: FileDirCursor | undefined = undefined;
+  if (page.hasMore && page.rawEntries.length > 0) {
+    const lastRaw = page.rawEntries[page.rawEntries.length - 1] as Record<string, Object>;
+    if (lastRaw && typeof lastRaw['name'] === 'string') {
+      nextCursor = {
+        name: lastRaw['name'] as string,
+        isDirectory: lastRaw['isDirectory'] === true || lastRaw['type'] === 'directory' || lastRaw['isDir'] === true
+      };
+    }
+  }
+  return {
+    entries: entries,
+    hasMore: page.hasMore && nextCursor !== undefined,
+    total: page.total,
+    nextCursor: nextCursor
+  };
 }
 
 export async function readWorkspaceDirectory(
@@ -120,24 +304,108 @@ export async function readWorkspaceDirectory(
   worktreeSelector: string,
   currentDir: string
 ): Promise<FileNodeEntry[]> {
-  const params: Record<string, Object> = {
-    'worktree': worktreeSelector,
-    'relativePath': currentDir,
-    'limit': 200
-  };
-  let rawEntries: Object[] = [];
-  try {
-    rawEntries = parseDirReply(await client.request('files.readDir', params));
-  } catch (err) {
-    const errorObj = err as Error;
-    if (currentDir === '' && isMethodUnavailable(errorObj)) {
-      const legacyParams: Record<string, Object> = { 'worktree': worktreeSelector };
-      rawEntries = parseDirReply(await client.request('files.list', legacyParams));
-    } else {
-      throw errorObj;
+  const page = await readWorkspaceDirectoryPage(client, worktreeSelector, currentDir);
+  return page.entries;
+}
+
+const IMAGE_EXT_MIME_ENTRIES: [string, string][] = [
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'],
+  ['.bmp', 'image/bmp']
+];
+
+export function isImageFilePath(path: string): boolean {
+  const lower = path.trim().toLowerCase();
+  for (let i = 0; i < IMAGE_EXT_MIME_ENTRIES.length; i++) {
+    if (lower.endsWith(IMAGE_EXT_MIME_ENTRIES[i][0])) {
+      return true;
     }
   }
-  return parseDirectoryEntries(rawEntries, currentDir);
+  return false;
+}
+
+function guessImageMimeType(path: string): string {
+  const lower = path.trim().toLowerCase();
+  for (let i = 0; i < IMAGE_EXT_MIME_ENTRIES.length; i++) {
+    if (lower.endsWith(IMAGE_EXT_MIME_ENTRIES[i][0])) {
+      return IMAGE_EXT_MIME_ENTRIES[i][1];
+    }
+  }
+  return 'image/png';
+}
+
+export async function readWorkspaceImagePreview(
+  client: DirectTransport,
+  worktreeSelector: string,
+  relativePath: string
+): Promise<FileImagePreviewResult> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeSelector),
+    'relativePath': relativePath
+  };
+  const res = readResult(await client.request('files.readPreview', params));
+  const content = typeof res['content'] === 'string' ? (res['content'] as string) : '';
+  const mimeType = typeof res['mimeType'] === 'string' && (res['mimeType'] as string).trim().length > 0
+    ? (res['mimeType'] as string).trim()
+    : guessImageMimeType(relativePath);
+  const isBinary = res['isBinary'] === true;
+  const isImage = res['isImage'] === true || (isImageFilePath(relativePath) && content.length > 0);
+  let dataUri = '';
+  if (content.length > 0 && isImage) {
+    dataUri = content.startsWith('data:') ? content : `data:${mimeType};base64,${content}`;
+  }
+  return {
+    dataUri: dataUri,
+    mimeType: mimeType,
+    isImage: isImage,
+    isBinary: isBinary
+  };
+}
+
+export async function checkGitIgnoredPaths(
+  client: DirectTransport,
+  worktreeSelector: string,
+  relativePaths: string[]
+): Promise<Set<string>> {
+  const ignored = new Set<string>();
+  if (relativePaths.length === 0) {
+    return ignored;
+  }
+  const batch = relativePaths.slice(0, 2000);
+  try {
+    const params: Record<string, Object> = {
+      'worktree': ensureWorktreeSelector(worktreeSelector),
+      'paths': batch
+    };
+    const reply = await client.request('git.checkIgnored', params);
+    if (!reply.ok || !reply.result) {
+      return ignored;
+    }
+    let list: Object[] | undefined = undefined;
+    if (Array.isArray(reply.result)) {
+      list = reply.result as Object[];
+    } else if (typeof reply.result === 'object') {
+      const rec = reply.result as Record<string, Object>;
+      const candidate = rec['paths'] ?? rec['ignored'];
+      if (Array.isArray(candidate)) {
+        list = candidate as Object[];
+      }
+    }
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (typeof item === 'string' && item.length > 0) {
+          ignored.add(item);
+        }
+      }
+    }
+  } catch {
+    // Best-effort: older desktops or non-git folder workspaces may refuse git.checkIgnored
+  }
+  return ignored;
 }
 
 export async function readWorkspaceFilePreview(
@@ -146,7 +414,7 @@ export async function readWorkspaceFilePreview(
   relativePath: string
 ): Promise<string> {
   const params: Record<string, Object> = {
-    'worktree': worktreeSelector,
+    'worktree': ensureWorktreeSelector(worktreeSelector),
     'relativePath': relativePath
   };
   try {
@@ -156,6 +424,199 @@ export async function readWorkspaceFilePreview(
     const res = readResult(await client.request('files.readPreview', params));
     return typeof res['content'] === 'string' ? (res['content'] as string) : '';
   }
+}
+
+export async function searchWorkspaceFiles(
+  client: DirectTransport,
+  worktreeSelector: string,
+  query: string
+): Promise<FileSearchResult> {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return { paths: [], contentHits: [], truncated: false };
+  }
+  const selector = ensureWorktreeSelector(worktreeSelector);
+  const pathParams: Record<string, Object> = {
+    'worktree': selector,
+    'query': trimmed,
+    'limit': 32
+  };
+  const contentParams: Record<string, Object> = {
+    'worktree': selector,
+    'query': trimmed,
+    'maxResults': 50
+  };
+  const paths: string[] = [];
+  const contentHits: FileContentSearchHit[] = [];
+  let truncated = false;
+
+  const pathTask = client.request('files.searchPaths', pathParams).then((resp: RpcResponse) => {
+    const res = readResult(resp);
+    const list = (res['paths'] ?? res['files'] ?? res['entries'] ?? res['items']) as Object[] | undefined;
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (typeof item === 'string' && item.length > 0) {
+          paths.push(item);
+        } else if (item && typeof item === 'object') {
+          const rec = item as Record<string, Object>;
+          const rel = typeof rec['relativePath'] === 'string'
+            ? (rec['relativePath'] as string)
+            : (typeof rec['path'] === 'string' ? (rec['path'] as string) : '');
+          if (rel) {
+            paths.push(rel);
+          }
+        }
+      }
+    }
+    if (res['truncated'] === true) {
+      truncated = true;
+    }
+  }).catch(() => {});
+
+  const contentTask = client.request('files.search', contentParams).then((resp: RpcResponse) => {
+    const res = readResult(resp);
+    const files = res['files'] as Object[] | undefined;
+    if (Array.isArray(files)) {
+      for (const rawFile of files) {
+        if (!rawFile || typeof rawFile !== 'object') {
+          continue;
+        }
+        const fRec = rawFile as Record<string, Object>;
+        const relativePath = typeof fRec['relativePath'] === 'string' ? (fRec['relativePath'] as string) : '';
+        if (!relativePath) {
+          continue;
+        }
+        const rawMatches = fRec['matches'] as Object[] | undefined;
+        const matches: FileSearchMatchEntry[] = [];
+        if (Array.isArray(rawMatches)) {
+          for (const rawM of rawMatches) {
+            if (!rawM || typeof rawM !== 'object') {
+              continue;
+            }
+            const mRec = rawM as Record<string, Object>;
+            const line = typeof mRec['line'] === 'number' ? (mRec['line'] as number) : 0;
+            const column = typeof mRec['column'] === 'number' ? (mRec['column'] as number) : 0;
+            const lineContent = typeof mRec['lineContent'] === 'string' ? (mRec['lineContent'] as string) : '';
+            matches.push({ line: line, column: column, lineContent: lineContent });
+          }
+        }
+        if (matches.length > 0) {
+          contentHits.push({ relativePath: relativePath, matches: matches });
+        }
+      }
+    }
+    if (res['truncated'] === true) {
+      truncated = true;
+    }
+  }).catch(() => {});
+
+  await Promise.all([pathTask, contentTask]);
+  return { paths: paths, contentHits: contentHits, truncated: truncated };
+}
+
+export async function createWorkspaceFile(
+  client: DirectTransport,
+  worktreeSelector: string,
+  relativePath: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeSelector),
+    'relativePath': relativePath.trim()
+  };
+  readResult(await client.request('files.createFile', params));
+}
+
+export async function createWorkspaceDir(
+  client: DirectTransport,
+  worktreeSelector: string,
+  relativePath: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeSelector),
+    'relativePath': relativePath.trim()
+  };
+  readResult(await client.request('files.createDir', params));
+}
+
+export async function renameWorkspaceFile(
+  client: DirectTransport,
+  worktreeSelector: string,
+  oldRelativePath: string,
+  newRelativePath: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeSelector),
+    'oldRelativePath': oldRelativePath,
+    'newRelativePath': newRelativePath.trim()
+  };
+  readResult(await client.request('files.rename', params));
+}
+
+export async function deleteWorkspaceFile(
+  client: DirectTransport,
+  worktreeSelector: string,
+  relativePath: string,
+  recursive: boolean
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeSelector),
+    'relativePath': relativePath,
+    'recursive': recursive
+  };
+  readResult(await client.request('files.delete', params));
+}
+
+export async function saveWorkspaceFileIfUnchanged(
+  client: DirectTransport,
+  worktreeSelector: string,
+  relativePath: string,
+  content: string,
+  baselineContent: string,
+  allowMissing: boolean = false
+): Promise<FileSaveOutcome> {
+  const precondition: Record<string, Object> = {
+    'expectedSignature': computeDiskBaselineSignature(baselineContent),
+    'requireLosslessUtf8': true
+  };
+  if (allowMissing) {
+    precondition['allowMissing'] = true;
+  }
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeSelector),
+    'relativePath': relativePath,
+    'content': content,
+    'diskPrecondition': precondition
+  };
+  const reply = await client.request('files.writeIfUnchanged', params);
+  if (!reply.ok) {
+    return {
+      ok: false,
+      conflict: false,
+      message: reply.error?.message || t('files.harmony.saveFailed')
+    };
+  }
+  const raw = reply.result;
+  if (raw && typeof raw === 'object') {
+    const rec = raw as Record<string, Object>;
+    if (rec['ok'] === false) {
+      const diskConflict = typeof rec['diskConflict'] === 'string' ? (rec['diskConflict'] as string) : '';
+      if (diskConflict) {
+        return {
+          ok: false,
+          conflict: diskConflict !== 'not-utf8',
+          message: diskConflict === 'not-utf8'
+            ? "This file isn't UTF-8 text, so it can't be saved here"
+            : 'File changed on disk since it was opened. Reload before saving.'
+        };
+      }
+      const errObj = rec['error'] as Record<string, Object> | undefined;
+      const errMsg = errObj && typeof errObj['message'] === 'string'
+        ? (errObj['message'] as string)
+        : t('files.harmony.saveFailed');
+      return { ok: false, conflict: false, message: errMsg };
+    }
+  }
+  return { ok: true, conflict: false, message: '' };
 }
 
 export async function createWorkspaceMarkdownNote(
@@ -168,12 +629,12 @@ export async function createWorkspaceMarkdownNote(
   const fileName = cleaned ? `${cleaned}.md` : `note-${stamp}.md`;
   const notePath = `notes/${fileName}`;
   const heading = (title ?? '').trim() || t('application.workspaceTools.newNoteTitle');
-  const params: Record<string, Object> = {
-    'worktree': workspaceId,
-    'path': notePath,
-    'content': `# ${heading}\n\n`
-  };
-  readResult(await client.request('files.createFile', params));
+  const selector = ensureWorktreeSelector(workspaceId);
+  await createWorkspaceFile(client, selector, notePath);
+  const saveRes = await saveWorkspaceFileIfUnchanged(client, selector, notePath, `# ${heading}\n\n`, '', false);
+  if (!saveRes.ok) {
+    throw new Error(saveRes.message || t('files.harmony.saveFailed'));
+  }
 }
 
 export async function listWorkspaceFilesAndSkills(
@@ -192,7 +653,7 @@ export async function listWorkspaceFilesAndSkills(
 
   if (worktreeId) {
     try {
-      const fileParams: Record<string, Object> = { 'worktree': worktreeId, 'limit': 50 };
+      const fileParams: Record<string, Object> = { 'worktree': ensureWorktreeSelector(worktreeId) };
       const res = readResult(await client.request('files.list', fileParams));
       const list = (res['files'] ?? res['entries'] ?? res['items']) as Object[] | undefined;
       if (Array.isArray(list)) {
@@ -202,9 +663,11 @@ export async function listWorkspaceFilesAndSkills(
             addEntry('@' + item);
           } else if (item && typeof item === 'object') {
             const rec = item as Record<string, Object>;
-            const p = typeof rec['path'] === 'string'
-              ? (rec['path'] as string)
-              : (typeof rec['name'] === 'string' ? (rec['name'] as string) : '');
+            const p = typeof rec['relativePath'] === 'string'
+              ? (rec['relativePath'] as string)
+              : (typeof rec['path'] === 'string'
+                ? (rec['path'] as string)
+                : (typeof rec['name'] === 'string' ? (rec['name'] as string) : ''));
             if (p) {
               addEntry('@' + p);
             }
@@ -257,9 +720,22 @@ function collectGitEntries(raw: Object | undefined, defaultStaged: boolean, targ
       }
       const status = typeof rec['status'] === 'string'
         ? rec['status'] as string
-        : (typeof rec['indexStatus'] === 'string' ? rec['indexStatus'] as string : 'M');
-      const staged = typeof rec['staged'] === 'boolean' ? rec['staged'] as boolean : defaultStaged;
-      target.push({ path: path, status: status, staged: staged });
+        : (typeof rec['indexStatus'] === 'string' ? rec['indexStatus'] as string : 'modified');
+      const area = typeof rec['area'] === 'string' ? (rec['area'] as string) : '';
+      const staged = area
+        ? area === 'staged'
+        : (typeof rec['staged'] === 'boolean' ? (rec['staged'] as boolean) : defaultStaged);
+      const oldPath = typeof rec['oldPath'] === 'string' ? (rec['oldPath'] as string) : undefined;
+      const added = typeof rec['added'] === 'number' ? (rec['added'] as number) : undefined;
+      const removed = typeof rec['removed'] === 'number' ? (rec['removed'] as number) : undefined;
+      target.push({
+        path: path,
+        status: status,
+        staged: staged,
+        oldPath: oldPath,
+        added: added,
+        removed: removed
+      });
     }
   }
 }
@@ -268,35 +744,132 @@ export async function loadGitStatus(
   client: DirectTransport,
   worktreeId: string
 ): Promise<GitStatusSnapshot> {
-  const params: Record<string, Object> = { 'worktree': 'id:' + worktreeId };
+  const params: Record<string, Object> = { 'worktree': ensureWorktreeSelector(worktreeId) };
   const res = readResult(await client.request('git.status', params));
   const parsed: GitChangeEntry[] = [];
-  collectGitEntries(res['staged'], true, parsed);
-  collectGitEntries(res['unstaged'], false, parsed);
-  collectGitEntries(res['untracked'], false, parsed);
-  collectGitEntries(res['files'], false, parsed);
+  if (Array.isArray(res['entries'])) {
+    collectGitEntries(res['entries'], false, parsed);
+  } else {
+    collectGitEntries(res['staged'], true, parsed);
+    collectGitEntries(res['unstaged'], false, parsed);
+    collectGitEntries(res['untracked'], false, parsed);
+    collectGitEntries(res['files'], false, parsed);
+  }
+  const upstream = res['upstreamStatus'] && typeof res['upstreamStatus'] === 'object'
+    ? (res['upstreamStatus'] as Record<string, Object>)
+    : null;
+  const ahead = upstream && typeof upstream['ahead'] === 'number'
+    ? (upstream['ahead'] as number)
+    : (typeof res['ahead'] === 'number' ? (res['ahead'] as number) : 0);
+  const behind = upstream && typeof upstream['behind'] === 'number'
+    ? (upstream['behind'] as number)
+    : (typeof res['behind'] === 'number' ? (res['behind'] as number) : 0);
+  const hasUpstream = upstream ? upstream['hasUpstream'] === true : (ahead > 0 || behind > 0);
+  const upstreamName = upstream && typeof upstream['upstreamName'] === 'string'
+    ? (upstream['upstreamName'] as string)
+    : '';
+  const conflictOperation = typeof res['conflictOperation'] === 'string'
+    ? (res['conflictOperation'] as string)
+    : '';
+  let conflictCount = 0;
+  if (Array.isArray(res['entries'])) {
+    for (const rawEntry of res['entries'] as Object[]) {
+      if (rawEntry && typeof rawEntry === 'object') {
+        const rec = rawEntry as Record<string, Object>;
+        if (rec['conflictStatus'] === 'unresolved' || typeof rec['conflictKind'] === 'string') {
+          conflictCount++;
+        }
+      }
+    }
+  }
   return {
-    branch: typeof res['branch'] === 'string' ? res['branch'] as string : '',
-    ahead: typeof res['ahead'] === 'number' ? res['ahead'] as number : 0,
-    behind: typeof res['behind'] === 'number' ? res['behind'] as number : 0,
+    branch: typeof res['branch'] === 'string' ? (res['branch'] as string) : '',
+    ahead: ahead,
+    behind: behind,
+    hasUpstream: hasUpstream,
+    upstreamName: upstreamName,
+    conflictOperation: conflictOperation,
+    conflictCount: conflictCount,
     changes: parsed
   };
+}
+
+function parseGitDiffReply(res: Record<string, Object>): GitDiffSnapshot {
+  const kind = typeof res['kind'] === 'string' ? (res['kind'] as string) : '';
+  if (kind === 'too-large' || (kind === 'binary' && res['tooLarge'] === true)) {
+    const byteLength = typeof res['byteLength'] === 'number' ? (res['byteLength'] as number) : 0;
+    return {
+      kind: 'too-large',
+      lines: [],
+      rawText: '',
+      isImage: false,
+      mimeType: '',
+      byteLength: byteLength
+    };
+  }
+  if (kind === 'binary') {
+    return {
+      kind: 'binary',
+      lines: [],
+      rawText: '',
+      isImage: res['isImage'] === true,
+      mimeType: typeof res['mimeType'] === 'string' ? (res['mimeType'] as string) : '',
+      byteLength: 0
+    };
+  }
+  if (kind === 'text' || typeof res['originalContent'] === 'string' || typeof res['modifiedContent'] === 'string') {
+    const orig = typeof res['originalContent'] === 'string' ? (res['originalContent'] as string) : '';
+    const mod = typeof res['modifiedContent'] === 'string' ? (res['modifiedContent'] as string) : '';
+    const lines = computeUnifiedDiffLines(orig, mod, DIFF_CONTEXT_LINES).slice(0, DIFF_MAX_LINES);
+    return {
+      kind: 'text',
+      lines: lines,
+      rawText: lines.join('\n'),
+      isImage: false,
+      mimeType: '',
+      byteLength: 0
+    };
+  }
+  const legacy = res['diff'] ?? res['patch'] ?? res['content'];
+  const rawText = typeof legacy === 'string' ? legacy : '';
+  return {
+    kind: 'text',
+    lines: rawText.length > 0 ? rawText.split('\n').slice(0, DIFF_MAX_LINES) : [],
+    rawText: rawText,
+    isImage: false,
+    mimeType: '',
+    byteLength: 0
+  };
+}
+
+export async function loadGitDiffSnapshot(
+  client: DirectTransport,
+  worktreeId: string,
+  filePath: string,
+  staged: boolean,
+  oldPath?: string
+): Promise<GitDiffSnapshot> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'filePath': filePath,
+    'staged': staged
+  };
+  if (oldPath) {
+    params['oldPath'] = oldPath;
+  }
+  const res = readResult(await client.request('git.diff', params));
+  return parseGitDiffReply(res);
 }
 
 export async function loadGitDiff(
   client: DirectTransport,
   worktreeId: string,
   filePath: string,
-  staged: boolean
+  staged: boolean,
+  oldPath?: string
 ): Promise<string> {
-  const params: Record<string, Object> = {
-    'worktree': 'id:' + worktreeId,
-    'filePath': filePath,
-    'staged': staged
-  };
-  const res = readResult(await client.request('git.diff', params));
-  const diff = res['diff'] ?? res['patch'] ?? res['content'];
-  return typeof diff === 'string' ? diff : '';
+  const snap = await loadGitDiffSnapshot(client, worktreeId, filePath, staged, oldPath);
+  return snap.rawText;
 }
 
 export async function setGitFileStaged(
@@ -307,10 +880,107 @@ export async function setGitFileStaged(
 ): Promise<void> {
   const method = staged ? 'git.stage' : 'git.unstage';
   const params: Record<string, Object> = {
-    'worktree': 'id:' + worktreeId,
+    'worktree': ensureWorktreeSelector(worktreeId),
     'filePath': filePath
   };
   readResult(await client.request(method, params));
+}
+
+export async function bulkStageGitFiles(
+  client: DirectTransport,
+  worktreeId: string,
+  filePaths: string[],
+  scope?: 'all' | 'tracked'
+): Promise<void> {
+  if (filePaths.length === 0) {
+    return;
+  }
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'filePaths': filePaths
+  };
+  if (scope) {
+    params['scope'] = scope;
+  }
+  readResult(await client.request('git.bulkStage', params));
+}
+
+export async function bulkUnstageGitFiles(
+  client: DirectTransport,
+  worktreeId: string,
+  filePaths: string[]
+): Promise<void> {
+  if (filePaths.length === 0) {
+    return;
+  }
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'filePaths': filePaths
+  };
+  readResult(await client.request('git.bulkUnstage', params));
+}
+
+export async function discardGitFile(
+  client: DirectTransport,
+  worktreeId: string,
+  filePath: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'filePath': filePath
+  };
+  readResult(await client.request('git.discard', params));
+}
+
+export async function pushGitBranch(
+  client: DirectTransport,
+  worktreeId: string,
+  publish: boolean = false
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  if (publish) {
+    params['publish'] = true;
+  }
+  readResult(await client.request('git.push', params));
+}
+
+export async function pullGitBranch(
+  client: DirectTransport,
+  worktreeId: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  readResult(await client.request('git.pull', params));
+}
+
+export async function fetchGitBranch(
+  client: DirectTransport,
+  worktreeId: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  readResult(await client.request('git.fetch', params));
+}
+
+export async function generateGitCommitMessage(
+  client: DirectTransport,
+  worktreeId: string
+): Promise<string> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  const res = readResult(await client.request('git.generateCommitMessage', params));
+  if (res['success'] === true && typeof res['message'] === 'string' && (res['message'] as string).trim().length > 0) {
+    return (res['message'] as string).trim();
+  }
+  const errMsg = typeof res['error'] === 'string' && (res['error'] as string).trim().length > 0
+    ? (res['error'] as string).trim()
+    : 'Failed to generate commit message';
+  throw new Error(errMsg);
 }
 
 export async function commitGitChanges(
@@ -319,13 +989,208 @@ export async function commitGitChanges(
   message: string
 ): Promise<void> {
   const params: Record<string, Object> = {
-    'worktree': 'id:' + worktreeId,
+    'worktree': ensureWorktreeSelector(worktreeId),
     'message': message.trim()
   };
   const res = readResult(await client.request('git.commit', params));
-  if (res['ok'] === false || res['accepted'] === false) {
-    throw new Error('git.commit rejected');
+  if (res['success'] === false || res['ok'] === false || res['accepted'] === false) {
+    const errMsg = typeof res['error'] === 'string' && (res['error'] as string).trim().length > 0
+      ? (res['error'] as string).trim()
+      : 'git.commit failed';
+    throw new Error(errMsg);
   }
+  if (res['success'] !== undefined && res['success'] !== true) {
+    throw new Error('git.commit failed');
+  }
+}
+
+export async function loadGitLocalBranches(
+  client: DirectTransport,
+  worktreeId: string
+): Promise<GitLocalBranchesSnapshot> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  const res = readResult(await client.request('git.localBranches', params));
+  const current = typeof res['current'] === 'string' ? (res['current'] as string) : '';
+  const branches: string[] = [];
+  if (Array.isArray(res['branches'])) {
+    for (const item of res['branches'] as Object[]) {
+      if (typeof item === 'string' && item.trim().length > 0) {
+        branches.push(item.trim());
+      }
+    }
+  }
+  return { current: current, branches: branches };
+}
+
+export async function checkoutGitBranch(
+  client: DirectTransport,
+  worktreeId: string,
+  branch: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'branch': branch
+  };
+  readResult(await client.request('git.checkout', params));
+}
+
+export async function loadGitHistory(
+  client: DirectTransport,
+  worktreeId: string,
+  limit: number = 30,
+  skip: number = 0
+): Promise<GitHistoryPage> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'limit': limit
+  };
+  if (skip > 0) {
+    params['skip'] = skip;
+  }
+  const res = readResult(await client.request('git.history', params));
+  const items: GitHistoryCommitItem[] = [];
+  if (Array.isArray(res['items'])) {
+    for (const rawItem of res['items'] as Object[]) {
+      if (!rawItem || typeof rawItem !== 'object') {
+        continue;
+      }
+      const rec = rawItem as Record<string, Object>;
+      const id = typeof rec['id'] === 'string' ? (rec['id'] as string) : '';
+      if (!id) {
+        continue;
+      }
+      const displayId = typeof rec['displayId'] === 'string' && (rec['displayId'] as string).length > 0
+        ? (rec['displayId'] as string)
+        : id.slice(0, 7);
+      const subject = typeof rec['subject'] === 'string' && (rec['subject'] as string).length > 0
+        ? (rec['subject'] as string)
+        : (typeof rec['message'] === 'string' ? (rec['message'] as string).split('\n')[0] : '(no message)');
+      const author = typeof rec['author'] === 'string' ? (rec['author'] as string) : '';
+      const timestamp = typeof rec['timestamp'] === 'number' ? (rec['timestamp'] as number) : 0;
+      const stats = rec['statistics'] && typeof rec['statistics'] === 'object'
+        ? (rec['statistics'] as Record<string, Object>)
+        : null;
+      const files = stats && typeof stats['files'] === 'number' ? (stats['files'] as number) : 0;
+      const insertions = stats && typeof stats['insertions'] === 'number' ? (stats['insertions'] as number) : 0;
+      const deletions = stats && typeof stats['deletions'] === 'number' ? (stats['deletions'] as number) : 0;
+      const pushed = typeof rec['pushed'] === 'boolean' ? (rec['pushed'] as boolean) : undefined;
+      let parentId: string | undefined = undefined;
+      if (Array.isArray(rec['parentIds']) && (rec['parentIds'] as Object[]).length > 0) {
+        const firstParent = (rec['parentIds'] as Object[])[0];
+        if (typeof firstParent === 'string' && firstParent.length > 0) {
+          parentId = firstParent;
+        }
+      } else if (typeof rec['parentOid'] === 'string' && (rec['parentOid'] as string).length > 0) {
+        parentId = rec['parentOid'] as string;
+      }
+      items.push({
+        id: id,
+        displayId: displayId,
+        subject: subject,
+        author: author,
+        timestamp: timestamp,
+        files: files,
+        insertions: insertions,
+        deletions: deletions,
+        pushed: pushed,
+        parentId: parentId
+      });
+    }
+  }
+  return {
+    items: items,
+    hasMore: res['hasMore'] === true
+  };
+}
+
+export async function loadGitCommitCompare(
+  client: DirectTransport,
+  worktreeId: string,
+  commitId: string
+): Promise<GitCommitCompareSnapshot> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'commitId': commitId
+  };
+  const res = readResult(await client.request('git.commitCompare', params));
+  const summary = res['summary'] && typeof res['summary'] === 'object'
+    ? (res['summary'] as Record<string, Object>)
+    : null;
+  const parentOid = summary && typeof summary['parentOid'] === 'string'
+    ? (summary['parentOid'] as string)
+    : '';
+  const errorMessage = summary && typeof summary['errorMessage'] === 'string'
+    ? (summary['errorMessage'] as string)
+    : '';
+  const entries: GitCommitCompareEntry[] = [];
+  if (Array.isArray(res['entries'])) {
+    for (const rawEntry of res['entries'] as Object[]) {
+      if (!rawEntry || typeof rawEntry !== 'object') {
+        continue;
+      }
+      const rec = rawEntry as Record<string, Object>;
+      const path = typeof rec['path'] === 'string'
+        ? (rec['path'] as string)
+        : (typeof rec['filePath'] === 'string' ? (rec['filePath'] as string) : '');
+      if (!path) {
+        continue;
+      }
+      const status = typeof rec['status'] === 'string' ? (rec['status'] as string) : 'modified';
+      const oldPath = typeof rec['oldPath'] === 'string' ? (rec['oldPath'] as string) : undefined;
+      const added = typeof rec['added'] === 'number' ? (rec['added'] as number) : undefined;
+      const removed = typeof rec['removed'] === 'number' ? (rec['removed'] as number) : undefined;
+      entries.push({
+        path: path,
+        status: status,
+        oldPath: oldPath,
+        added: added,
+        removed: removed
+      });
+    }
+  }
+  return {
+    commitId: commitId,
+    parentOid: parentOid,
+    entries: entries,
+    errorMessage: errorMessage
+  };
+}
+
+export async function loadGitCommitFileDiff(
+  client: DirectTransport,
+  worktreeId: string,
+  commitOid: string,
+  filePath: string,
+  parentOid?: string,
+  oldPath?: string
+): Promise<GitDiffSnapshot> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'filePath': filePath,
+    'commitOid': commitOid
+  };
+  if (parentOid) {
+    params['parentOid'] = parentOid;
+  }
+  if (oldPath) {
+    params['oldPath'] = oldPath;
+  }
+  const res = readResult(await client.request('git.commitDiff', params));
+  return parseGitDiffReply(res);
+}
+
+export async function abortGitConflictOperation(
+  client: DirectTransport,
+  worktreeId: string,
+  operation: 'merge' | 'rebase'
+): Promise<void> {
+  const method = operation === 'rebase' ? 'git.abortRebase' : 'git.abortMerge';
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  readResult(await client.request(method, params));
 }
 
 export async function loadMcpServers(client: DirectTransport): Promise<McpServerItem[]> {
@@ -393,41 +1258,57 @@ export async function setWorkspacePinnedOnClient(
   worktreeId: string,
   pinned: boolean
 ): Promise<void> {
-  const updates: Record<string, Object> = { 'isPinned': pinned };
-  if (worktreeId.startsWith('folder:')) {
-    const folderId = worktreeId.slice('folder:'.length);
-    const params: Record<string, Object> = {
-      'folderWorkspaceId': folderId,
-      'updates': updates
-    };
-    readResult(await client.request('folderWorkspace.update', params));
-  } else {
-    const params: Record<string, Object> = {
-      'worktree': 'id:' + worktreeId,
-      'updates': updates
-    };
-    readResult(await client.request('worktree.set', params));
-  }
+  // worktree.set accepts flat top-level fields for both git and folder workspaces; folderWorkspace.update is not on the mobile allowlist.
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'isPinned': pinned
+  };
+  readResult(await client.request('worktree.set', params));
 }
 
 export async function archiveWorkspaceOnClient(
   client: DirectTransport,
   worktreeId: string
 ): Promise<void> {
+  // Mobile RPC allowlist uses worktree.rm and folderWorkspace.delete (worktree.archive / folderWorkspace.update are not allowlisted).
   if (worktreeId.startsWith('folder:')) {
     const folderId = worktreeId.slice('folder:'.length);
-    const updates: Record<string, Object> = { 'isArchived': true };
     const params: Record<string, Object> = {
-      'folderWorkspaceId': folderId,
-      'updates': updates
+      'folderWorkspaceId': folderId
     };
-    readResult(await client.request('folderWorkspace.update', params));
+    readResult(await client.request('folderWorkspace.delete', params));
   } else {
     const params: Record<string, Object> = {
-      'worktree': 'id:' + worktreeId
+      'worktree': ensureWorktreeSelector(worktreeId)
     };
-    readResult(await client.request('worktree.archive', params));
+    readResult(await client.request('worktree.rm', params));
   }
+}
+
+export async function renameWorkspaceOnClient(
+  client: DirectTransport,
+  worktreeId: string,
+  displayName: string
+): Promise<void> {
+  const trimmed = displayName.trim();
+  if (!trimmed) {
+    return;
+  }
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId),
+    'displayName': trimmed
+  };
+  readResult(await client.request('worktree.set', params));
+}
+
+export async function sleepWorkspaceOnClient(
+  client: DirectTransport,
+  worktreeId: string
+): Promise<void> {
+  const params: Record<string, Object> = {
+    'worktree': ensureWorktreeSelector(worktreeId)
+  };
+  readResult(await client.request('worktree.sleep', params));
 }
 
 export async function loadWorkspaceCardSettings(

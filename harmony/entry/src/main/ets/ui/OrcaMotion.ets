@@ -28,7 +28,10 @@ export function orcaContextMenuOptions(): ContextMenuOptions {
   return {
     preview: MenuPreviewMode.IMAGE,
     hapticFeedbackMode: HapticFeedbackMode.ENABLED,
-    backgroundBlurStyle: BlurStyle.COMPONENT_ULTRA_THICK
+    backgroundColor: $r('app.color.orca_glass_sheet'),
+    backgroundBlurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
+    outlineColor: $r('app.color.orca_luminous_border'),
+    outlineWidth: 0.75
   };
 }
 

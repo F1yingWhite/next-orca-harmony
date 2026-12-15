@@ -479,7 +479,7 @@ export struct HostScreen {
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
             .accessibilityText(`${agent.agent} · ${agent.stateLabel} · ${agent.title}`)
             .onClick(() => {
-              void this.store.openCardPane(card.id, agent.pane).then((opened: boolean) => {
+              void this.store.openCardPane(card.id, agent.pane, card.executionHostId).then((opened: boolean) => {
                 if (opened) {
                   this.onOpenSession();
                 }
@@ -512,7 +512,7 @@ export struct HostScreen {
     .hoverEffect(HoverEffect.Highlight)
     .accessibilityGroup(true)
     .onClick(() => {
-      void this.store.openCardPane(card.id, '').then((opened: boolean) => {
+      void this.store.openCardPane(card.id, '', card.executionHostId).then((opened: boolean) => {
         if (opened) {
           this.onOpenSession();
         }
@@ -752,10 +752,11 @@ export struct HostScreen {
                     if (bot.botSession) {
                       this.store.sessions = [];
                       this.store.selectedWorkspace = bot.workspace;
+                      this.store.selectedExecutionHost = bot.executionHostId ?? '';
                       this.store.prepareSession(new SessionTab(bot.pane, bot.title, '', '', bot.botAgent ?? '', bot.botSession, '', bot.pane));
                       this.onOpenSession();
                     } else {
-                      void this.store.openCardPane(bot.workspace, '').then((opened: boolean) => {
+                      void this.store.openCardPane(bot.workspace, '', bot.executionHostId).then((opened: boolean) => {
                         if (opened) {
                           this.onOpenSession();
                         }

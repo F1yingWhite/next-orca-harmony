@@ -2,11 +2,15 @@ import { common } from '@kit.AbilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
-import { t } from '../../i18n/harmony-i18n';
+import { HarmonyI18nKey, t, tDynamic } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
+import { PairedHost } from '../../persistence/host-store';
+import { LiveViewSupportIssue } from '../../platform/contracts';
 import { AppStore } from '../../state/AppStore';
+import { buildI18nParams } from '../../state/SettingsState';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
-import { OrcaToggleRow } from '../../ui/OrcaFormRows';
+import { OrcaInlineBanner, OrcaToggleRow } from '../../ui/OrcaFormRows';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import { OrcaStatusPill } from '../../ui/OrcaPrimitives';
 import {
   OrcaSettingsDivider,
@@ -14,7 +18,7 @@ import {
   OrcaSettingsSection,
   SETTINGS_DIVIDER_INSET_ICON
 } from '../../ui/OrcaSettingsShell';
-import { OrcaSpacing } from '../../ui/OrcaTheme';
+import { OrcaRadius, OrcaSpacing } from '../../ui/OrcaTheme';
 import { SettingsRowItem } from '../../ui/SwipeRows';
 
 interface SystemNotificationChannelState {
@@ -33,10 +37,133 @@ export struct NotificationSettings {
 
   @Local private pushNote: string = '';
   @Local private systemSettingResult: SystemNotificationChannelState | null = null;
+  @Local private liveViewSupported: boolean = false;
+  @Local private liveViewSupportIssue: LiveViewSupportIssue = 'none';
+  @Local private sendingTest: boolean = false;
+  @Local private testResultMessage: string = '';
+  @Local private testResultIsError: boolean = false;
 
   aboutToAppear(): void {
+    this.liveViewSupported = this.store.liveViewSupported;
+    this.liveViewSupportIssue = this.store.liveViewSupportIssue;
     if (this.store.kits) {
       this.pushNote = this.store.kits.push.getStatusNote();
+      void this.refreshLiveViewSupport();
+    }
+  }
+
+  private async refreshLiveViewSupport(): Promise<void> {
+    const supported = await this.store.refreshLiveViewSupport();
+    this.liveViewSupported = supported;
+    this.liveViewSupportIssue = this.store.liveViewSupportIssue;
+  }
+
+  private liveViewSubtitle(): string {
+    if (this.liveViewSupported) {
+      return t('settings.harmony.notifications.liveViewDescAvailable');
+    }
+    if (this.liveViewSupportIssue === 'no-entitlement') {
+      return t('settings.harmony.notifications.liveViewNoEntitlementDesc');
+    }
+    return t('settings.harmony.notifications.liveViewSystemOffDesc');
+  }
+
+  private async sendTestNotification(): Promise<void> {
+    if (this.sendingTest) {
+      return;
+    }
+    this.sendingTest = true;
+    this.testResultMessage = '';
+    this.testResultIsError = false;
+    try {
+      if (!this.store.notificationsEnabled) {
+        const msg = tDynamic(
+          'settings.notificationDisplayTest.disabled',
+          undefined,
+          'Notifications are turned off in Orca. Enable notifications and try again.'
+        );
+        this.testResultMessage = msg;
+        this.testResultIsError = true;
+        showToastMessage(msg, 2400, this.getUIContext());
+        return;
+      }
+      let systemEnabled = false;
+      try {
+        systemEnabled = await notificationManager.isNotificationEnabled();
+      } catch {
+        systemEnabled = false;
+      }
+      if (!systemEnabled) {
+        const msg = tDynamic(
+          'settings.notificationDisplayTest.osDisabled',
+          undefined,
+          'Notifications are turned off in system settings. Allow notifications and try again.'
+        );
+        this.testResultMessage = msg;
+        this.testResultIsError = true;
+        showToastMessage(msg, 2400, this.getUIContext());
+        return;
+      }
+
+      const now = Date.now();
+      const title = tDynamic('settings.notificationDisplayTest.localTitle', undefined, 'Test notification');
+      const body = tDynamic(
+        'settings.notificationDisplayTest.localBody',
+        undefined,
+        'Local notification test from this phone.'
+      );
+      if (this.store.service) {
+        const targetHost: PairedHost = this.store.currentHost ?? this.store.hosts[0] ?? {
+          id: 'local-test',
+          name: 'PodPilot',
+          endpoint: '',
+          publicKeyB64: '',
+          fingerprint: ''
+        };
+        const event: Record<string, Object> = {
+          'type': 'notification',
+          'source': 'test',
+          'desktopAllowed': true,
+          'desktopAway': true,
+          'notificationSeq': now,
+          'notificationEpoch': 'local-test',
+          'notificationId': `local-test-${now}`,
+          'title': title,
+          'body': body
+        };
+        await this.store.service.notifications.present(targetHost, event);
+      } else {
+        await notificationManager.publish({
+          id: (now % 2147483646) + 1,
+          notificationSlotType: this.store.notifySound
+            ? notificationManager.SlotType.SOCIAL_COMMUNICATION
+            : notificationManager.SlotType.SERVICE_INFORMATION,
+          content: {
+            notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+            normal: {
+              title: title,
+              text: body,
+              additionalText: 'PodPilot'
+            }
+          }
+        });
+      }
+      const okMsg = tDynamic(
+        'settings.notificationDisplayTest.localScheduled',
+        buildI18nParams('reason', ''),
+        'Local test scheduled. Check for the notification.'
+      ).trim();
+      this.testResultMessage = okMsg;
+      this.testResultIsError = false;
+      showToastMessage(okMsg, 2200, this.getUIContext());
+    } catch (error) {
+      const errMsg = (error as Error).message ||
+        tDynamic('settings.notificationDisplayTest.sendFailed', undefined, 'Could not send test notification.');
+      this.testResultMessage = errMsg;
+      this.testResultIsError = true;
+      showHarmonySnackBar(this.getUIContext(), errMsg, true);
+    } finally {
+      this.sendingTest = false;
     }
   }
 
@@ -59,10 +186,6 @@ export struct NotificationSettings {
     );
   }
 
-  private isZh(): boolean {
-    return this.store.language.toLowerCase().startsWith('zh');
-  }
-
   private openSystemNotificationSettings(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (deviceInfo.apiAvailable('26.0.0') && canIUse('SystemCapability.Notification.NotificationSettings')) {
@@ -76,43 +199,39 @@ export struct NotificationSettings {
   }
 
   private async openSystemNotificationSettingsApi26(ctx: common.UIAbilityContext): Promise<void> {
-    if (!deviceInfo.apiAvailable('26.0.0')) {
-      return;
-    }
-    try {
-      const res = await notificationManager.openNotificationSettingsWithResult(ctx);
-      this.systemSettingResult = {
-        notificationEnabled: res.notificationEnabled,
-        bannerEnabled: res.bannerEnabled,
-        lockScreenEnabled: res.lockScreenEnabled,
-        badgeNumberEnabled: res.badgeNumberEnabled
-      };
-      if (res.notificationEnabled === false) {
-        showToastMessage(
-          t('settings.harmony.notifications.permissionDenied'),
-          2400,
-          this.getUIContext()
-        );
-      } else if (res.bannerEnabled === false || res.lockScreenEnabled === false) {
-        showToastMessage(
-          this.isZh()
-            ? '部分系统通知展示通道已关闭，可能收不到横幅或锁屏提醒。'
-            : 'Some system alert channels are disabled; banner or lock-screen alerts may be hidden.',
-          2400,
-          this.getUIContext()
-        );
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      try {
+        const res = await notificationManager.openNotificationSettingsWithResult(ctx);
+        this.systemSettingResult = {
+          notificationEnabled: res.notificationEnabled,
+          bannerEnabled: res.bannerEnabled,
+          lockScreenEnabled: res.lockScreenEnabled,
+          badgeNumberEnabled: res.badgeNumberEnabled
+        };
+        if (res.notificationEnabled === false) {
+          showToastMessage(
+            t('settings.harmony.notifications.permissionDenied'),
+            2400,
+            this.getUIContext()
+          );
+        } else if (res.bannerEnabled === false || res.lockScreenEnabled === false) {
+          showToastMessage(
+            t('settings.harmony.notifications.channelsPartiallyDisabled'),
+            2400,
+            this.getUIContext()
+          );
+        }
+      } catch (error) {
+        showHarmonySnackBar(this.getUIContext(), (error as Error).message, true);
       }
-    } catch (error) {
-      showHarmonySnackBar(this.getUIContext(), (error as Error).message, true);
     }
   }
 
-  private channelStateLabel(nameZh: string, nameEn: string, enabled?: boolean): string {
-    const label = this.isZh() ? nameZh : nameEn;
+  private channelStateLabel(labelKey: HarmonyI18nKey, enabled?: boolean): string {
     const state = enabled === false
-      ? (this.isZh() ? '已关闭' : 'Off')
-      : (this.isZh() ? '已开启' : 'On');
-    return `${label}: ${state}`;
+      ? t('settings.harmony.menu.off')
+      : t('settings.harmony.menu.on');
+    return t('settings.harmony.notifications.channelState', buildI18nParams('label', t(labelKey), 'state', state));
   }
 
   build() {
@@ -153,19 +272,19 @@ export struct NotificationSettings {
               space: { main: LengthMetrics.vp(OrcaSpacing.XS), cross: LengthMetrics.vp(OrcaSpacing.XS) }
             }) {
               OrcaStatusPill({
-                label: this.channelStateLabel('总开关', 'Master', this.systemSettingResult.notificationEnabled),
+                label: this.channelStateLabel('settings.harmony.notifications.channelMaster', this.systemSettingResult.notificationEnabled),
                 tone: this.systemSettingResult.notificationEnabled === false ? 'question' : 'done'
               })
               OrcaStatusPill({
-                label: this.channelStateLabel('横幅', 'Banner', this.systemSettingResult.bannerEnabled),
+                label: this.channelStateLabel('settings.harmony.notifications.channelBanner', this.systemSettingResult.bannerEnabled),
                 tone: this.systemSettingResult.bannerEnabled === false ? 'question' : 'done'
               })
               OrcaStatusPill({
-                label: this.channelStateLabel('锁屏', 'Lock screen', this.systemSettingResult.lockScreenEnabled),
+                label: this.channelStateLabel('settings.harmony.notifications.channelLockScreen', this.systemSettingResult.lockScreenEnabled),
                 tone: this.systemSettingResult.lockScreenEnabled === false ? 'question' : 'done'
               })
               OrcaStatusPill({
-                label: this.channelStateLabel('角标', 'Badge', this.systemSettingResult.badgeNumberEnabled),
+                label: this.channelStateLabel('settings.harmony.notifications.channelBadge', this.systemSettingResult.badgeNumberEnabled),
                 tone: this.systemSettingResult.badgeNumberEnabled === false ? 'muted' : 'done'
               })
             }
@@ -176,11 +295,7 @@ export struct NotificationSettings {
               this.systemSettingResult.bannerEnabled === false ||
               this.systemSettingResult.lockScreenEnabled === false
             ) {
-              Text(
-                this.isZh()
-                  ? '建议开启“横幅”与“锁屏”通知，以确保后台审批与任务完成提醒及时触达。'
-                  : 'Enable Banner and Lock screen notifications so approval and completion alerts surface reliably.'
-              )
+              Text(t('settings.harmony.notifications.enableBannerLockScreenHint'))
                 .fontSize($r('app.float.orca_meta_size'))
                 .fontColor($r('app.color.orca_question'))
                 .width('100%')
@@ -242,6 +357,36 @@ export struct NotificationSettings {
         title: t('settings.harmony.notifications.pushAndLive'),
         footer: this.pushNote
       }) {
+        OrcaToggleRow({
+          title: t('settings.harmony.notifications.liveViewTitle'),
+          subtitle: this.liveViewSubtitle(),
+          isOn: this.store.liveViewEnabled,
+          grouped: true,
+          showDivider: false,
+          onChange: (checked: boolean) => {
+            this.store.setLiveViewEnabled(checked);
+            void this.refreshLiveViewSupport();
+            showToastMessage(
+              checked
+                ? t('settings.harmony.notifications.liveViewEnabled')
+                : t('settings.harmony.notifications.liveViewDisabled'),
+              1800,
+              this.getUIContext()
+            );
+          }
+        })
+        if (this.store.liveViewEnabled && !this.liveViewSupported && this.liveViewSupportIssue !== 'no-entitlement') {
+          OrcaSettingsDivider()
+          SettingsRowItem({
+            title: t('settings.harmony.notifications.liveViewOpenSystemSettings'),
+            subtitle: t('settings.harmony.notifications.liveViewOpenSystemSettingsHint'),
+            leadingSymbol: $r('sys.symbol.gearshape'),
+            leadingSymbolColor: $r('app.color.orca_question'),
+            grouped: true,
+            onTap: () => this.openSystemNotificationSettings()
+          })
+        }
+        OrcaSettingsDivider()
         Row({ space: OrcaSpacing.SM }) {
           Text('HarmonyOS Push Kit')
             .fontSize($r('app.float.orca_rowtitle_size'))
@@ -258,7 +403,39 @@ export struct NotificationSettings {
         .width('100%')
         .constraintSize({ minHeight: 52 })
         .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.MD, bottom: OrcaSpacing.MD })
+        .attributeModifier(orcaPointLight('row'))
         .accessibilityGroup(true)
+      }
+
+      OrcaSettingsSection({
+        title: tDynamic('settings.notificationDisplayTest.troubleReceivingAlerts', undefined, 'Having trouble receiving alerts?'),
+        footer: tDynamic('settings.notificationDisplayTest.description', undefined, 'Send a local test notification to verify alert display on this device.')
+      }) {
+        SettingsRowItem({
+          title: tDynamic('settings.notificationDisplayTest.sendButton', undefined, 'Send test notification'),
+          trailingValue: this.sendingTest
+            ? tDynamic('settings.notificationDisplayTest.sending', undefined, 'Sending…')
+            : '',
+          leadingSymbol: $r('sys.symbol.play_circle'),
+          leadingSymbolColor: $r('app.color.orca_blue'),
+          grouped: true,
+          onTap: () => {
+            void this.sendTestNotification();
+          }
+        })
+
+        if (this.testResultMessage.length > 0) {
+          OrcaSettingsDivider()
+          Column() {
+            OrcaInlineBanner({
+              message: this.testResultMessage,
+              tone: this.testResultIsError ? 'error' : 'success',
+              cardRadius: OrcaRadius.CONTROL
+            })
+          }
+          .width('100%')
+          .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.MD })
+        }
       }
     }
   }

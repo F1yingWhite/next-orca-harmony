@@ -1,13 +1,15 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { t } from '../../i18n/harmony-i18n';
+import { adapterTranslate, diagnoseConnection } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
 import { AppStore, HostSummary, connectionStateLabel } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
 import { connectionPathLabel, connectionPreferenceLabel } from '../../transport/transport-types';
 import { OrcaInlineBanner } from '../../ui/OrcaFormRows';
+import { orcaImmersiveSurface, orcaPointLight, orcaStatusGlow } from '../../ui/OrcaImmersiveLight';
 import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
-import { OrcaStatusPill } from '../../ui/OrcaPrimitives';
+import { OrcaPillTone, OrcaStatusPill } from '../../ui/OrcaPrimitives';
 import { OrcaActivityPill } from '../../ui/OrcaStatusIndicator';
 import {
   OrcaIconSize,
@@ -23,6 +25,7 @@ import {
   hostOfflineDiagnosticText,
   hostStatusDotState
 } from './host-device-actions';
+import { HostUpdatesSection } from './HostUpdatesSection';
 
 const EMPTY_PAIRED_HOST: PairedHost = {
   id: '',
@@ -98,6 +101,29 @@ export struct HostDeviceCardUpper {
     return this.host.id ? this.store.hostSummary(this.host) : this.summary;
   }
 
+  private pathTone(path: string | null): OrcaPillTone {
+    if (path === 'lan') {
+      return 'done';
+    }
+    if (path === 'tailscale') {
+      return 'purple';
+    }
+    if (path === 'relay') {
+      return 'accent';
+    }
+    return 'muted';
+  }
+
+  private latencyTone(latencyMs: number): OrcaPillTone {
+    if (latencyMs < 80) {
+      return 'done';
+    }
+    if (latencyMs <= 220) {
+      return 'accent';
+    }
+    return 'question';
+  }
+
   private activeEndpointLine(): string {
     const activePath = this.store.hostPath(this.host.id);
     if (activePath === 'tailscale' && this.host.vpnEndpoint) {
@@ -107,6 +133,29 @@ export struct HostDeviceCardUpper {
       return `Orca Relay: ${this.store.displayEndpoint(this.host.relay.cellUrl, this.host.id)}`;
     }
     return `${t('hosts.tab.primary')}: ${this.store.displayEndpoint(this.host.endpoint, this.host.id)}`;
+  }
+
+  private offlineDiagnosisMessage(): string {
+    const events = this.store.service?.getConnectionEvents(this.host.id) ?? [];
+    if (events.length > 0 && this.effectiveSummary.state !== 'auth-failed') {
+      const activePath = this.store.hostPath(this.host.id) ?? undefined;
+      const diagnosis = diagnoseConnection(
+        {
+          endpoint: this.host.endpoint,
+          state: this.effectiveSummary.state,
+          activePath,
+          pendingPath: this.host.relay ? 'relay' : null,
+          entries: events
+        },
+        adapterTranslate
+      );
+      if (diagnosis.likelyCause && !diagnosis.likelyCause.startsWith('No single failure cause')) {
+        return diagnosis.nextStep
+          ? `${diagnosis.likelyCause} ${diagnosis.nextStep}`
+          : diagnosis.likelyCause;
+      }
+    }
+    return hostOfflineDiagnosticText(this.store, this.host, this.effectiveSummary);
   }
 
   @Builder
@@ -175,7 +224,7 @@ export struct HostDeviceCardUpper {
         .alignItems(VerticalAlign.Center)
 
         // Use native Button directly so .bindMenu is not shadowed by OrcaIconButton's inner Button.onClick
-        Button({ type: ButtonType.Circle }) {
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           Stack({ alignContent: Alignment.Center }) {
             SymbolGlyph($r('sys.symbol.ellipsis_circle'))
               .fontSize(OrcaIconSize.XL)
@@ -188,17 +237,15 @@ export struct HostDeviceCardUpper {
         .width(40)
         .height(40)
         .padding(0)
-        .backgroundColor($r('app.color.orca_button_secondary_bg'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .attributeModifier(orcaImmersiveSurface('control', true))
         .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
         .stateEffect(false)
         .stateStyles({
           normal: {
-            .backgroundColor($r('app.color.orca_button_secondary_bg'))
+            .opacity(1)
           },
           pressed: {
-            .backgroundColor($r('app.color.orca_pressed'))
+            .opacity(0.78)
           }
         })
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
@@ -222,12 +269,12 @@ export struct HostDeviceCardUpper {
         if (this.effectiveSummary.connected && this.store.hostPath(this.host.id) !== null) {
           OrcaStatusPill({
             label: connectionPathLabel(this.store.hostPath(this.host.id), this.store.language),
-            tone: 'accent'
+            tone: this.pathTone(this.store.hostPath(this.host.id))
           })
           if ((this.effectiveSummary.latencyMs ?? 0) > 0) {
             OrcaStatusPill({
               label: `${this.effectiveSummary.latencyMs} ms`,
-              tone: 'done'
+              tone: this.latencyTone(this.effectiveSummary.latencyMs ?? 0)
             })
           }
         }
@@ -297,9 +344,17 @@ export struct HostDeviceCardUpper {
       // Full diagnostic / error banner when disconnected or auth-failed
       if (!this.effectiveSummary.connected && !this.store.demoModeEnabled) {
         OrcaInlineBanner({
-          message: hostOfflineDiagnosticText(this.store, this.host, this.effectiveSummary),
+          message: this.offlineDiagnosisMessage(),
           tone: this.effectiveSummary.state === 'auth-failed' ? 'error' : 'warning',
           cardRadius: OrcaRadius.SURFACE
+        })
+      }
+
+      if (this.effectiveSummary.connected && !this.store.demoModeEnabled && this.host.id) {
+        HostUpdatesSection({
+          store: this.store,
+          hostId: this.host.id,
+          connected: this.effectiveSummary.connected
         })
       }
     }
@@ -316,7 +371,7 @@ export struct HostDeviceCardActions {
 
   build() {
     Row({ space: OrcaSpacing.SM }) {
-      Button({ type: ButtonType.Capsule }) {
+      Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Row({ space: 5 }) {
           SymbolGlyph($r('sys.symbol.gearshape'))
             .fontSize(OrcaIconSize.SM)
@@ -334,6 +389,8 @@ export struct HostDeviceCardActions {
       .height(38)
       .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
       .backgroundColor($r('app.color.orca_button_secondary_bg'))
+      .border({ width: 0.5, color: $r('app.color.orca_border') })
+      .attributeModifier(orcaPointLight('pill'))
       .stateEffect(false)
       .stateStyles({
         normal: {
@@ -351,7 +408,7 @@ export struct HostDeviceCardActions {
         this.reconnecting
           ? t('hosts.tab.connecting')
           : t('hosts.devices.reconnect'),
-        { type: ButtonType.Capsule }
+        { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }
       )
         .layoutWeight(1)
         .height(38)
@@ -360,6 +417,8 @@ export struct HostDeviceCardActions {
         .fontWeight(FontWeight.Medium)
         .backgroundColor($r('app.color.orca_button_secondary_bg'))
         .fontColor($r('app.color.orca_button_secondary_fg'))
+        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .attributeModifier(orcaPointLight('pill'))
         .enabled(!this.reconnecting)
         .stateEffect(false)
         .stateStyles({
@@ -401,6 +460,22 @@ export struct HostDeviceCard {
   @Computed
   private get effectiveSummary(): HostSummary {
     return this.host.id ? this.store.hostSummary(this.host) : this.summary;
+  }
+
+  private cardLightModifier(): AttributeModifier<CommonAttribute> | undefined {
+    if (this.embedded) {
+      return undefined;
+    }
+    if (this.effectiveSummary.state === 'auth-failed') {
+      return orcaStatusGlow('destructive', true);
+    }
+    if (this.effectiveSummary.needsYouCount > 0) {
+      return orcaStatusGlow('needs_you', true);
+    }
+    if (this.reconnecting || this.effectiveSummary.state === 'connecting') {
+      return orcaStatusGlow('working', true);
+    }
+    return orcaPointLight('card');
   }
 
   @Builder
@@ -445,6 +520,7 @@ export struct HostDeviceCard {
     .backgroundColor(this.embedded ? Color.Transparent : $r('app.color.orca_card'))
     .borderRadius(this.embedded ? 0 : OrcaRadius.CARD)
     .border(this.embedded ? { width: 0 } : { width: 0.5, color: $r('app.color.orca_border') })
+    .attributeModifier(this.cardLightModifier())
     .hoverEffect(HoverEffect.Highlight)
     .accessibilityGroup(true)
     .bindContextMenu(

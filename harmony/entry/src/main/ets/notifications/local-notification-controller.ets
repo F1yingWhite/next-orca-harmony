@@ -15,6 +15,7 @@ import {
 } from '../mobile/orca-mobile';
 import { WINDOW_STORAGE_KEYS, getWindowStorageBoolean } from '../state/WindowStorageKeys';
 import { PairedHost } from '../persistence/host-store';
+import { sha256, utf8 } from '../security/byte-codec';
 import {
   NotificationAvatarComposer,
   NotificationSubjectMeta
@@ -31,7 +32,17 @@ const ERR_NOTIFICATION_NOT_FOUND = 1600007;
 const DISMISSED_PREFS_NAME = 'orca-harmony-notif-dismissed';
 const DISMISSED_PREFS_KEY = 'dismissed_seq_v1';
 const DISMISSED_TTL_MS = 24 * 60 * 60 * 1000;
+const REDACTED_PUSH_ID_PATTERN = /^redacted:[0-9a-f]{64}$/;
+const MAX_DELIVERED_PUSH_RECONCILE = 2048;
 export const QUICK_REPLY_INPUT_KEY = 'orca_quick_reply';
+
+interface ActiveNotificationMeta {
+  systemId: number;
+  hostId: string;
+  notificationId: string;
+  notificationEpoch: string;
+  notificationSeq: number;
+}
 
 export type NotificationMetadataResolver = (
   hostId: string,
@@ -204,7 +215,7 @@ export class LocalNotificationController {
     const epoch = content.notificationEpoch;
     const id = typeof event['notificationId'] === 'string' ? event['notificationId'] as string : `seq-${seq}`;
     const key = `${host.id}:${epoch}:${id}`;
-    if ((this.latestSeq.get(key) ?? -1) >= seq || (this.dismissedSeq.get(key) ?? -1) >= seq ||
+    if ((this.latestSeq.get(key) ?? -1) >= seq || this.isDismissedWatermark(host.id, epoch, id, seq) ||
       this.presenting.has(key)) {
       return;
     }
@@ -236,7 +247,7 @@ export class LocalNotificationController {
         requestCode: systemId,
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       });
-      if ((this.dismissedSeq.get(key) ?? -1) >= seq) {
+      if (this.isDismissedWatermark(host.id, epoch, id, seq)) {
         return;
       }
 
@@ -302,12 +313,19 @@ export class LocalNotificationController {
       const slotType = (content.agentState === 'needs-input' || this.deliveryPrefs.sound)
         ? notificationManager.SlotType.SOCIAL_COMMUNICATION
         : notificationManager.SlotType.SERVICE_INFORMATION;
+      const extraInfo: Record<string, Object> = {
+        'hostId': host.id,
+        'notificationId': id,
+        'notificationEpoch': epoch,
+        'notificationSeq': seq
+      };
       const request: notificationManager.NotificationRequest = {
         id: systemId,
         notificationSlotType: slotType,
         isAlertOnce: true,
         groupName: `host:${host.id}`,
         appMessageId: key.slice(0, 200),
+        extraInfo: extraInfo,
         content: notificationContent,
         wantAgent: openAgent,
         actionButtons: actionButtons
@@ -324,7 +342,7 @@ export class LocalNotificationController {
         }
         return;
       }
-      if ((this.dismissedSeq.get(key) ?? -1) >= seq) {
+      if (this.isDismissedWatermark(host.id, epoch, id, seq)) {
         await this.safeCancel(systemId);
         return;
       }
@@ -353,23 +371,47 @@ export class LocalNotificationController {
       (typeof target['notificationEpoch'] === 'string' ? target['notificationEpoch'] as string : '');
     const seq = parsedIdentity?.notificationSeq ??
       (typeof target['notificationSeq'] === 'number' ? target['notificationSeq'] as number : -1);
+    const matchingIds = dismissNotificationIds(id);
     if (epoch) {
-      const key = `${host.id}:${epoch}:${id}`;
-      this.dismissedSeq.set(key, Math.max(seq, this.dismissedSeq.get(key) ?? -1));
-      this.dismissedUpdatedAt.set(key, Date.now());
+      const now = Date.now();
+      for (let i = 0; i < matchingIds.length; i++) {
+        const key = `${host.id}:${epoch}:${matchingIds[i]}`;
+        this.dismissedSeq.set(key, Math.max(seq, this.dismissedSeq.get(key) ?? -1));
+        this.dismissedUpdatedAt.set(key, now);
+      }
       this.persistDismissedSeq();
     }
     const removals: NotificationIdentity[] = [];
     this.delivered.forEach((identity: NotificationIdentity) => {
-      if (identity.push.notificationId === id && identity.key.startsWith(`${host.id}:`) &&
+      if (matchingIds.includes(identity.push.notificationId) && identity.key.startsWith(`${host.id}:`) &&
         (!epoch || identity.push.notificationEpoch === epoch) &&
         (seq < 0 || identity.push.notificationSeq <= seq)) {
         removals.push(identity);
       }
     });
+    const cancelledIds: Set<number> = new Set();
     for (let i = 0; i < removals.length; i++) {
       this.delivered.delete(removals[i].key);
+      cancelledIds.add(removals[i].systemId);
       await this.safeCancel(removals[i].systemId);
+    }
+    // Also scan active OS tray notifications to dismiss items surviving a cold restart.
+    const active = await this.readActiveNotifications();
+    for (let i = 0; i < active.length; i++) {
+      const meta = active[i];
+      if (meta.hostId !== host.id || !matchingIds.includes(meta.notificationId)) {
+        continue;
+      }
+      if (epoch && meta.notificationEpoch !== epoch) {
+        continue;
+      }
+      if (seq >= 0 && meta.notificationSeq >= 0 && meta.notificationSeq > seq) {
+        continue;
+      }
+      if (meta.systemId > 0 && !cancelledIds.has(meta.systemId)) {
+        cancelledIds.add(meta.systemId);
+        await this.safeCancel(meta.systemId);
+      }
     }
   }
 
@@ -380,6 +422,35 @@ export class LocalNotificationController {
         pushes.push(identity.push);
       }
     });
+    return pushes;
+  }
+
+  async deliveredPushesAsync(host: PairedHost): Promise<DeliveredPush[]> {
+    const pushes: DeliveredPush[] = [];
+    const seen: Set<string> = new Set();
+    const addPush = (push: DeliveredPush): void => {
+      if (pushes.length >= MAX_DELIVERED_PUSH_RECONCILE) {
+        return;
+      }
+      const dedupeKey = `${push.notificationId}\u0000${push.notificationEpoch}\u0000${push.notificationSeq}`;
+      if (seen.has(dedupeKey)) {
+        return;
+      }
+      seen.add(dedupeKey);
+      pushes.push(push);
+    };
+    this.delivered.forEach((identity: NotificationIdentity) => {
+      if (identity.key.startsWith(`${host.id}:`)) {
+        addPush(identity.push);
+      }
+    });
+    const active = await this.readActiveNotifications();
+    for (let i = 0; i < active.length; i++) {
+      const meta = active[i];
+      if (meta.hostId === host.id && meta.notificationEpoch.length > 0 && meta.notificationSeq >= 0) {
+        addPush(new DeliveredPush(meta.notificationId, meta.notificationEpoch, meta.notificationSeq));
+      }
+    }
     return pushes;
   }
 
@@ -403,9 +474,46 @@ export class LocalNotificationController {
         removals.push(identity);
       }
     });
+    const cancelledIds: Set<number> = new Set();
     for (let i = 0; i < removals.length; i++) {
       this.delivered.delete(removals[i].key);
+      cancelledIds.add(removals[i].systemId);
       await this.safeCancel(removals[i].systemId);
+    }
+    const active = await this.readActiveNotifications();
+    for (let i = 0; i < active.length; i++) {
+      const meta = active[i];
+      if (meta.hostId === host.id && meta.systemId > 0 && !cancelledIds.has(meta.systemId)) {
+        cancelledIds.add(meta.systemId);
+        await this.safeCancel(meta.systemId);
+      }
+    }
+  }
+
+  private isDismissedWatermark(hostId: string, epoch: string, id: string, seq: number): boolean {
+    const matchingIds = dismissNotificationIds(id);
+    for (let i = 0; i < matchingIds.length; i++) {
+      const key = `${hostId}:${epoch}:${matchingIds[i]}`;
+      if ((this.dismissedSeq.get(key) ?? -1) >= seq) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async readActiveNotifications(): Promise<ActiveNotificationMeta[]> {
+    try {
+      const active = await notificationManager.getActiveNotifications();
+      const out: ActiveNotificationMeta[] = [];
+      for (let i = 0; i < active.length; i++) {
+        const meta = readActiveNotificationMeta(active[i]);
+        if (meta) {
+          out.push(meta);
+        }
+      }
+      return out;
+    } catch {
+      return [];
     }
   }
 
@@ -494,6 +602,48 @@ export class LocalNotificationController {
       }
     }
   }
+}
+
+function sha256Hex(value: string): string {
+  const digest = sha256(utf8(value));
+  let hex = '';
+  for (let i = 0; i < digest.length; i++) {
+    hex += digest[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+// Socket dismissals carry raw host ids, while redacted gateway pushes carry `redacted:<sha256(id)>`.
+function dismissNotificationIds(notificationId: string): string[] {
+  if (REDACTED_PUSH_ID_PATTERN.test(notificationId)) {
+    return [notificationId];
+  }
+  try {
+    return [notificationId, `redacted:${sha256Hex(notificationId)}`];
+  } catch {
+    return [notificationId];
+  }
+}
+
+function readActiveNotificationMeta(req: notificationManager.NotificationRequest): ActiveNotificationMeta | null {
+  const extra = req.extraInfo as Record<string, Object> | undefined;
+  if (!extra || typeof extra !== 'object') {
+    return null;
+  }
+  const hostId = typeof extra['hostId'] === 'string' ? extra['hostId'] as string : '';
+  const notificationId = typeof extra['notificationId'] === 'string' ? extra['notificationId'] as string : '';
+  const notificationEpoch = typeof extra['notificationEpoch'] === 'string' ? extra['notificationEpoch'] as string : '';
+  const notificationSeq = typeof extra['notificationSeq'] === 'number' ? extra['notificationSeq'] as number : -1;
+  if (!hostId || !notificationId) {
+    return null;
+  }
+  return {
+    systemId: req.id ?? 0,
+    hostId,
+    notificationId,
+    notificationEpoch,
+    notificationSeq
+  };
 }
 
 function notificationNumber(value: string): number {

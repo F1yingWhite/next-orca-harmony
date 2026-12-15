@@ -1,4 +1,5 @@
 import { systemKits } from '../platform/system-kits-facade';
+import { orcaImmersiveSurface, orcaPointLight } from './OrcaImmersiveLight';
 import { OrcaFeedback, OrcaIconSize, OrcaRadius, OrcaSpacing, OrcaTouch, OrcaTypography } from './OrcaTheme';
 
 export type OrcaPillTone = 'question' | 'working' | 'done' | 'destructive' | 'muted' | 'accent' | 'purple';
@@ -57,6 +58,7 @@ export struct OrcaGroupedCard {
   @Param cardColor: ResourceColor = $r('app.color.orca_card');
   @Param showBorder: boolean = true;
   @Param cardPadding: number = 0;
+  @Param luminous: boolean = true;
   @BuilderParam content: () => void = this.defaultContent;
 
   @Builder
@@ -72,6 +74,7 @@ export struct OrcaGroupedCard {
     .backgroundColor(this.cardColor)
     .borderRadius(this.cardRadius)
     .border(this.showBorder ? { width: 0.5, color: $r('app.color.orca_border') } : { width: 0 })
+    .attributeModifier(this.luminous ? orcaPointLight('card') : undefined)
     .clip(true)
   }
 }
@@ -159,7 +162,7 @@ export struct OrcaSecondaryButton {
   @Event onTap: () => void = () => {};
 
   build() {
-    Button({ type: ButtonType.Capsule }) {
+    Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
       Row({ space: OrcaSpacing.SM }) {
         if (this.leadingSymbol !== null) {
           SymbolGlyph(this.leadingSymbol)
@@ -187,6 +190,7 @@ export struct OrcaSecondaryButton {
     .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
     .backgroundColor($r('app.color.orca_button_secondary_bg'))
     .border({ width: 0.5, color: $r('app.color.orca_border') })
+    .attributeModifier(orcaPointLight('pill'))
     .enabled(this.isEnabled)
     .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
     .stateEffect(false)
@@ -235,49 +239,87 @@ export struct OrcaIconButton {
     if (this.active) {
       return $r('app.color.orca_selected');
     }
-    return this.glass ? $r('app.color.orca_button_secondary_bg') : Color.Transparent;
+    return Color.Transparent;
   }
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      Stack({ alignContent: Alignment.Center }) {
-        SymbolGlyph(this.symbol)
-          .fontSize(this.iconSize)
-          .fontWeight(FontWeight.Medium)
-          .fontColor([this.resolvedIconColor()])
-          .symbolEffect(new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP), this.bounceTrigger)
+    if (this.glass) {
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        Stack({ alignContent: Alignment.Center }) {
+          SymbolGlyph(this.symbol)
+            .fontSize(this.iconSize)
+            .fontWeight(FontWeight.Medium)
+            .fontColor([this.resolvedIconColor()])
+            .symbolEffect(new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP), this.bounceTrigger)
+        }
+        .width(this.buttonSize)
+        .height(this.buttonSize)
       }
       .width(this.buttonSize)
       .height(this.buttonSize)
+      .padding(0)
+      .attributeModifier(orcaImmersiveSurface('control', true, undefined, this.active ? 'working' : 'none'))
+      .enabled(this.isEnabled)
+      .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
+      .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
+      .stateEffect(false)
+      .stateStyles({
+        normal: {
+          .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
+        },
+        pressed: {
+          .opacity(0.8)
+        }
+      })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+      .hoverEffect(HoverEffect.Scale)
+      .accessibilityText(this.a11yLabel)
+      .onClick(() => {
+        if (!this.isEnabled) {
+          return;
+        }
+        systemKits.haptics.impact('light');
+        this.onTap();
+      })
+    } else {
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        Stack({ alignContent: Alignment.Center }) {
+          SymbolGlyph(this.symbol)
+            .fontSize(this.iconSize)
+            .fontWeight(FontWeight.Medium)
+            .fontColor([this.resolvedIconColor()])
+            .symbolEffect(new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP), this.bounceTrigger)
+        }
+        .width(this.buttonSize)
+        .height(this.buttonSize)
+      }
+      .width(this.buttonSize)
+      .height(this.buttonSize)
+      .padding(0)
+      .backgroundColor(this.resolvedBackground())
+      .enabled(this.isEnabled)
+      .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
+      .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
+      .stateEffect(false)
+      .stateStyles({
+        normal: {
+          .backgroundColor(this.resolvedBackground())
+        },
+        pressed: {
+          .backgroundColor($r('app.color.orca_pressed'))
+        }
+      })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+      .hoverEffect(HoverEffect.Scale)
+      .accessibilityText(this.a11yLabel)
+      .onClick(() => {
+        if (!this.isEnabled) {
+          return;
+        }
+        systemKits.haptics.impact('light');
+        this.onTap();
+      })
     }
-    .width(this.buttonSize)
-    .height(this.buttonSize)
-    .padding(0)
-    .backgroundColor(this.resolvedBackground())
-    .backgroundBlurStyle(this.glass ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
-    .border(this.glass ? { width: 0.5, color: $r('app.color.orca_border') } : { width: 0 })
-    .enabled(this.isEnabled)
-    .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
-    .responseRegion({ x: -2, y: -2, width: OrcaTouch.MIN_TARGET, height: OrcaTouch.MIN_TARGET })
-    .stateEffect(false)
-    .stateStyles({
-      normal: {
-        .backgroundColor(this.resolvedBackground())
-      },
-      pressed: {
-        .backgroundColor($r('app.color.orca_pressed'))
-      }
-    })
-    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-    .hoverEffect(HoverEffect.Scale)
-    .accessibilityText(this.a11yLabel)
-    .onClick(() => {
-      if (!this.isEnabled) {
-        return;
-      }
-      systemKits.haptics.impact('light');
-      this.onTap();
-    })
   }
 }
 
@@ -368,7 +410,7 @@ export struct OrcaTextField {
           })
 
         if (this.showClearButton && this.value.length > 0 && this.isEnabled) {
-          Button({ type: ButtonType.Circle }) {
+          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
             SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
               .fontSize(OrcaIconSize.MD)
               .fontColor([$r('app.color.orca_muted')])
@@ -495,7 +537,7 @@ export struct OrcaFilterChip {
   }
 
   build() {
-    Button({ type: ButtonType.Capsule }) {
+    Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
       Row({ space: OrcaSpacing.XSM }) {
         if (this.leadingSymbol !== null) {
           SymbolGlyph(this.leadingSymbol)
@@ -531,6 +573,7 @@ export struct OrcaFilterChip {
     .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
     .backgroundColor(this.bgColor())
     .border(this.selected ? { width: 0 } : { width: 0.5, color: $r('app.color.orca_border') })
+    .attributeModifier(orcaPointLight('pill'))
     .responseRegion({ x: 0, y: -4, width: '100%', height: OrcaTouch.MIN_TARGET })
     .stateEffect(false)
     .stateStyles({

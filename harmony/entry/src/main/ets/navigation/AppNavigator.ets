@@ -3,6 +3,7 @@ import {
   BotDetailRouteParam,
   BrowserRouteParam,
   HostRouteParam,
+  ROUTE_AUTOMATIONS,
   ROUTE_BOT_DETAIL,
   ROUTE_BROWSER,
   ROUTE_HOME,
@@ -12,10 +13,13 @@ import {
   ROUTE_PAIR,
   ROUTE_SESSION,
   ROUTE_SETTINGS,
+  ROUTE_SETTINGS_BROWSER,
+  ROUTE_SETTINGS_CHAT,
   ROUTE_SETTINGS_DEFAULT_AGENT_VIEW,
   ROUTE_SETTINGS_DEMO_MODE,
   ROUTE_SETTINGS_DEVICES,
   ROUTE_SETTINGS_TAILSCALE,
+  ROUTE_SETTINGS_VOICE,
   ROUTE_TASKS,
   ROUTE_FILES,
   SessionRouteParam,
@@ -25,6 +29,9 @@ import {
 
 const SINGLETON_TOP_ROUTES: ReadonlyArray<string> = [
   ROUTE_SETTINGS,
+  ROUTE_SETTINGS_CHAT,
+  ROUTE_SETTINGS_VOICE,
+  ROUTE_SETTINGS_BROWSER,
   ROUTE_SETTINGS_DEFAULT_AGENT_VIEW,
   ROUTE_SETTINGS_DEMO_MODE,
   ROUTE_SETTINGS_DEVICES,
@@ -32,6 +39,7 @@ const SINGLETON_TOP_ROUTES: ReadonlyArray<string> = [
   ROUTE_PAIR,
   ROUTE_HOST,
   ROUTE_TASKS,
+  ROUTE_AUTOMATIONS,
   ROUTE_BOT_DETAIL,
   ROUTE_MCP,
   ROUTE_ONBOARDING
@@ -70,7 +78,7 @@ export class AppNavigator implements AppRouteDispatcher {
       this.push(ROUTE_BROWSER, new BrowserRouteParam(command.initialUrl, command.title ?? ''));
     } else if (command.kind === 'settings') {
       this.push(command.route || ROUTE_SETTINGS);
-    } else if (command.kind === 'pair' || command.kind === 'confirm' || command.kind === 'mcp') {
+    } else if (command.kind === 'pair' || command.kind === 'confirm' || command.kind === 'mcp' || command.kind === 'automations') {
       this.push(command.kind);
     }
   }

@@ -1,15 +1,18 @@
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import {
+  BOTS_ITEM_REASSIGN_CAPABILITY,
   BotItemActivityEvent,
   BotItemActivityFoldSplit,
+  BotItemReassignAssignee,
   formatBotCountBadge,
   isClosedBotItemStatus,
   isResolvedBotItemAskEvent,
   isSnoozedBotItem,
+  reassignBotItem,
   splitBotItemActivityBeforeLiveAsk
 } from '../../application/bot-management-service';
 import { formatShortDateTime } from '../../i18n/harmony-date-format';
-import { I18nParams, t } from '../../i18n/harmony-i18n';
+import { getHarmonyLocale, I18nParams, t } from '../../i18n/harmony-i18n';
 import {
   BotItemDecision,
   BotItemEntry,
@@ -19,8 +22,11 @@ import {
 } from '../../mobile/orca-mobile';
 import { SystemKitsFacade } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
+import { getActiveAppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
+import { DirectTransport } from '../../transport/direct-transport';
 import { OrcaIcons } from '../../ui/OrcaIcons';
+import { orcaImmersiveSurface, orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import { OrcaMotion } from '../../ui/OrcaMotion';
 import {
   OrcaGroupedCard,
@@ -86,6 +92,8 @@ export struct BotItemDetailPane {
   @Local private askCardFolded: boolean = false;
   @Local private earlierExpanded: boolean = false;
   @Local private expandedAskIds: string[] = [];
+  @Local private reassignBusy: boolean = false;
+  @Local private reassignedNameOverride: string = '';
   private autoScrolledTailUid: string = '';
 
   aboutToAppear(): void {
@@ -124,6 +132,7 @@ export struct BotItemDetailPane {
       this.askCardFolded = false;
       this.earlierExpanded = false;
       this.expandedAskIds = [];
+      this.reassignedNameOverride = '';
       void this.dictation.stop(this.kits, this.keepScreenOn, (listening: boolean) => {
         this.isDictating = listening;
       });
@@ -436,6 +445,118 @@ export struct BotItemDetailPane {
     this.onRunAction('reply', trimmed, this.askQuestionId);
   }
 
+  private isZh(): boolean {
+    return getHarmonyLocale().toLowerCase().startsWith('zh');
+  }
+
+  private resolvedHostId(): string {
+    const store = getActiveAppStore();
+    return this.activeBot?.hostId || store?.activeBotHostId || store?.currentHost?.id || '';
+  }
+
+  private resolvedBotId(): string {
+    const store = getActiveAppStore();
+    return this.activeBot?.botId || store?.activeBotId || '';
+  }
+
+  private resolveBotClient(): DirectTransport | null {
+    const store = getActiveAppStore();
+    const hostId = this.resolvedHostId();
+    if (!store || !store.service || !hostId || !store.connectedIds.includes(hostId)) {
+      return null;
+    }
+    const execHost = this.activeBot?.executionHostId || store.botDetailStore.activeBotExecutionHost || '';
+    return store.service.clientForExecutionHost(hostId, execHost);
+  }
+
+  private canReassignCurrentItem(): boolean {
+    if (isClosedBotItemStatus(this.item.status) || !this.item.uid) {
+      return false;
+    }
+    const store = getActiveAppStore();
+    const hostId = this.resolvedHostId();
+    if (!store || !store.service || !hostId || !store.connectedIds.includes(hostId)) {
+      return false;
+    }
+    const caps = store.service.capabilities.get(hostId) ?? [];
+    return caps.length === 0 || caps.includes(BOTS_ITEM_REASSIGN_CAPABILITY);
+  }
+
+  private reassignPeerBots(): HomeRow[] {
+    const store = getActiveAppStore();
+    const hostId = this.resolvedHostId();
+    const currentBotId = this.resolvedBotId();
+    if (!store || !hostId) {
+      return [];
+    }
+    const bots = store.hostBotsByHost.get(hostId) ?? [];
+    const seen = new Set<string>();
+    const out: HomeRow[] = [];
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b.botId || b.botId === currentBotId || seen.has(b.botId)) {
+        continue;
+      }
+      seen.add(b.botId);
+      out.push(b);
+    }
+    return out;
+  }
+
+  private async runReassign(assignee: BotItemReassignAssignee, targetLabel: string): Promise<void> {
+    const client = this.resolveBotClient();
+    const store = getActiveAppStore();
+    const hostId = this.resolvedHostId();
+    const botId = this.resolvedBotId();
+    if (!client || !botId || !this.item.uid || this.reassignBusy || this.busy) {
+      return;
+    }
+    this.reassignBusy = true;
+    systemKits.haptics.impact('light');
+    try {
+      await reassignBotItem(client, botId, this.item.uid, assignee);
+      this.reassignedNameOverride = targetLabel;
+      store?.kits?.haptics.notify('success');
+      store?.setBanner(
+        this.isZh() ? `已转派给 ${targetLabel}` : `Reassigned to ${targetLabel}`,
+        false
+      );
+      if (store && hostId) {
+        void store.loadBotDetail(hostId, botId, true);
+      }
+    } catch (err) {
+      store?.setBanner((err as Error)?.message || (this.isZh() ? '转派失败' : 'Reassign failed'), true);
+    } finally {
+      this.reassignBusy = false;
+    }
+  }
+
+  @Builder
+  private assigneeReassignMenu() {
+    Menu() {
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.person_crop_circle_fill')),
+        content: this.isZh() ? '转派给我（负责人）' : 'Me (Owner)'
+      })
+        .enabled(!this.busy && !this.reassignBusy)
+        .onClick(() => {
+          const target: BotItemReassignAssignee = { kind: 'owner' };
+          void this.runReassign(target, this.isZh() ? '我' : 'Owner');
+        })
+      ForEach(this.reassignPeerBots(), (peer: HomeRow) => {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(OrcaIcons.BOT),
+          content: peer.title || peer.botId || 'Bot'
+        })
+          .enabled(!this.busy && !this.reassignBusy)
+          .onClick(() => {
+            const target: BotItemReassignAssignee = { kind: 'bot', botId: peer.botId ?? '' };
+            void this.runReassign(target, peer.title || peer.botId || 'Bot');
+          })
+      }, (peer: HomeRow) => peer.botId || peer.title)
+    }
+  }
+
   @Builder
   private activitySectionHeader() {
     Row({ space: OrcaSpacing.XSM }) {
@@ -591,6 +712,7 @@ export struct BotItemDetailPane {
     .padding(10)
     .borderRadius(OrcaRadius.CONTROL)
     .backgroundColor($r('app.color.orca_accent'))
+    .attributeModifier(orcaPointLight('card'))
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -1149,37 +1271,84 @@ export struct BotItemDetailPane {
             .alignItems(VerticalAlign.Center)
 
             Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG })
-            Row({ space: OrcaSpacing.MD }) {
-              Text(t('bots.harmony.itemDetail.assigneeLabel'))
-                .width(88)
-                .fontSize($r('app.float.orca_footnote_size'))
-                .fontColor($r('app.color.orca_muted'))
-              Row({ space: OrcaSpacing.XSM }) {
-                if (this.activeBot) {
-                  BotAvatarView({
-                    avatarUri: this.activeBot.avatarUri ?? '',
-                    mascot: this.activeBot.mascot ?? '',
-                    avatarColor: this.activeBot.avatarColor ?? '',
-                    avatarText: this.activeBot.avatarText ?? '',
-                    avatarSize: 20
-                  })
+            if (this.canReassignCurrentItem()) {
+              Row({ space: OrcaSpacing.MD }) {
+                Text(t('bots.harmony.itemDetail.assigneeLabel'))
+                  .width(88)
+                  .fontSize($r('app.float.orca_footnote_size'))
+                  .fontColor($r('app.color.orca_muted'))
+                Row({ space: OrcaSpacing.XSM }) {
+                  if (this.activeBot && !this.reassignedNameOverride) {
+                    BotAvatarView({
+                      avatarUri: this.activeBot.avatarUri ?? '',
+                      mascot: this.activeBot.mascot ?? '',
+                      avatarColor: this.activeBot.avatarColor ?? '',
+                      avatarText: this.activeBot.avatarText ?? '',
+                      avatarSize: 20
+                    })
+                  }
+                  Text(this.reassignedNameOverride || this.item.assigneeName || this.botName || 'Bot')
+                    .layoutWeight(1)
+                    .constraintSize({ minWidth: 0 })
+                    .fontSize($r('app.float.orca_rowsubtitle_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_foreground'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(this.reassignBusy ? (this.isZh() ? '转派中…' : 'Updating…') : (this.isZh() ? '转派' : 'Reassign'))
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_blue'))
+                  SymbolGlyph(OrcaIcons.CHEVRON_DOWN)
+                    .fontSize(OrcaIconSize.XS)
+                    .fontColor([$r('app.color.orca_blue')])
                 }
-                Text(this.item.assigneeName || this.botName || 'Bot')
-                  .layoutWeight(1)
-                  .constraintSize({ minWidth: 0 })
-                  .fontSize($r('app.float.orca_rowsubtitle_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.orca_foreground'))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+                .alignItems(VerticalAlign.Center)
               }
-              .layoutWeight(1)
+              .width('100%')
+              .constraintSize({ minHeight: 46 })
+              .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+              .alignItems(VerticalAlign.Center)
+              .stateStyles({
+                normal: { .backgroundColor(Color.Transparent) },
+                pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+              })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
+              .bindMenu(this.assigneeReassignMenu())
+            } else {
+              Row({ space: OrcaSpacing.MD }) {
+                Text(t('bots.harmony.itemDetail.assigneeLabel'))
+                  .width(88)
+                  .fontSize($r('app.float.orca_footnote_size'))
+                  .fontColor($r('app.color.orca_muted'))
+                Row({ space: OrcaSpacing.XSM }) {
+                  if (this.activeBot) {
+                    BotAvatarView({
+                      avatarUri: this.activeBot.avatarUri ?? '',
+                      mascot: this.activeBot.mascot ?? '',
+                      avatarColor: this.activeBot.avatarColor ?? '',
+                      avatarText: this.activeBot.avatarText ?? '',
+                      avatarSize: 20
+                    })
+                  }
+                  Text(this.item.assigneeName || this.botName || 'Bot')
+                    .layoutWeight(1)
+                    .constraintSize({ minWidth: 0 })
+                    .fontSize($r('app.float.orca_rowsubtitle_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_foreground'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .layoutWeight(1)
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 46 })
+              .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
               .alignItems(VerticalAlign.Center)
             }
-            .width('100%')
-            .constraintSize({ minHeight: 46 })
-            .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
-            .alignItems(VerticalAlign.Center)
 
             if (this.item.chatId || this.item.chatTitle) {
               Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: OrcaSpacing.LG })
@@ -1531,7 +1700,7 @@ export struct BotItemDetailPane {
           top: 10,
           bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.MD)
         })
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
+        .attributeModifier(orcaImmersiveSurface('bar', false))
       }
     }
     .width('100%')
