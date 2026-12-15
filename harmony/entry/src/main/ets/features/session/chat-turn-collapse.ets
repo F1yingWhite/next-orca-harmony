@@ -9,6 +9,7 @@ export interface ChatTimelineEntry {
   row?: ChatRow;
   tools?: ChatToolItem[];
   toolRunLive?: boolean;
+  senderKey?: string;
   hideInlineWorkParts: boolean;
   suppressInlineWorkSummary: boolean;
   expanded: boolean;
@@ -349,6 +350,7 @@ function appendGroupedRows(
 ): void {
   let runTools: ChatToolItem[] = [];
   let runStartKey = '';
+  let runSenderKey = '';
   let runLive = false;
   let runDurationMs = 0;
   let runFirstUnread = false;
@@ -364,6 +366,7 @@ function appendGroupedRows(
       turnKey: turnKey,
       tools: runTools,
       toolRunLive: runLive,
+      senderKey: runSenderKey || 'session-bot',
       hideInlineWorkParts: false,
       suppressInlineWorkSummary: suppressInlineWorkSummary,
       expanded: false,
@@ -377,6 +380,7 @@ function appendGroupedRows(
     });
     runTools = [];
     runStartKey = '';
+    runSenderKey = '';
     runLive = false;
     runDurationMs = 0;
     runFirstUnread = false;
@@ -386,8 +390,15 @@ function appendGroupedRows(
   for (let rIdx = 0; rIdx < groupRows.length; rIdx++) {
     const row = groupRows[rIdx];
     if (isMergeableToolOnlyRow(row)) {
+      const rowSenderKey = assistantSenderGroupKey(row);
+      if (runTools.length > 0 && runSenderKey !== rowSenderKey) {
+        flushToolRun();
+      }
       if (runTools.length === 0) {
         runStartKey = row.id || `r${baseIndex + rIdx}`;
+        runSenderKey = rowSenderKey;
+      }
+      if (row.timestampMs !== undefined && row.timestampMs > 0) {
         runTimestampMs = row.timestampMs;
       }
       if (firstUnreadRowId && row.id === firstUnreadRowId) {
@@ -443,21 +454,37 @@ function assistantSenderGroupKey(row: ChatRow): string {
   return 'session-bot';
 }
 
+function firstSegmentSenderKey(groupRows: ChatRow[]): string {
+  for (let i = 0; i < groupRows.length; i++) {
+    const row = groupRows[i];
+    if (row.role !== 'system' && row.role !== 'user') {
+      return assistantSenderGroupKey(row);
+    }
+  }
+  return 'session-bot';
+}
+
 function applySenderGrouping(
   entries: ChatTimelineEntry[],
   isBotSession: boolean,
   groupTimeGapMs: number
 ): void {
   let activeSenderKey = '';
+  let activeTurnKey = '';
   let lastGroupTimestampMs = 0;
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (entry.kind === 'turnSummary' || entry.kind === 'toolRun') {
-      const senderKey = 'session-bot';
+      const senderKey = entry.senderKey || 'session-bot';
       const ts = entry.timestampMs ?? 0;
+      const sameTurn = activeTurnKey.length > 0 && entry.turnKey === activeTurnKey;
       const timeGapExceeded =
-        lastGroupTimestampMs > 0 && ts > 0 && ts - lastGroupTimestampMs > groupTimeGapMs;
+        isBotSession &&
+        !sameTurn &&
+        lastGroupTimestampMs > 0 &&
+        ts > 0 &&
+        ts - lastGroupTimestampMs > groupTimeGapMs;
       const continues =
         !entry.isFirstUnread &&
         activeSenderKey.length > 0 &&
@@ -466,6 +493,7 @@ function applySenderGrouping(
       entry.showSenderHeader = !continues;
       entry.isContinuation = continues;
       activeSenderKey = senderKey;
+      activeTurnKey = entry.turnKey;
       if (ts > 0) {
         lastGroupTimestampMs = ts;
       }
@@ -475,6 +503,7 @@ function applySenderGrouping(
     const row = entry.row;
     if (!row) {
       activeSenderKey = '';
+      activeTurnKey = '';
       lastGroupTimestampMs = 0;
       continue;
     }
@@ -483,6 +512,7 @@ function applySenderGrouping(
       if (isBotSession) {
         if (entry.isFirstUnread) {
           activeSenderKey = '';
+          activeTurnKey = '';
           lastGroupTimestampMs = 0;
         }
         entry.showSenderHeader = false;
@@ -491,39 +521,53 @@ function applySenderGrouping(
       }
       const senderKey = assistantSenderGroupKey(row);
       const ts = entry.timestampMs ?? row.timestampMs ?? 0;
-      const timeGapExceeded =
-        lastGroupTimestampMs > 0 && ts > 0 && ts - lastGroupTimestampMs > groupTimeGapMs;
       const continues =
         !entry.isFirstUnread &&
         activeSenderKey.length > 0 &&
-        activeSenderKey === senderKey &&
-        !timeGapExceeded;
+        activeSenderKey === senderKey;
       entry.showSenderHeader = !continues;
       entry.isContinuation = continues;
       activeSenderKey = senderKey;
+      activeTurnKey = entry.turnKey;
       if (ts > 0) {
         lastGroupTimestampMs = ts;
       }
       continue;
     }
 
+    if (row.role === 'system') {
+      entry.showSenderHeader = false;
+      entry.isContinuation = true;
+      if (row.messageCategory === 'automation' || entry.isFirstUnread) {
+        activeSenderKey = '';
+        activeTurnKey = '';
+        lastGroupTimestampMs = 0;
+      }
+      continue;
+    }
+
     if (
       row.role === 'user' ||
-      row.role === 'system' ||
       isAgentMailOrHandoffCard(row) ||
       row.messageCategory === 'handoff'
     ) {
       entry.showSenderHeader = true;
       entry.isContinuation = false;
       activeSenderKey = '';
+      activeTurnKey = '';
       lastGroupTimestampMs = 0;
       continue;
     }
 
     const senderKey = assistantSenderGroupKey(row);
     const ts = entry.timestampMs ?? row.timestampMs ?? 0;
+    const sameTurn = activeTurnKey.length > 0 && entry.turnKey === activeTurnKey;
     const timeGapExceeded =
-      lastGroupTimestampMs > 0 && ts > 0 && ts - lastGroupTimestampMs > groupTimeGapMs;
+      isBotSession &&
+      !sameTurn &&
+      lastGroupTimestampMs > 0 &&
+      ts > 0 &&
+      ts - lastGroupTimestampMs > groupTimeGapMs;
     const continues =
       !entry.isFirstUnread &&
       activeSenderKey.length > 0 &&
@@ -532,6 +576,7 @@ function applySenderGrouping(
     entry.showSenderHeader = !continues;
     entry.isContinuation = continues;
     activeSenderKey = senderKey;
+    activeTurnKey = entry.turnKey;
     if (ts > 0) {
       lastGroupTimestampMs = ts;
     }
@@ -699,6 +744,7 @@ export function buildCollapsedChatTimeline(
       kind: 'turnSummary',
       entryKey: `turnSummary:${segment.turnKey}`,
       turnKey: segment.turnKey,
+      senderKey: firstSegmentSenderKey(groupRows),
       hideInlineWorkParts: false,
       suppressInlineWorkSummary: false,
       expanded: isExpanded,
