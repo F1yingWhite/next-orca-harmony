@@ -14,7 +14,12 @@ import {
   loadAgcConfig,
   detectGhUser
 } from './deveco-toolchain.mjs'
-import { resolveReleaseNotes } from './release-notes.mjs'
+import {
+  AGC_TEST_DESC_MAX_LEN,
+  extractAgcTestDesc,
+  resolveReleaseNotes,
+  truncateAgcTestDesc
+} from './release-notes.mjs'
 
 function matchVersion(data, rows) {
   const matches = rows.filter((v) =>
@@ -292,8 +297,31 @@ async function simulate() {
   assert.throws(() =>
     plan({ ...released, releases: [{ tagName: 'v1.0.0', isDraft: true }] }, [], 'github')
   )
+  const zhDesc = extractAgcTestDesc(
+    {
+      zhText:
+        '- 新增自定义 Tailscale 服务器（Headscale）与一次性登录密钥支持：可在「设置 → Tailscale」配置。'
+    },
+    '0.1.22'
+  )
+  assert.equal(zhDesc, 'v0.1.22 新增自定义 Tailscale 服务器…')
+  assert.ok(Array.from(zhDesc).length <= AGC_TEST_DESC_MAX_LEN)
+  const enDesc = extractAgcTestDesc(
+    { rawBody: '- Added custom Tailscale control server and Auth Key support' },
+    '0.1.22'
+  )
+  assert.equal(enDesc, 'v0.1.22 Added custom…')
+  assert.ok(Array.from(enDesc).length <= AGC_TEST_DESC_MAX_LEN)
+  const emojiDesc = truncateAgcTestDesc(`v0.1.22 ${'🚀'.repeat(30)}`)
+  assert.equal(Array.from(emojiDesc).length, AGC_TEST_DESC_MAX_LEN)
+  assert.equal(emojiDesc.isWellFormed(), true)
+  assert.equal(truncateAgcTestDesc('a'.repeat(AGC_TEST_DESC_MAX_LEN)), 'a'.repeat(30))
+  assert.equal(
+    truncateAgcTestDesc('v0.1.22 修复若干关键问题并优化整体使用体验并补充：详情见更新日志'),
+    'v0.1.22 修复若干关键问题并优化整体使用体验并补充…'
+  )
   console.log(
-    'Offline simulation passed: partial failure, channel recovery, pending, duplicate and identity guards'
+    'Offline simulation passed: partial failure, channel recovery, pending, duplicate, identity and testDesc guards'
   )
 }
 await main()

@@ -16,7 +16,7 @@ import {
   printDoctorReport,
   readAppManifest
 } from './deveco-toolchain.mjs'
-import { extractAgcNewFeatures, extractAgcTestDesc, resolveReleaseNotes } from './release-notes.mjs'
+import { extractAgcNewFeatures, resolveAgcTestDesc, resolveReleaseNotes } from './release-notes.mjs'
 
 const README_PATH = resolve(ROOT_DIR, 'README.md')
 
@@ -276,11 +276,7 @@ export async function handleInviteTestSubmit(cfg, flags, dryRun) {
     inlineNotes,
     allowMissing: dryRun
   })
-  const testDesc = (
-    typeof flags.desc === 'string'
-      ? flags.desc
-      : extractAgcTestDesc(resolvedNotes, manifest.versionName, 50)
-  ).slice(0, 50)
+  const testDesc = resolveAgcTestDesc(flags.desc, resolvedNotes, manifest.versionName)
   const zhNotes = extractAgcNewFeatures(resolvedNotes, 500, 'zh')
   const enNotes = extractAgcNewFeatures(resolvedNotes, 500, 'en')
   const createEn = Boolean(flags['with-en'])

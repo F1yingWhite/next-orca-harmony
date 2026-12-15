@@ -193,8 +193,46 @@ export function extractAgcNewFeatures(resolved, maxLen = 500, locale = 'zh') {
   return `${normalized.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`
 }
 
-export function extractAgcTestDesc(resolved, versionName, maxLen = 50) {
-  const fallback = `v${versionName} PodPilot Invite Test`.slice(0, maxLen)
+// AGC Console enforces a 30-character form limit on versionDescription (testDesc).
+export const AGC_TEST_DESC_MAX_LEN = 30
+
+const TRAILING_PUNCTUATION_RE = /[\s,.;:!?#→，。；：！？、·•\-–—_/\\|([（【「『《<“‘+~]+$/u
+const ASCII_WORD_CHAR_RE = /^[A-Za-z0-9]$/
+
+export function truncateAgcTestDesc(text, maxLen = AGC_TEST_DESC_MAX_LEN) {
+  const normalized = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!normalized || maxLen <= 0) {
+    return ''
+  }
+  const chars = Array.from(normalized)
+  if (chars.length <= maxLen) {
+    return normalized
+  }
+  if (maxLen === 1) {
+    return '…'
+  }
+  const budget = maxLen - 1
+  let kept = chars.slice(0, budget)
+  if (ASCII_WORD_CHAR_RE.test(kept.at(-1)) && ASCII_WORD_CHAR_RE.test(chars[budget])) {
+    let wordStart = kept.length - 1
+    while (wordStart > 0 && ASCII_WORD_CHAR_RE.test(kept[wordStart - 1])) {
+      wordStart -= 1
+    }
+    if (wordStart >= Math.ceil(budget * 0.6)) {
+      kept = kept.slice(0, wordStart)
+    }
+  }
+  let head = kept.join('').replace(TRAILING_PUNCTUATION_RE, '')
+  if (!head) {
+    head = chars.slice(0, budget).join('').trimEnd()
+  }
+  return `${head}…`
+}
+
+export function extractAgcTestDesc(resolved, versionName, maxLen = AGC_TEST_DESC_MAX_LEN) {
+  const fallback = truncateAgcTestDesc(`v${versionName} PodPilot Invite Test`, maxLen)
   const raw = (resolved?.zhText || resolved?.rawBody || '').trim()
   if (!raw) {
     return fallback
@@ -213,11 +251,19 @@ export function extractAgcTestDesc(resolved, versionName, maxLen = 50) {
   if (!cleanBullet) {
     return fallback
   }
-  const combined = `v${versionName} ${cleanBullet}`
-  if (combined.length <= maxLen) {
-    return combined
+  return truncateAgcTestDesc(`v${versionName} ${cleanBullet}`, maxLen)
+}
+
+export function resolveAgcTestDesc(
+  overrideDesc,
+  resolved,
+  versionName,
+  maxLen = AGC_TEST_DESC_MAX_LEN
+) {
+  if (typeof overrideDesc === 'string' && overrideDesc.trim().length > 0) {
+    return truncateAgcTestDesc(overrideDesc, maxLen)
   }
-  return `${combined.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`
+  return extractAgcTestDesc(resolved, versionName, maxLen)
 }
 
 export function formatGitHubReleaseNotes(resolved, manifest, hapDigest) {
