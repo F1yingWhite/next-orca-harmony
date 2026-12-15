@@ -10,7 +10,9 @@ import {
   WorktreeCatalogSnapshotClient
 } from '../mobile/orca-mobile';
 import { DirectTransport } from '../transport/direct-transport';
+import { LogicalRpcTransport } from '../transport/logical-transport';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
+import { isRuntimeExecutionHostId, RpcEnvelopeFields } from '../transport/transport-types';
 import { t } from '../i18n/harmony-i18n';
 import { readResult, readSessions } from '../protocol/reply-readers';
 
@@ -129,11 +131,23 @@ export async function loadWorkspaces(client: DirectTransport, hostId: string = '
   });
 }
 
-export async function loadSessions(client: DirectTransport, worktreeId: string): Promise<SessionTab[]> {
+export async function loadSessions(
+  client: DirectTransport,
+  worktreeId: string,
+  executionHostId?: string
+): Promise<SessionTab[]> {
+  let resolvedExecutionHost = executionHostId;
+  if (!resolvedExecutionHost && client instanceof LogicalRpcTransport) {
+    resolvedExecutionHost = client.getExecutionHostRouter().resolveExecutionHostForWorktree(worktreeId);
+  }
+  const envelope: RpcEnvelopeFields | undefined =
+    resolvedExecutionHost && isRuntimeExecutionHostId(resolvedExecutionHost)
+      ? { executionHost: resolvedExecutionHost }
+      : undefined;
   const params: SessionTabsParams = { worktree: worktreeId };
   const results = await Promise.all([
-    client.request('session.tabs.list', params),
-    client.request('terminal.list').catch(() => null)
+    client.request('session.tabs.list', params, undefined, undefined, envelope),
+    client.request('terminal.list', undefined, undefined, undefined, envelope).catch(() => null)
   ]);
   const response = results[0];
   const terminalReply = results[1];
@@ -153,7 +167,7 @@ export async function loadSessions(client: DirectTransport, worktreeId: string):
       }
     }
   }
-  return readSessions(response)
+  const tabs = readSessions(response)
     .filter((row: Record<string, Object>): boolean =>
       row['closed'] !== true && row['isClosed'] !== true && row['archived'] !== true
     )
@@ -175,6 +189,31 @@ export async function loadSessions(client: DirectTransport, worktreeId: string):
       row['terminalTheme'] as Record<string,Object>,row, terminalKeyProfile(row, terminals)
     );
   });
+  if (envelope && envelope.executionHost && client instanceof LogicalRpcTransport) {
+    const terminalHandles: string[] = [];
+    const sessionIds: string[] = [];
+    const paneKeys: string[] = [];
+    for (let i = 0; i < tabs.length; i++) {
+      const tab = tabs[i];
+      if (tab.terminal) {
+        terminalHandles.push(tab.terminal);
+      }
+      if (tab.providerId) {
+        sessionIds.push(tab.providerId);
+      }
+      if (tab.paneKey) {
+        paneKeys.push(tab.paneKey);
+      }
+    }
+    client.getExecutionHostRouter().registerSessionTabs(
+      worktreeId,
+      envelope.executionHost,
+      terminalHandles,
+      sessionIds,
+      paneKeys
+    );
+  }
+  return tabs;
 }
 
 export async function loadHostRepos(client: DirectTransport): Promise<RepoCatalogOption[]> {

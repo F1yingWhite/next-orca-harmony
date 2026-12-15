@@ -12,7 +12,7 @@ import {
   PairedServerAskDecision,
   PairedServerAskEntry
 } from '../application/host-paired-server-asks-service';
-import { RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
+import { RelayedServerInfo, RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
 import {
   createWorkspaceOnHost,
@@ -149,6 +149,7 @@ export class CatalogStore {
   @Trace hostPaths: Map<string, ConnectionPath> = new Map();
   @Trace hostCatalogs: Map<string, Workspace[]> = new Map();
   @Trace relayedWorkspacesByHost: Map<string, Workspace[]> = new Map();
+  @Trace relayedHostsByHost: Map<string, RelayedServerInfo[]> = new Map();
   @Trace tooLargeRelayedServersByHost: Map<string, RelayedServerTooLargeEntry[]> = new Map();
   @Trace pairedServerAsksByHost: Map<string, PairedServerAskCard[]> = new Map();
   @Trace hostOfflineSince: Map<string, number> = new Map();
@@ -252,7 +253,44 @@ export class CatalogStore {
       ): void => {
         this.applyRelayedServers(hostId, workspaces, tooLarge);
       };
+      service.onRelayedHosts = (hostId: string, hosts: RelayedServerInfo[]): void => {
+        this.applyRelayedHosts(hostId, hosts);
+      };
     }
+  }
+
+  applyRelayedHosts(hostId: string, hosts: RelayedServerInfo[]): void {
+    if (hosts.length > 0) {
+      this.relayedHostsByHost.set(hostId, hosts);
+    } else {
+      this.relayedHostsByHost.delete(hostId);
+    }
+    this.bridge.notify();
+  }
+
+  relayedHostsForDesktop(hostId: string): RelayedServerInfo[] {
+    return (this.relayedHostsByHost.get(hostId) ?? []).slice();
+  }
+
+  mergedWorkspacesForHost(hostId: string): Workspace[] {
+    const local = this.hostCatalogs.get(hostId) ?? [];
+    if (!this.connectedIds.includes(hostId)) {
+      return local;
+    }
+    const relayed = this.relayedWorkspacesByHost.get(hostId);
+    if (!relayed || relayed.length === 0) {
+      return local;
+    }
+    const merged: Workspace[] = local.slice();
+    const seen = new Set<string>(local.map((w: Workspace) => w.id));
+    for (let i = 0; i < relayed.length; i++) {
+      const ws = relayed[i];
+      if (!seen.has(ws.id)) {
+        seen.add(ws.id);
+        merged.push(ws);
+      }
+    }
+    return merged;
   }
 
   applyRelayedServers(
@@ -271,7 +309,7 @@ export class CatalogStore {
       this.tooLargeRelayedServersByHost.delete(hostId);
     }
     if (this.currentHost?.id === hostId) {
-      this.workspaces = this.mergedHostWorkspaces(hostId);
+      this.workspaces = this.mergedWorkspacesForHost(hostId);
       this.updateComputerCards();
     }
     this.refreshWorkspacesTab();
@@ -282,15 +320,7 @@ export class CatalogStore {
   }
 
   mergedHostWorkspaces(hostId: string): Workspace[] {
-    const base = this.hostCatalogs.get(hostId) ?? [];
-    if (!this.connectedIds.includes(hostId)) {
-      return base;
-    }
-    const relayed = this.relayedWorkspacesByHost.get(hostId);
-    if (!relayed || relayed.length === 0) {
-      return base;
-    }
-    return base.concat(relayed);
+    return this.mergedWorkspacesForHost(hostId);
   }
 
   workspaceExecutionHost(workspace: Workspace | undefined): string {
@@ -1106,7 +1136,7 @@ export class CatalogStore {
 
   private workspaceCount(hostId: string): number {
     return this.filterWorkspacesForDemo(
-      this.mergedHostWorkspaces(hostId).filter((w: Workspace) => !w.raw['isArchived'])
+      this.mergedWorkspacesForHost(hostId).filter((w: Workspace) => !w.raw['isArchived'])
     ).length;
   }
 
@@ -1501,7 +1531,7 @@ export class CatalogStore {
     this.computerSettings = {};
     this.computerGroups = [];
     this.allHostBots = false;
-    this.workspaces = this.mergedHostWorkspaces(host.id);
+    this.workspaces = this.mergedWorkspacesForHost(host.id);
     this.bridge.clearBanner();
     this.busy = true;
     this.updateComputerCards();
@@ -1699,11 +1729,14 @@ export class CatalogStore {
       : this.hosts;
     const inputs: WorkspaceHostInput[] = [];
     for (const host of targetHosts) {
-      const hasCatalog = this.hostCatalogs.has(host.id);
-      const workspaces = this.mergedHostWorkspaces(host.id);
-      if (!hasCatalog && workspaces.length === 0) {
+      const localWorkspaces = this.hostCatalogs.get(host.id);
+      const relayedWorkspaces = this.connectedIds.includes(host.id)
+        ? this.relayedWorkspacesByHost.get(host.id)
+        : undefined;
+      if (!localWorkspaces && (!relayedWorkspaces || relayedWorkspaces.length === 0)) {
         continue;
       }
+      const workspaces = this.mergedWorkspacesForHost(host.id);
       const enriched = this.enrichWorkspacesWithRepoHosts(host.id, this.filterWorkspacesForDemo(workspaces));
       inputs.push({
         hostId: host.id,
@@ -1867,7 +1900,9 @@ export class CatalogStore {
     }
     try {
       const resolvedExec = executionHost || this.resolveExecutionHostForWorkspace(hostId, worktreeId);
-      const client = this.service.clientForExecutionHost(hostId, resolvedExec);
+      const client = resolvedExec
+        ? this.service.scopedClient(hostId, resolvedExec)
+        : this.service.clientForWorkspace(hostId, worktreeId);
       await setWorkspacePinnedOnClient(client, worktreeId, pinned);
       await this.service.refresh(hostId);
       this.kits?.haptics.impact('light');
@@ -1896,7 +1931,9 @@ export class CatalogStore {
     }
     try {
       const resolvedExec = executionHost || this.resolveExecutionHostForWorkspace(hostId, worktreeId);
-      const client = this.service.clientForExecutionHost(hostId, resolvedExec);
+      const client = resolvedExec
+        ? this.service.scopedClient(hostId, resolvedExec)
+        : this.service.clientForWorkspace(hostId, worktreeId);
       await archiveWorkspaceOnClient(client, worktreeId);
       await this.service.refresh(hostId);
       this.kits?.haptics.notify('success');
@@ -2135,6 +2172,9 @@ export class CatalogStore {
     }
     await this.service.removeHost(host);
     this.hostCatalogs.delete(host.id);
+    this.relayedWorkspacesByHost.delete(host.id);
+    this.relayedHostsByHost.delete(host.id);
+    this.tooLargeRelayedServersByHost.delete(host.id);
     this.hostOfflineSince.delete(host.id);
     this.hostBotsByHost.delete(host.id);
     this.hostUiMap.delete(host.id);

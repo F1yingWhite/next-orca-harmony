@@ -1,7 +1,8 @@
 import { AdapterRpcClient, markRpcDeliveryUnknown } from '../mobile/orca-mobile';
 import { RpcRefusal } from '../protocol/reply-readers';
 import { DirectTransport } from './direct-transport';
-import { ConnectionState } from './transport-types';
+import { LogicalRpcTransport } from './logical-transport';
+import { ConnectionState, isRuntimeExecutionHostId, RpcEnvelopeFields } from './transport-types';
 import { t } from '../i18n/harmony-i18n';
 
 interface AbortSignalLike {
@@ -57,6 +58,23 @@ export interface RpcClientPortOptions {
   onStateChange?: (listener: (state: string) => void) => () => void;
 }
 
+function extractEnvelope(options?: object): RpcEnvelopeFields | undefined {
+  if (!options || typeof options !== 'object') {
+    return undefined;
+  }
+  const optRec = options as Record<string, Object>;
+  const rawEnvelope = optRec['envelope'];
+  if (!rawEnvelope || typeof rawEnvelope !== 'object' || Array.isArray(rawEnvelope)) {
+    return undefined;
+  }
+  const envRec = rawEnvelope as Record<string, Object>;
+  const execHost = envRec['executionHost'];
+  if (typeof execHost === 'string' && isRuntimeExecutionHostId(execHost)) {
+    return { executionHost: execHost };
+  }
+  return undefined;
+}
+
 export class RpcClientPortAdapter implements AdapterRpcClient {
   private readonly transport: DirectTransport;
   private readonly attachedAt: number;
@@ -95,7 +113,7 @@ export class RpcClientPortAdapter implements AdapterRpcClient {
       throw new RpcRefusal(t('transport.connection.cancelled'), 'aborted', false);
     }
     const timeoutMs = readTimeoutMs(options);
-    const executionHost = readEnvelopeExecutionHost(options);
+    const envelope = extractEnvelope(options);
     let onAbort: (() => void) | null = null;
     try {
       const reqPromise = this.transport.request(
@@ -103,7 +121,7 @@ export class RpcClientPortAdapter implements AdapterRpcClient {
         params as Object | undefined,
         undefined,
         timeoutMs,
-        executionHost
+        envelope
       );
       let respPromise = reqPromise;
       if (signal && typeof signal.addEventListener === 'function') {
@@ -150,19 +168,18 @@ export class RpcClientPortAdapter implements AdapterRpcClient {
     }
   }
 
-  subscribe(
-    method: string,
-    params: object,
-    onData: (result: object) => void,
-    options?: object
-  ): () => void {
-    const executionHost = readEnvelopeExecutionHost(options);
+  subscribe(method: string, params: object, onData: (result: object) => void, options?: object): () => void {
+    const envelope = extractEnvelope(options);
     const id = this.transport.subscribe(method, params as Object, (ev: Record<string, Object>) => {
       onData(ev);
-    }, executionHost);
+    }, envelope);
     return () => {
       void this.transport.unsubscribe(id);
     };
+  }
+
+  carriesRpcEnvelope(): boolean {
+    return true;
   }
 
   updateTerminalSubscriptionViewport(terminal: string, viewport: TerminalViewportSize): void {

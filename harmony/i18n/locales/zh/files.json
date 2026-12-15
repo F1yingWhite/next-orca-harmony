@@ -15,7 +15,21 @@
       "emptySubtitle": "下拉刷新或清除筛选关键词",
       "previewMode": "预览",
       "sourceMode": "源码",
-      "unableToOpenFile": "无法打开文件"
+      "unableToOpenFile": "无法打开文件",
+      "saveFile": "保存",
+      "savedFile": "文件已保存",
+      "saveCancelled": "已取消保存",
+      "resetZoom": "重置缩放",
+      "downloading": "正在下载…",
+      "downloadProgress": "正在下载 {{loaded}} / {{total}}",
+      "fileTooLarge": "文件过大，暂不支持移动端预览（上限 {{limitMb}} MB）",
+      "hostOutdatedForMedia": "请更新 Orca 桌面端以在移动端预览此文件",
+      "emptyBinaryFile": "文件内容为空",
+      "retryPreview": "重试",
+      "openOrSharePdf": "分享 / 打开",
+      "pdfPreviewHint": "正在预览本地缓存的 PDF",
+      "pdfFallbackHint": "内嵌 PDF 预览不可用，可点击“分享 / 打开”或“保存”使用系统应用查看。",
+      "htmlSandboxedHint": "沙箱预览（已禁用脚本执行）"
     }
   },
   "sourceControl": {

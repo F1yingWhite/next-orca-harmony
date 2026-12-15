@@ -153,7 +153,7 @@ export struct WorkspaceHubSheet {
       return 'TUI';
     }
     if (tab.providerId && !tab.terminal) {
-      return 'Chat';
+      return t('home.createSession.modeChat');
     }
     return '';
   }
@@ -163,7 +163,7 @@ export struct WorkspaceHubSheet {
       return 'TUI';
     }
     if (tab.providerId && !tab.terminal) {
-      return 'Chat';
+      return t('home.createSession.modeChat');
     }
     return t('terminal.hub.terminal');
   }

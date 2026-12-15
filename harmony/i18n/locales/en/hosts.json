@@ -143,6 +143,12 @@
       "errorFallbackMessage": "Check your network or server URL and try again.",
       "logoutConfirmTitle": "Sign out of Tailscale?",
       "logoutConfirmMessage": "This disconnects Tailscale on this device. You can sign in again anytime."
+    },
+    "relay": {
+      "desktopRelayUnsupported": "This desktop does not support relayed execution servers yet. Update Orca Desktop and try again.",
+      "serverStopped": "{{name}} is stopped on the desktop. Start it on the desktop first.",
+      "serverUpdateNeeded": "{{name}} needs an Orca update before mobile can connect through this desktop.",
+      "serverUnavailable": "{{name}} is currently unreachable through this desktop."
     }
   }
 }

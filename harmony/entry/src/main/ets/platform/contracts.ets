@@ -538,6 +538,7 @@ export interface OrcaWidgetFocusItem {
   worktreeId: string;
   paneKey: string;
   targetTab: string;
+  canCancel?: boolean;
 }
 
 export interface OrcaCardSummaryInput {

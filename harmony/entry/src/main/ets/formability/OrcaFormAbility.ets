@@ -22,7 +22,7 @@ const LEGACY_KEY_SUMMARY_JSON = 'widget_summary_json';
 
 const WIDGET_STATE_FILENAME = 'orca_form_widget_state.json';
 const FORM_NOT_EXIST_ERROR = 16501001;
-const MAX_FOCUS_ITEMS = 2;
+const MAX_FOCUS_ITEMS = 4;
 
 export interface OrcaCardFormData {
   title: string;
@@ -35,6 +35,9 @@ export interface OrcaCardFormData {
   heroTone: string;
   headerBadge: string;
   onlineBadge: string;
+  summaryDevicesText: string;
+  summaryRunningText: string;
+  summaryApprovalsText: string;
   statusText: string;
   updatedAt: string;
   dimension: number;
@@ -47,6 +50,7 @@ export interface OrcaCardFormData {
   item0WorktreeId: string;
   item0PaneKey: string;
   item0TargetTab: string;
+  item0CanCancel: boolean;
   item1Title: string;
   item1Subtitle: string;
   item1Tone: string;
@@ -55,6 +59,26 @@ export interface OrcaCardFormData {
   item1WorktreeId: string;
   item1PaneKey: string;
   item1TargetTab: string;
+  item1CanCancel: boolean;
+  item2Title: string;
+  item2Subtitle: string;
+  item2Tone: string;
+  item2Badge: string;
+  item2HostId: string;
+  item2WorktreeId: string;
+  item2PaneKey: string;
+  item2TargetTab: string;
+  item2CanCancel: boolean;
+  item3Title: string;
+  item3Subtitle: string;
+  item3Tone: string;
+  item3Badge: string;
+  item3HostId: string;
+  item3WorktreeId: string;
+  item3PaneKey: string;
+  item3TargetTab: string;
+  item3CanCancel: boolean;
+  stopActionLabel: string;
   emptyTitle: string;
   emptySubtitle: string;
   openActionLabel: string;
@@ -126,15 +150,20 @@ function sanitizeFocusItem(raw: Record<string, Object>): OrcaWidgetFocusItem | n
   if (!title) {
     return null;
   }
+  const tone = normalizeTone(raw['tone']);
+  const hostId = typeof raw['hostId'] === 'string' ? (raw['hostId'] as string) : '';
+  const worktreeId = typeof raw['worktreeId'] === 'string' ? (raw['worktreeId'] as string) : '';
+  const paneKey = typeof raw['paneKey'] === 'string' ? (raw['paneKey'] as string) : '';
   return {
     title,
     subtitle: typeof raw['subtitle'] === 'string' ? (raw['subtitle'] as string).trim() : '',
-    tone: normalizeTone(raw['tone']),
+    tone,
     badge: typeof raw['badge'] === 'string' ? (raw['badge'] as string).trim() : '',
-    hostId: typeof raw['hostId'] === 'string' ? (raw['hostId'] as string) : '',
-    worktreeId: typeof raw['worktreeId'] === 'string' ? (raw['worktreeId'] as string) : '',
-    paneKey: typeof raw['paneKey'] === 'string' ? (raw['paneKey'] as string) : '',
-    targetTab: typeof raw['targetTab'] === 'string' ? (raw['targetTab'] as string) : 'feed'
+    hostId,
+    worktreeId,
+    paneKey,
+    targetTab: typeof raw['targetTab'] === 'string' ? (raw['targetTab'] as string) : 'feed',
+    canCancel: tone === 'running' && raw['canCancel'] === true && Boolean(hostId && (worktreeId || paneKey))
   };
 }
 
@@ -400,8 +429,21 @@ function toCardFormData(summary: PersistedWidgetSummary, dimension: number): Orc
     ? t('platform.widget.onlineCompact', buildI18nParams('online', summary.onlineHostCount))
     : t('platform.widget.offlineCompact');
 
+  const summaryDevicesText = summary.onlineHostCount > 0
+    ? t('platform.widget.summaryDevices', buildI18nParams('online', summary.onlineHostCount))
+    : (summary.hostCount > 0
+      ? t('platform.widget.summaryDevicesOffline', buildI18nParams('paired', summary.hostCount))
+      : t('platform.widget.offlineCompact'));
+  const summaryRunningText = t('platform.widget.summaryRunning', buildI18nParams('count', summary.activeAgents));
+  const summaryApprovalsText = t(
+    'platform.widget.summaryApprovals',
+    buildI18nParams('count', summary.pendingApprovals)
+  );
+
   const item0 = summary.items.length > 0 ? summary.items[0] : null;
   const item1 = summary.items.length > 1 ? summary.items[1] : null;
+  const item2 = summary.items.length > 2 ? summary.items[2] : null;
+  const item3 = summary.items.length > 3 ? summary.items[3] : null;
 
   let emptyTitle = '';
   let emptySubtitle = '';
@@ -437,6 +479,9 @@ function toCardFormData(summary: PersistedWidgetSummary, dimension: number): Orc
     heroTone,
     headerBadge,
     onlineBadge,
+    summaryDevicesText,
+    summaryRunningText,
+    summaryApprovalsText,
     statusText: buildStatusText(summary),
     updatedAt: summary.updatedAt,
     dimension,
@@ -449,6 +494,7 @@ function toCardFormData(summary: PersistedWidgetSummary, dimension: number): Orc
     item0WorktreeId: item0 ? item0.worktreeId : '',
     item0PaneKey: item0 ? item0.paneKey : '',
     item0TargetTab: item0 ? item0.targetTab : 'feed',
+    item0CanCancel: item0 ? (item0.tone === 'running' && item0.canCancel === true) : false,
     item1Title: item1 ? item1.title : '',
     item1Subtitle: item1 ? item1.subtitle : '',
     item1Tone: item1 ? item1.tone : 'idle',
@@ -457,6 +503,26 @@ function toCardFormData(summary: PersistedWidgetSummary, dimension: number): Orc
     item1WorktreeId: item1 ? item1.worktreeId : '',
     item1PaneKey: item1 ? item1.paneKey : '',
     item1TargetTab: item1 ? item1.targetTab : 'feed',
+    item1CanCancel: item1 ? (item1.tone === 'running' && item1.canCancel === true) : false,
+    item2Title: item2 ? item2.title : '',
+    item2Subtitle: item2 ? item2.subtitle : '',
+    item2Tone: item2 ? item2.tone : 'idle',
+    item2Badge: item2 ? (item2.badge || defaultBadgeForTone(item2.tone)) : '',
+    item2HostId: item2 ? item2.hostId : '',
+    item2WorktreeId: item2 ? item2.worktreeId : '',
+    item2PaneKey: item2 ? item2.paneKey : '',
+    item2TargetTab: item2 ? item2.targetTab : 'feed',
+    item2CanCancel: item2 ? (item2.tone === 'running' && item2.canCancel === true) : false,
+    item3Title: item3 ? item3.title : '',
+    item3Subtitle: item3 ? item3.subtitle : '',
+    item3Tone: item3 ? item3.tone : 'idle',
+    item3Badge: item3 ? (item3.badge || defaultBadgeForTone(item3.tone)) : '',
+    item3HostId: item3 ? item3.hostId : '',
+    item3WorktreeId: item3 ? item3.worktreeId : '',
+    item3PaneKey: item3 ? item3.paneKey : '',
+    item3TargetTab: item3 ? item3.targetTab : 'feed',
+    item3CanCancel: item3 ? (item3.tone === 'running' && item3.canCancel === true) : false,
+    stopActionLabel: t('platform.widget.stopAction'),
     emptyTitle,
     emptySubtitle,
     openActionLabel,
@@ -538,7 +604,8 @@ export async function syncOrcaWidgetSummary(
           hostId: raw.hostId,
           worktreeId: raw.worktreeId,
           paneKey: raw.paneKey,
-          targetTab: raw.targetTab || 'feed'
+          targetTab: raw.targetTab || 'feed',
+          canCancel: raw.tone === 'running' && raw.canCancel === true && Boolean(raw.hostId && (raw.worktreeId || raw.paneKey))
         });
       }
     }
@@ -574,7 +641,7 @@ export async function refreshOrcaWidgetLocale(context: common.Context): Promise<
 }
 
 /**
- * HarmonyOS Form Kit desktop widget provider (`2x2` glance card & `2x4` Agent focus card).
+ * HarmonyOS Form Kit desktop widget provider (`2x2` glance card, `2x4` Agent focus card, & `4x4` Agent control card).
  */
 export default class OrcaFormAbility extends FormExtensionAbility {
   onAddForm(want: Want): formBindingData.FormBindingData {

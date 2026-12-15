@@ -391,7 +391,7 @@ export struct NewAgentSessionSheet {
               Row({ space: OrcaSpacing.SM }) {
                 Column() {
                   OrcaFilterChip({
-                    label: 'Chat',
+                    label: t('home.createSession.modeChat'),
                     leadingSymbol: OrcaIcons.CHAT,
                     selected: this.mode === 'chat',
                     fullWidth: true,

@@ -9,6 +9,7 @@ import { QUICK_REPLY_INPUT_KEY } from '../notifications/local-notification-contr
 import { nextNotificationTapIntent, notificationRoutes } from '../notifications/notification-route';
 import { diagnosticLogService } from '../platform/diagnostic-log-service';
 import { systemKits } from '../platform/system-kits-facade';
+import { cancelAgentTurnFromWidget } from '../state/AppStore';
 import { botAvatarRegistry } from '../state/BotAvatarRegistry';
 import {
   setWindowBreakpointStorage,
@@ -27,6 +28,12 @@ interface FormRouterPayload {
   source?: string;
   targetTab?: string;
   targetUri?: string;
+  hostId?: string;
+  worktreeId?: string;
+  paneKey?: string;
+}
+
+interface WidgetCancelTurnPayload {
   hostId?: string;
   worktreeId?: string;
   paneKey?: string;
@@ -113,11 +120,46 @@ export default class EntryAbility extends UIAbility {
     void systemKits.triggerSilentWidgetRefresh(this.context);
     return new CalleeVoidParcelable();
   };
+  private readonly cancelAgentTurnCalleeHandler = (data: rpc.MessageSequence): rpc.Parcelable => {
+    let hostId = '';
+    let worktreeId = '';
+    let paneKey = '';
+    try {
+      const raw = data.readString();
+      if (raw && raw.length > 0) {
+        const parsed = JSON.parse(raw) as WidgetCancelTurnPayload;
+        if (parsed && typeof parsed === 'object') {
+          hostId = typeof parsed.hostId === 'string' ? parsed.hostId : '';
+          worktreeId = typeof parsed.worktreeId === 'string' ? parsed.worktreeId : '';
+          paneKey = typeof parsed.paneKey === 'string' ? parsed.paneKey : '';
+        }
+      }
+    } catch {
+      // Ignore malformed widget call payload
+    }
+    diagnosticLogService.info(
+      'OrcaWidget',
+      `callee cancelAgentTurn invoked hostId=${hostId} worktreeId=${worktreeId} paneKey=${paneKey}`
+    );
+    void cancelAgentTurnFromWidget(hostId, worktreeId, paneKey).then((handled: boolean) => {
+      if (!handled) {
+        void systemKits.triggerSilentWidgetRefresh(this.context);
+      }
+    }).catch(() => {
+      void systemKits.triggerSilentWidgetRefresh(this.context);
+    });
+    return new CalleeVoidParcelable();
+  };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     diagnosticLogService.info('OrcaLifecycle', `onCreate launchReason=${launchParam.launchReason}`);
     try {
       this.callee.on('refreshWidget', this.refreshWidgetCalleeHandler);
+    } catch {
+      // Ignore if callee registration is unavailable
+    }
+    try {
+      this.callee.on('cancelAgentTurn', this.cancelAgentTurnCalleeHandler);
     } catch {
       // Ignore if callee registration is unavailable
     }
@@ -565,6 +607,11 @@ export default class EntryAbility extends UIAbility {
     diagnosticLogService.info('OrcaLifecycle', 'onDestroy');
     try {
       this.callee.off('refreshWidget');
+    } catch {
+      // Ignore callee cleanup failure
+    }
+    try {
+      this.callee.off('cancelAgentTurn');
     } catch {
       // Ignore callee cleanup failure
     }

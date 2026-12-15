@@ -15,7 +15,21 @@
       "emptySubtitle": "Pull to refresh or clear filter",
       "previewMode": "Preview",
       "sourceMode": "Source",
-      "unableToOpenFile": "Unable to open file"
+      "unableToOpenFile": "Unable to open file",
+      "saveFile": "Save",
+      "savedFile": "File saved",
+      "saveCancelled": "Save cancelled",
+      "resetZoom": "Reset zoom",
+      "downloading": "Downloading…",
+      "downloadProgress": "Downloading {{loaded}} / {{total}}",
+      "fileTooLarge": "File is too large for mobile preview (max {{limitMb}} MB)",
+      "hostOutdatedForMedia": "Update Orca Desktop to preview this file on mobile",
+      "emptyBinaryFile": "File is empty",
+      "retryPreview": "Retry",
+      "openOrSharePdf": "Share / Open",
+      "pdfPreviewHint": "Previewing locally cached PDF",
+      "pdfFallbackHint": "Inline PDF preview is unavailable. Use Share / Open or Save to view externally.",
+      "htmlSandboxedHint": "Sandboxed preview (scripts disabled)"
     }
   },
   "sourceControl": {

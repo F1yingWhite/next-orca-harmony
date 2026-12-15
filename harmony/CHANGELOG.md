@@ -5,6 +5,24 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.24] - 2026-12-16
+
+### 中文更新说明
+
+- 新增 4×4 桌面服务卡片：支持在更大桌面空间查看焦点条目摘要、直接点击跳转对应会话，并可在卡片右上角轻触静默刷新状态。
+- 新增工作区文件多格式预览：支持在工作区直接预览图片、音频、PDF、Markdown 及代码文件，并提供保存与分享操作。
+- 新增工作区「克隆 Git 仓库 / 添加设备路径」入口：支持在新建工作区时直接填写仓库地址克隆或挂载设备已有仓库。
+- 新增多执行主机中继路由协议支持：兼容连接至 Orca 桌面端下的 SSH、WSL 等远端执行主机。
+- 补充小艺意图端侧基线，优化中文界面「对话」按钮与会话标签统一，并新增桌面端 Whisper 语音输入长按轻提示（默认使用本机语音输入，桌面端本地模型可按需开启）。
+
+### English Release Notes
+
+- Added a 4×4 home screen service widget displaying focus item summaries, direct tap-to-session navigation, and silent refresh.
+- Added multi-format workspace file preview supporting images, audio, PDF, Markdown, and source code files with save and share actions.
+- Added Git repository clone and existing device path options inside the New Workspace sheet.
+- Added multi-execution-host relay routing support for SSH/WSL and other remote execution hosts attached to Orca Desktop.
+- Added on-device Intents baseline, unified Chinese "对话" session mode copy, and a gentle long-press hint for desktop Whisper dictation (on-device dictation remains the default).
+
 ## [0.1.23] - 2026-12-15
 
 ### 中文更新说明

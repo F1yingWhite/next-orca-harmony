@@ -2,8 +2,8 @@
   app: {
     bundleName: 'com.flyingwhite.podpilot',
     vendor: 'warecast',
-    versionCode: 1000023,
-    versionName: '0.1.23',
+    versionCode: 1000024,
+    versionName: '0.1.24',
     icon: '$media:layered_image',
     label: '$string:app_name'
   }

@@ -143,6 +143,12 @@
       "errorFallbackMessage": "请检查网络或服务器地址后重试",
       "logoutConfirmTitle": "退出 Tailscale？",
       "logoutConfirmMessage": "退出后将断开当前连接，可随时重新登录。"
+    },
+    "relay": {
+      "desktopRelayUnsupported": "当前桌面端尚未支持中继远端执行设备，请更新 Orca 桌面端后重试。",
+      "serverStopped": "{{name}} 已在桌面端停止，请先在桌面端启动。",
+      "serverUpdateNeeded": "{{name}} 需要更新 Orca 后才能经由桌面端在移动端连接。",
+      "serverUnavailable": "当前无法经由桌面端访问 {{name}}。"
     }
   }
 }

@@ -1,11 +1,14 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RpcRefusal, RpcResponse } from '../protocol/reply-readers';
 import { DirectTransport } from './direct-transport';
+import { ExecutionHostRouteRegistry } from './execution-host-router';
 import { t } from '../i18n/harmony-i18n';
 import {
   ConnectionPath,
   ConnectionState,
+  isRuntimeExecutionHostId,
   PhysicalTransport,
+  RpcEnvelopeFields,
   StreamListener
 } from './transport-types';
 
@@ -17,7 +20,7 @@ interface LogicalSubscription {
   logicalId: string;
   method: string;
   params: Object;
-  executionHost?: string;
+  envelope?: RpcEnvelopeFields;
   listener: StreamListener;
   physicalId: string | null;
   attachedGeneration: number;
@@ -48,7 +51,9 @@ const EXACT_IDEMPOTENT_METHODS: Set<string> = new Set([
   'agentSession.currentRequests',
   'agentSession.createSupport',
   'runtime.clientCapabilities.update',
-  'bots.items.owner.show'
+  'bots.items.owner.show',
+  'mobileRelay.hosts.list',
+  'mobileRelay.hosts.worktrees'
 ]);
 
 const EXACT_NON_IDEMPOTENT_METHODS: Set<string> = new Set([
@@ -126,6 +131,34 @@ export class LogicalRpcTransport extends DirectTransport {
   private readonly subscriptions: Map<string, LogicalSubscription> = new Map();
   private readonly terminalViewports: Map<string, TerminalViewport> = new Map();
   private readonly cutoverWaiters: CutoverWaiter[] = [];
+  private readonly executionHostRouter: ExecutionHostRouteRegistry = new ExecutionHostRouteRegistry();
+  private readonly clientEventListeners: Set<StreamListener> = new Set();
+
+  getExecutionHostRouter(): ExecutionHostRouteRegistry {
+    return this.executionHostRouter;
+  }
+
+  addClientEventListener(listener: StreamListener): () => void {
+    this.clientEventListeners.add(listener);
+    return () => {
+      this.clientEventListeners.delete(listener);
+    };
+  }
+
+  private resolveEffectiveEnvelope(
+    method: string,
+    params?: Object,
+    explicit?: RpcEnvelopeFields
+  ): RpcEnvelopeFields | undefined {
+    if (explicit && isRuntimeExecutionHostId(explicit.executionHost)) {
+      return explicit;
+    }
+    const inferred = this.executionHostRouter.resolveExecutionHostForParams(method, params);
+    if (inferred) {
+      return { executionHost: inferred };
+    }
+    return undefined;
+  }
 
   get lastInboundAt(): number {
     return this.physical ? this.physical.lastInboundAt : 0;
@@ -239,13 +272,25 @@ export class LogicalRpcTransport extends DirectTransport {
     }
   }
 
-  subscribe(method: string, params: Object, listener: StreamListener, executionHost?: string): string {
+  subscribe(
+    method: string,
+    params: Object,
+    listener: StreamListener,
+    envelope?: RpcEnvelopeFields
+  ): string {
+    const effectiveEnvelope = this.resolveEffectiveEnvelope(method, params, envelope);
+    if (effectiveEnvelope && effectiveEnvelope.executionHost) {
+      const verdict = this.executionHostRouter.validateRoute(effectiveEnvelope.executionHost);
+      if (!verdict.allowed) {
+        throw new RpcRefusal(verdict.message, verdict.code, false);
+      }
+    }
     const logicalId = `logical-sub-${++this.subCounter}-${Date.now()}`;
     const sub: LogicalSubscription = {
       logicalId,
       method,
       params,
-      executionHost,
+      envelope: effectiveEnvelope,
       listener,
       physicalId: null,
       attachedGeneration: 0,
@@ -296,13 +341,23 @@ export class LogicalRpcTransport extends DirectTransport {
 
   private attachSubscription(sub: LogicalSubscription, target: PhysicalTransport, targetGeneration: number): void {
     const effectiveParams = this.withLatestViewport(sub.method, sub.params);
+    const isClientEvents = sub.method === 'runtime.clientEvents.subscribe';
     try {
       sub.attachedGeneration = targetGeneration;
       sub.physicalId = target.subscribe(sub.method, effectiveParams, (event: Record<string, Object>) => {
         if (!sub.cancelled && this.generation === targetGeneration) {
           sub.listener(event);
+          if (isClientEvents && this.clientEventListeners.size > 0) {
+            this.clientEventListeners.forEach((cb: StreamListener) => {
+              try {
+                cb(event);
+              } catch {
+                // Ignore observer errors
+              }
+            });
+          }
         }
-      }, sub.executionHost);
+      }, sub.envelope);
     } catch (error) {
       sub.physicalId = null;
       hilog.warn(0x0001, 'OrcaTransport', 'attachSubscription failed method=%{public}s err=%{public}s',
@@ -315,8 +370,15 @@ export class LogicalRpcTransport extends DirectTransport {
     params?: Object,
     listener?: StreamListener,
     timeoutMs?: number,
-    executionHost?: string
+    envelope?: RpcEnvelopeFields
   ): Promise<RpcResponse> {
+    const effectiveEnvelope = this.resolveEffectiveEnvelope(method, params, envelope);
+    if (effectiveEnvelope && effectiveEnvelope.executionHost) {
+      const verdict = this.executionHostRouter.validateRoute(effectiveEnvelope.executionHost);
+      if (!verdict.allowed) {
+        throw new RpcRefusal(verdict.message, verdict.code, false);
+      }
+    }
     this.recordTerminalResize(method, params);
     const idempotent = isIdempotentReadMethod(method);
     const deadline = Date.now() + CUTOVER_WAIT_TIMEOUT_MS;
@@ -335,8 +397,14 @@ export class LogicalRpcTransport extends DirectTransport {
     }
 
     const startGeneration = this.generation;
+    const recordRelayedResult = (resp: RpcResponse): RpcResponse => {
+      if (effectiveEnvelope && effectiveEnvelope.executionHost && resp.ok && resp.result) {
+        this.executionHostRouter.registerResponseResources(effectiveEnvelope.executionHost, resp.result);
+      }
+      return resp;
+    };
     try {
-      return await active.request(method, params, listener, timeoutMs, executionHost);
+      return recordRelayedResult(await active.request(method, params, listener, timeoutMs, effectiveEnvelope));
     } catch (error) {
       if (!(error instanceof RpcRefusal)) {
         throw error as Error;
@@ -355,7 +423,9 @@ export class LogicalRpcTransport extends DirectTransport {
 
       // If a cutover already swapped `this.physical`, retry once immediately.
       if (this.generation > startGeneration && this.physical && this.physical.isAuthenticated()) {
-        return await this.physical.request(method, params, listener, timeoutMs, executionHost);
+        return recordRelayedResult(
+          await this.physical.request(method, params, listener, timeoutMs, effectiveEnvelope)
+        );
       }
 
       // Otherwise, if cutover is in progress or this is an idempotent read, wait up to bounded cutover window.
@@ -364,7 +434,9 @@ export class LogicalRpcTransport extends DirectTransport {
         if (remaining > 0) {
           const ready = await this.waitForNextGeneration(startGeneration, remaining);
           if (ready && this.physical && this.physical.isAuthenticated()) {
-            return await this.physical.request(method, params, listener, timeoutMs, executionHost);
+            return recordRelayedResult(
+              await this.physical.request(method, params, listener, timeoutMs, effectiveEnvelope)
+            );
           }
         }
       }

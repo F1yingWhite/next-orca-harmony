@@ -93,6 +93,8 @@
     "composer": {
       "contextUsage": "上下文 {{percent}}%",
       "listeningPlaceholder": "正在语音听写…",
+      "listeningDesktopPlaceholder": "正在使用桌面 Whisper 听写…",
+      "transcribingPlaceholder": "正在转写语音…",
       "askPlaceholder": "随便问点什么…",
       "options": "会话选项",
       "addToMessage": "添加到消息",
@@ -124,10 +126,25 @@
       "rawSend": "纯文本",
       "stopDictation": "停止语音输入",
       "startDictation": "语音输入",
+      "startDesktopDictation": "桌面 Whisper 语音输入",
       "sending": "发送中",
       "sendMessage": "发送消息",
       "replyingToSource": "引用回复 {{source}}",
       "clearQuote": "取消引用"
+    },
+    "dictation": {
+      "desktopDisconnected": "桌面设备未连接",
+      "desktopDisabled": "桌面端未开启语音听写",
+      "desktopNoReadyModel": "桌面端未开启本地语音模型（可在 Orca 桌面端语音设置中按需开启，对电脑配置有一定要求）；当前默认使用本机语音输入",
+      "desktopError": "桌面端语音转写失败",
+      "fallbackToDesktop": "已自动切换为桌面 Whisper 听写",
+      "switchedToDesktop": "已切换为桌面 Whisper 语音输入（长按麦克风可切换）",
+      "switchedToLocal": "已切换为本机 CoreSpeechKit 语音输入"
+    },
+    "intents": {
+      "statusSummary": "{{approvals}} 项待审批 · {{agents}} 个运行中 Agent · {{devices}} 台在线设备",
+      "openedTask": "已打开优先 Agent 任务",
+      "openedAgentsTab": "已打开 Agent 页面"
     },
     "leaveDraft": {
       "title": "有未发送的草稿",

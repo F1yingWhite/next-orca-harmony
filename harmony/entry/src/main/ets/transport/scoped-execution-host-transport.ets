@@ -1,6 +1,6 @@
 import { RpcResponse } from '../protocol/reply-readers';
 import { DirectTransport } from './direct-transport';
-import { ConnectionState, StreamListener } from './transport-types';
+import { ConnectionState, isRuntimeExecutionHostId, RpcEnvelopeFields, StreamListener } from './transport-types';
 
 /**
  * Routes every RPC request/subscription through a paired desktop transport with a fixed
@@ -65,8 +65,20 @@ export class ScopedExecutionHostTransport extends DirectTransport {
     this.inner.updateTerminalSubscriptionViewport(terminal, cols, rows);
   }
 
-  subscribe(method: string, params: Object, listener: StreamListener, executionHost?: string): string {
-    return this.inner.subscribe(method, params, listener, executionHost || this.executionHost);
+  private buildEnvelope(override?: RpcEnvelopeFields): RpcEnvelopeFields {
+    const target = override && isRuntimeExecutionHostId(override.executionHost)
+      ? (override.executionHost as string)
+      : this.executionHost;
+    return { executionHost: target };
+  }
+
+  subscribe(
+    method: string,
+    params: Object,
+    listener: StreamListener,
+    envelope?: RpcEnvelopeFields
+  ): string {
+    return this.inner.subscribe(method, params, listener, this.buildEnvelope(envelope));
   }
 
   request(
@@ -74,9 +86,9 @@ export class ScopedExecutionHostTransport extends DirectTransport {
     params?: Object,
     listener?: StreamListener,
     timeoutMs?: number,
-    executionHost?: string
+    envelope?: RpcEnvelopeFields
   ): Promise<RpcResponse> {
-    return this.inner.request(method, params, listener, timeoutMs, executionHost || this.executionHost);
+    return this.inner.request(method, params, listener, timeoutMs, this.buildEnvelope(envelope));
   }
 
   unsubscribe(requestId: string): Promise<void> {

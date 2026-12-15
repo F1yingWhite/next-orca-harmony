@@ -27,6 +27,8 @@
     "composer": {
       "contextUsage": "Context {{percent}}%",
       "listeningPlaceholder": "Listening…",
+      "listeningDesktopPlaceholder": "Listening via desktop Whisper…",
+      "transcribingPlaceholder": "Transcribing…",
       "askPlaceholder": "Ask anything…",
       "options": "Options",
       "addToMessage": "Add to message",
@@ -58,10 +60,25 @@
       "rawSend": "Raw",
       "stopDictation": "Stop dictation",
       "startDictation": "Voice dictation",
+      "startDesktopDictation": "Desktop Whisper dictation",
       "sending": "Sending",
       "sendMessage": "Send message",
       "replyingToSource": "Replying to {{source}}",
       "clearQuote": "Clear quote"
+    },
+    "dictation": {
+      "desktopDisconnected": "Desktop device is not connected",
+      "desktopDisabled": "Desktop voice dictation is disabled",
+      "desktopNoReadyModel": "No desktop speech model ready. You can optionally enable a local Whisper model in Orca desktop speech settings (requires sufficient hardware); using on-device dictation by default.",
+      "desktopError": "Desktop speech transcription failed",
+      "fallbackToDesktop": "Switched to desktop Whisper dictation",
+      "switchedToDesktop": "Voice dictation set to desktop Whisper (long-press mic to switch)",
+      "switchedToLocal": "Voice dictation set to on-device CoreSpeechKit"
+    },
+    "intents": {
+      "statusSummary": "{{approvals}} pending approvals · {{agents}} running Agents · {{devices}} online devices",
+      "openedTask": "Opened priority Agent task",
+      "openedAgentsTab": "Opened Agents tab"
     },
     "leaveDraft": {
       "title": "Unsent draft",

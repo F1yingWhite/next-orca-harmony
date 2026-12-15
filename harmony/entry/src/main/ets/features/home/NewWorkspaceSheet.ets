@@ -1,5 +1,11 @@
+import { util } from '@kit.ArkTS';
 import { LengthMetrics } from '@kit.ArkUI';
 import {
+  addRepoOnHost,
+  AdmittedRepoSummary,
+  cancelRepoCloneOnHost,
+  cloneRepoOnHost,
+  loadDefaultCreateParent,
   loadRetiredNamesForRepo,
   suggestWorkspaceNameForHost
 } from '../../application/workspace-create-service';
@@ -9,6 +15,7 @@ import { PairedHost } from '../../persistence/host-store';
 import { SetupDecisionMode } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
 import { AppStore, RepoHooksSummary } from '../../state/AppStore';
+import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
 import { OrcaInlineBanner, OrcaLoadingBanner, OrcaSelectRow } from '../../ui/OrcaFormRows';
@@ -72,6 +79,15 @@ export struct NewWorkspaceSheet {
   @Local private loadingHooks: boolean = false;
   @Local private submitting: boolean = false;
   @Local private errorText: string = '';
+  @Local private admissionOpen: boolean = false;
+  @Local private admissionMode: 'clone' | 'add' = 'clone';
+  @Local private cloneUrl: string = '';
+  @Local private cloneDestination: string = '';
+  @Local private cloneFolderName: string = '';
+  @Local private addRepoPath: string = '';
+  @Local private admittingRepo: boolean = false;
+  @Local private admissionError: string = '';
+  @Local private activeCloneOpId: string = '';
 
   private retiredNames: string[] = [];
   private retiredNamesRevision: number = 0;
@@ -128,6 +144,8 @@ export struct NewWorkspaceSheet {
     const rev = ++this.repoRevision;
     this.selectedHostId = hostId;
     this.errorText = '';
+    this.admissionError = '';
+    this.cloneDestination = '';
     this.loadingRepos = true;
     this.repos = [];
     this.selectedGitRepoId = '';
@@ -140,6 +158,10 @@ export struct NewWorkspaceSheet {
 
     if (!this.workspaceName.trim() || this.nameWasGenerated) {
       this.applySuggestedName(hostId);
+    }
+
+    if (this.admissionOpen) {
+      void this.prefillCloneDestination(hostId);
     }
 
     try {
@@ -249,8 +271,108 @@ export struct NewWorkspaceSheet {
     return trimmed;
   }
 
+  private async prefillCloneDestination(hostId: string): Promise<void> {
+    if (!hostId || !this.store.service || !this.store.connectedIds.includes(hostId)) {
+      return;
+    }
+    const client = this.store.service.client(hostId);
+    const parentPath = await loadDefaultCreateParent(client);
+    if (this.selectedHostId === hostId && !this.cloneDestination.trim()) {
+      this.cloneDestination = parentPath || '~/orca/projects';
+    }
+  }
+
+  private toggleAdmissionPanel(): void {
+    systemKits.haptics.impact('selection');
+    this.admissionOpen = !this.admissionOpen;
+    this.admissionError = '';
+    if (this.admissionOpen && !this.cloneDestination.trim()) {
+      void this.prefillCloneDestination(this.selectedHostId);
+    }
+  }
+
+  private canSubmitAdmission(): boolean {
+    if (!this.selectedHostId || this.admittingRepo) {
+      return false;
+    }
+    if (this.admissionMode === 'clone') {
+      return this.cloneUrl.trim().length > 0 && this.cloneDestination.trim().length > 0;
+    }
+    return this.addRepoPath.trim().length > 0;
+  }
+
+  private async cancelActiveClone(): Promise<void> {
+    if (!this.activeCloneOpId || !this.selectedHostId || !this.store.service) {
+      return;
+    }
+    const opId = this.activeCloneOpId;
+    const client = this.store.service.client(this.selectedHostId);
+    systemKits.haptics.impact('light');
+    await cancelRepoCloneOnHost(client, opId);
+  }
+
+  private async submitRepoAdmission(): Promise<void> {
+    if (!this.canSubmitAdmission()) {
+      return;
+    }
+    const hostId = this.selectedHostId;
+    if (!this.store.service || !this.store.connectedIds.includes(hostId)) {
+      this.admissionError = t('home.createWorkspace.repoAdmissionOffline');
+      return;
+    }
+    const client = this.store.service.client(hostId);
+    this.admittingRepo = true;
+    this.admissionError = '';
+    systemKits.haptics.impact('medium');
+
+    let admitted: AdmittedRepoSummary | null = null;
+    try {
+      if (this.admissionMode === 'clone') {
+        const opId = util.generateRandomUUID();
+        this.activeCloneOpId = opId;
+        admitted = await cloneRepoOnHost(
+          client,
+          this.cloneUrl.trim(),
+          this.cloneDestination.trim(),
+          this.cloneFolderName.trim() || undefined,
+          opId
+        );
+        if (admitted === null) {
+          showToastMessage(t('home.createWorkspace.cloneCancelled'), 1800, this.getUIContext());
+          return;
+        }
+      } else {
+        admitted = await addRepoOnHost(client, this.addRepoPath.trim(), 'git');
+      }
+
+      const refreshed = await this.store.loadReposForHost(hostId, true);
+      if (this.selectedHostId === hostId) {
+        this.repos = refreshed;
+        this.selectedGitRepoId = admitted.id;
+        this.admissionOpen = false;
+        this.cloneUrl = '';
+        this.cloneFolderName = '';
+        this.addRepoPath = '';
+        void this.refreshHooksSummary();
+      }
+      systemKits.haptics.notify('success');
+      showToastMessage(
+        t('home.createWorkspace.repoAdmittedToast', buildI18nParams('name', admitted.displayName)),
+        2000,
+        this.getUIContext()
+      );
+    } catch (err) {
+      const msg = (err as Error).message || t('home.createWorkspace.repoAdmissionFailed');
+      this.admissionError = msg;
+      showHarmonySnackBar(this.getUIContext(), msg, true);
+    } finally {
+      this.activeCloneOpId = '';
+      this.admittingRepo = false;
+    }
+  }
+
   private canSubmit(): boolean {
-    if (!this.selectedHostId || this.submitting || this.store.creatingWorkspace) {
+    if (!this.selectedHostId || this.submitting || this.admittingRepo || this.store.creatingWorkspace) {
       return false;
     }
     if (this.workspaceName.trim().length === 0) {
@@ -415,11 +537,171 @@ export struct NewWorkspaceSheet {
           OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
             Column({ space: OrcaSpacing.MD }) {
               if (this.isGitMode) {
-                Text(t('home.createWorkspace.gitRepository'))
-                  .fontSize($r('app.float.orca_sectionheader_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.orca_muted'))
+                Row({ space: OrcaSpacing.SM }) {
+                  Text(t('home.createWorkspace.gitRepository'))
+                    .fontSize($r('app.float.orca_sectionheader_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_muted'))
+                    .layoutWeight(1)
+
+                  Button({ type: ButtonType.Capsule }) {
+                    Row({ space: OrcaSpacing.XXS }) {
+                      SymbolGlyph($r(this.admissionOpen ? 'sys.symbol.xmark' : 'sys.symbol.plus'))
+                        .fontSize(OrcaIconSize.SM)
+                        .fontColor([$r('app.color.orca_blue')])
+                      Text(
+                        this.admissionOpen
+                          ? t('home.createWorkspace.closeRepoAdmission')
+                          : t('home.createWorkspace.addOrCloneRepo')
+                      )
+                        .fontSize($r('app.float.orca_buttoncompact_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_blue'))
+                    }
+                    .alignItems(VerticalAlign.Center)
+                  }
+                  .height(30)
+                  .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+                  .backgroundColor($r('app.color.orca_accent'))
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                  .onClick(() => {
+                    this.toggleAdmissionPanel();
+                  })
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+
+                if (this.admissionOpen) {
+                  Column({ space: OrcaSpacing.MD }) {
+                    Row({ space: OrcaSpacing.SM }) {
+                      Column() {
+                        OrcaFilterChip({
+                          label: t('home.createWorkspace.cloneTab'),
+                          selected: this.admissionMode === 'clone',
+                          fullWidth: true,
+                          onTap: () => {
+                            this.admissionMode = 'clone';
+                            this.admissionError = '';
+                            if (!this.cloneDestination.trim()) {
+                              void this.prefillCloneDestination(this.selectedHostId);
+                            }
+                          }
+                        })
+                      }
+                      .layoutWeight(1)
+
+                      Column() {
+                        OrcaFilterChip({
+                          label: t('home.createWorkspace.addPathTab'),
+                          selected: this.admissionMode === 'add',
+                          fullWidth: true,
+                          onTap: () => {
+                            this.admissionMode = 'add';
+                            this.admissionError = '';
+                          }
+                        })
+                      }
+                      .layoutWeight(1)
+                    }
+                    .width('100%')
+
+                    if (this.admissionError.length > 0) {
+                      OrcaInlineBanner({
+                        message: this.admissionError,
+                        tone: 'error',
+                        cardRadius: OrcaRadius.CONTROL
+                      })
+                    }
+
+                    if (this.admissionMode === 'clone') {
+                      OrcaTextField({
+                        label: t('home.createWorkspace.cloneUrlLabel'),
+                        value: this.cloneUrl,
+                        placeholder: t('home.createWorkspace.cloneUrlPlaceholder'),
+                        fieldRadius: OrcaRadius.CONTROL,
+                        fieldBg: $r('app.color.orca_card'),
+                        showClearButton: true,
+                        onChange: (value: string) => {
+                          this.cloneUrl = value;
+                        }
+                      })
+
+                      OrcaTextField({
+                        label: t('home.createWorkspace.cloneDestinationLabel'),
+                        value: this.cloneDestination,
+                        placeholder: t('home.createWorkspace.cloneDestinationPlaceholder'),
+                        fieldRadius: OrcaRadius.CONTROL,
+                        fieldBg: $r('app.color.orca_card'),
+                        showClearButton: true,
+                        onChange: (value: string) => {
+                          this.cloneDestination = value;
+                        }
+                      })
+
+                      OrcaTextField({
+                        label: t('home.createWorkspace.cloneFolderNameLabel'),
+                        value: this.cloneFolderName,
+                        placeholder: t('home.createWorkspace.cloneFolderNamePlaceholder'),
+                        fieldRadius: OrcaRadius.CONTROL,
+                        fieldBg: $r('app.color.orca_card'),
+                        showClearButton: true,
+                        onChange: (value: string) => {
+                          this.cloneFolderName = value;
+                        }
+                      })
+                    } else {
+                      OrcaTextField({
+                        label: t('home.createWorkspace.addRepoPathLabel'),
+                        value: this.addRepoPath,
+                        placeholder: t('home.createWorkspace.addRepoPathPlaceholder'),
+                        fieldRadius: OrcaRadius.CONTROL,
+                        fieldBg: $r('app.color.orca_card'),
+                        showClearButton: true,
+                        onChange: (value: string) => {
+                          this.addRepoPath = value;
+                        }
+                      })
+                    }
+
+                    Row({ space: OrcaSpacing.SM }) {
+                      if (this.admittingRepo && this.admissionMode === 'clone' && this.activeCloneOpId.length > 0) {
+                        Column() {
+                          OrcaSecondaryButton({
+                            label: t('home.createWorkspace.cancelClone'),
+                            destructive: true,
+                            onTap: () => {
+                              void this.cancelActiveClone();
+                            }
+                          })
+                        }
+                        .layoutWeight(1)
+                      }
+                      Column() {
+                        OrcaPrimaryButton({
+                          label: this.admittingRepo
+                            ? (this.admissionMode === 'clone'
+                              ? t('home.createWorkspace.cloningAction')
+                              : t('home.createWorkspace.addingRepoAction'))
+                            : (this.admissionMode === 'clone'
+                              ? t('home.createWorkspace.cloneAction')
+                              : t('home.createWorkspace.addRepoAction')),
+                          isEnabled: this.canSubmitAdmission(),
+                          loading: this.admittingRepo,
+                          onTap: () => {
+                            void this.submitRepoAdmission();
+                          }
+                        })
+                      }
+                      .layoutWeight(1)
+                    }
+                    .width('100%')
+                  }
                   .width('100%')
+                  .padding(OrcaSpacing.MD)
+                  .backgroundColor($r('app.color.orca_sheet_group'))
+                  .borderRadius(OrcaRadius.SURFACE)
+                  .border({ width: 0.5, color: $r('app.color.orca_border') })
+                }
 
                 if (this.loadingRepos) {
                   OrcaLoadingBanner({ compact: true, inline: true })

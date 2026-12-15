@@ -25,15 +25,23 @@ export {
 
 export type StreamListener = (result: Record<string, Object>) => void;
 
+export interface RpcEnvelopeFields {
+  executionHost?: string;
+}
+
+export function isRuntimeExecutionHostId(hostId: string | undefined): boolean {
+  return typeof hostId === 'string' && hostId.startsWith('runtime:') && hostId.length > 'runtime:'.length;
+}
+
 export interface RpcTransport {
   onStateChange: (state: ConnectionState) => void;
-  subscribe(method: string, params: Object, listener: StreamListener, executionHost?: string): string;
+  subscribe(method: string, params: Object, listener: StreamListener, envelope?: RpcEnvelopeFields): string;
   request(
     method: string,
     params?: Object,
     listener?: StreamListener,
     timeoutMs?: number,
-    executionHost?: string
+    envelope?: RpcEnvelopeFields
   ): Promise<RpcResponse>;
   unsubscribe(requestId: string): Promise<void>;
   close(): void;
