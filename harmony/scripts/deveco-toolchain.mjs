@@ -102,19 +102,20 @@ export function resolveToolchain() {
 }
 
 export function buildToolchainEnv(toolchain = resolveToolchain()) {
+  const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
   const pathParts = [
     join(toolchain.javaHome, 'bin'),
     toolchain.devecoNodeBinDir,
     toolchain.ohpmBin ? dirname(toolchain.ohpmBin) : '',
     dirname(toolchain.hvigorwBin),
     dirname(toolchain.hdcBin),
-    process.env.PATH ?? ''
+    process.env[pathKey] ?? ''
   ].filter(Boolean)
   return {
     ...process.env,
     DEVECO_SDK_HOME: toolchain.devecoSdkHome,
     JAVA_HOME: toolchain.javaHome,
-    PATH: pathParts.join(delimiter)
+    [pathKey]: pathParts.join(delimiter)
   }
 }
 
