@@ -270,6 +270,7 @@ export struct BotsTabView {
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
@@ -280,10 +281,15 @@ export struct BotsTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
     }
   }
