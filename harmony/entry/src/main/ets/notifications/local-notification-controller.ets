@@ -194,17 +194,17 @@ export class LocalNotificationController {
     }
   }
 
-  async present(host: PairedHost, event: Record<string, Object>): Promise<void> {
+  async present(host: PairedHost, event: Record<string, Object>): Promise<boolean> {
     if (!this.enabled || this.demoModeSuppressed) {
-      return;
+      return false;
     }
     const pushEvent: Record<string, object> = event as Record<string, object>;
     if (!allowsMobilePushDelivery(this.deliveryPrefs, pushEvent)) {
-      return;
+      return false;
     }
     const content = mobilePushAlertContent(pushEvent);
     if (!content) {
-      return;
+      return false;
     }
     const worktreeId = typeof event['worktreeId'] === 'string' ? event['worktreeId'] as string : '';
     const paneKey = typeof event['paneKey'] === 'string' ? event['paneKey'] as string : '';
@@ -218,7 +218,7 @@ export class LocalNotificationController {
         (!paneKey && worktreeId.length > 0 && worktreeId === this.viewingWorktreeId)
       )
     ) {
-      return;
+      return false;
     }
     const seq = content.notificationSeq;
     const epoch = content.notificationEpoch;
@@ -226,11 +226,11 @@ export class LocalNotificationController {
     const key = `${host.id}:${epoch}:${id}`;
     if ((this.latestSeq.get(key) ?? -1) >= seq || this.isDismissedWatermark(host.id, epoch, id, seq) ||
       this.presenting.has(key)) {
-      return;
+      return false;
     }
     const dedupeKey = `${host.id}:${content.source}:${paneKey || worktreeId || id}`;
     if (!reserveNotificationCooldown(this.recentCooldowns, dedupeKey, Date.now())) {
-      return;
+      return false;
     }
     this.presenting.add(key);
     const systemId = notificationNumber(key);
@@ -257,7 +257,7 @@ export class LocalNotificationController {
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       });
       if (this.isDismissedWatermark(host.id, epoch, id, seq)) {
-        return;
+        return false;
       }
 
       const actionButtons: Array<notificationManager.NotificationActionButton> = [
@@ -349,17 +349,19 @@ export class LocalNotificationController {
         if (err.code !== ERR_NOTIFICATION_DISABLED) {
           appLog.warn('OrcaNotif', `notification publish failed code=${err.code ?? 0} msg=${err.message ?? ''}`);
         }
-        return;
+        return false;
       }
       if (this.isDismissedWatermark(host.id, epoch, id, seq)) {
         await this.safeCancel(systemId);
-        return;
+        return false;
       }
       this.latestSeq.set(key, seq);
       this.delivered.set(key, new NotificationIdentity(key, systemId, new DeliveredPush(id, epoch, seq)));
+      return true;
     } catch (err) {
       const bizErr = err as BusinessError;
       appLog.warn('OrcaNotif', `notification present failed code=${bizErr.code ?? 0} msg=${bizErr.message ?? ''}`);
+      return false;
     } finally {
       this.presenting.delete(key);
     }

@@ -146,7 +146,7 @@ export struct NotificationSettings {
         };
         const event: Record<string, Object> = {
           'type': 'notification',
-          'source': 'test',
+          'source': 'plugin',
           'desktopAllowed': true,
           'desktopAway': true,
           'notificationSeq': now,
@@ -155,7 +155,12 @@ export struct NotificationSettings {
           'title': title,
           'body': body
         };
-        await this.store.service.notifications.present(targetHost, event);
+        const published = await this.store.service.notifications.present(targetHost, event);
+        if (!published) {
+          throw new Error(
+            tDynamic('settings.notificationDisplayTest.sendFailed', undefined, 'Could not send test notification.')
+          );
+        }
       } else {
         await notificationManager.publish({
           id: (now % 2147483646) + 1,

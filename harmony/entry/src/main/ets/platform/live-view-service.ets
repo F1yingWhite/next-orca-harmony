@@ -89,6 +89,9 @@ export class HarmonyLiveViewService implements LiveViewService {
   }
 
   async isSupported(): Promise<boolean> {
+    if (this.supportIssue === 'no-entitlement') {
+      return false;
+    }
     try {
       const enabled = await liveViewManager.isLiveViewEnabled();
       if (enabled) {
