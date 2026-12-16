@@ -153,50 +153,68 @@ function formatDurationSecondsShort(seconds: number): string {
   return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
 }
 
+const MAX_TOOL_DETAIL_SCAN_LEN = 2048;
+const MAX_TOOL_DETAIL_FALLBACK_LEN = 160;
+const MAX_TOOL_DETAIL_CACHE_ENTRIES = 256;
+const toolDetailPreviewCache: Map<string, string> = new Map();
+
+function compactFallbackToolDetail(text: string): string {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= MAX_TOOL_DETAIL_FALLBACK_LEN) {
+    return collapsed;
+  }
+  return `${collapsed.slice(0, MAX_TOOL_DETAIL_FALLBACK_LEN - 1)}…`;
+}
+
 function extractJsonFieldsForPreview(jsonText: string): Map<string, string> {
   const fields: Map<string, string> = new Map();
-  try {
-    const parsed: Object = JSON.parse(jsonText) as Object;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const rec = parsed as Record<string, Object>;
-      const keys = Object.keys(rec);
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        const v = rec[k];
-        if (typeof v === 'string') {
-          const clean = v.replace(/\s+/g, ' ').trim();
-          if (clean) {
-            fields.set(k.toLowerCase(), clean);
+  const bounded = jsonText.length > MAX_TOOL_DETAIL_SCAN_LEN
+    ? jsonText.slice(0, MAX_TOOL_DETAIL_SCAN_LEN)
+    : jsonText;
+  if (jsonText.length <= MAX_TOOL_DETAIL_SCAN_LEN) {
+    try {
+      const parsed: Object = JSON.parse(bounded) as Object;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, Object>;
+        const keys = Object.keys(rec);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          const v = rec[k];
+          if (typeof v === 'string') {
+            const clean = v.replace(/\s+/g, ' ').trim();
+            if (clean) {
+              fields.set(k.toLowerCase(), clean);
+            }
+          } else if (typeof v === 'number' || typeof v === 'boolean') {
+            fields.set(k.toLowerCase(), String(v));
           }
-        } else if (typeof v === 'number' || typeof v === 'boolean') {
-          fields.set(k.toLowerCase(), String(v));
         }
+        return fields;
       }
-      return fields;
+    } catch {
+      // Truncated JSON preview from host: extract key/value pairs best-effort.
     }
-  } catch {
-    // Truncated JSON preview from host: extract key/value pairs best-effort.
   }
 
   const stringPairRe = /"([A-Za-z0-9_.-]+)"\s*:\s*"((?:\\.|[^"\\])*)(?:"|$)/g;
-  let strMatch: RegExpExecArray | null = stringPairRe.exec(jsonText);
+  let strMatch: RegExpExecArray | null = stringPairRe.exec(bounded);
   while (strMatch !== null) {
     const key = strMatch[1].toLowerCase();
     const val = unescapeJsonPreviewString(strMatch[2]);
     if (val && !fields.has(key)) {
       fields.set(key, val);
     }
-    strMatch = stringPairRe.exec(jsonText);
+    strMatch = stringPairRe.exec(bounded);
   }
 
   const scalarPairRe = /"([A-Za-z0-9_.-]+)"\s*:\s*(-?\d+(?:\.\d+)?|true|false)\b/g;
-  let numMatch: RegExpExecArray | null = scalarPairRe.exec(jsonText);
+  let numMatch: RegExpExecArray | null = scalarPairRe.exec(bounded);
   while (numMatch !== null) {
     const key = numMatch[1].toLowerCase();
     if (!fields.has(key)) {
       fields.set(key, numMatch[2]);
     }
-    numMatch = scalarPairRe.exec(jsonText);
+    numMatch = scalarPairRe.exec(bounded);
   }
 
   return fields;
@@ -208,7 +226,7 @@ function compactPathPreview(pathVal: string): string {
   return idx >= 0 && idx < normalized.length - 1 ? normalized.slice(idx + 1) : pathVal;
 }
 
-export function formatReadableToolDetail(text: string): string {
+function computeReadableToolDetail(text: string): string {
   let toolPrefix = '';
   let jsonBody = text;
   const prefixMatch = /^([A-Za-z0-9_.-]{1,48}):\s*([{\[][\s\S]*)$/.exec(text);
@@ -221,7 +239,7 @@ export function formatReadableToolDetail(text: string): string {
 
   const fields = extractJsonFieldsForPreview(jsonBody);
   if (fields.size === 0) {
-    return toolPrefix || text;
+    return compactFallbackToolDetail(text);
   }
 
   const parts: string[] = [];
@@ -262,12 +280,33 @@ export function formatReadableToolDetail(text: string): string {
 
   const summary = parts.join(' · ');
   if (!summary) {
-    return toolPrefix || text;
+    return compactFallbackToolDetail(text);
   }
   if (!toolPrefix) {
     return summary;
   }
   return parts.length > 1 ? `${toolPrefix} · ${summary}` : `${toolPrefix}: ${summary}`;
+}
+
+export function formatReadableToolDetail(text: string): string {
+  if (!text) {
+    return text;
+  }
+  const cached = toolDetailPreviewCache.get(text);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const formatted = computeReadableToolDetail(text);
+  if (text.length <= MAX_TOOL_DETAIL_SCAN_LEN * 2) {
+    if (toolDetailPreviewCache.size >= MAX_TOOL_DETAIL_CACHE_ENTRIES) {
+      const oldest = toolDetailPreviewCache.keys().next().value as string | undefined;
+      if (oldest !== undefined) {
+        toolDetailPreviewCache.delete(oldest);
+      }
+    }
+    toolDetailPreviewCache.set(text, formatted);
+  }
+  return formatted;
 }
 
 /**

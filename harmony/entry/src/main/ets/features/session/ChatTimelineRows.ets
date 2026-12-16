@@ -41,7 +41,8 @@ import {
   getExpandedToolItemKeys,
   isToolRunExpanded,
   setToolRunExpanded,
-  toggleExpandedToolItemKey
+  toggleExpandedToolItemKey,
+  ToolRunLiveState
 } from './chat-turn-collapse';
 
 const TRANSCRIPT_CHEVRON_SIZE: number = 14;
@@ -701,6 +702,7 @@ function latestToolPreview(tools: readonly ChatToolItem[]): string {
 @ComponentV2
 export struct ChatToolRunCardView {
   @Param runKey: string = '';
+  @Param runState: ToolRunLiveState | null = null;
   @Param tools: ChatToolItem[] = [];
   @Param live: boolean = false;
   @Param isZh: boolean = false;
@@ -715,12 +717,27 @@ export struct ChatToolRunCardView {
     this.expandedToolKeys = getExpandedToolItemKeys(this.runKey);
   }
 
+  @Monitor('runKey')
+  onRunKeyChanged(): void {
+    this.expanded = isToolRunExpanded(this.runKey);
+    this.expandedToolKeys = getExpandedToolItemKeys(this.runKey);
+  }
+
+  private currentTools(): ChatToolItem[] {
+    if (this.runState !== null) {
+      const _rev = this.runState.revision;
+      return _rev >= 0 ? this.runState.tools : this.runState.tools;
+    }
+    return this.tools;
+  }
+
   private isRunLive(): boolean {
-    if (this.live) {
+    if (this.runState !== null ? this.runState.live : this.live) {
       return true;
     }
-    for (let i = 0; i < this.tools.length; i++) {
-      if (this.tools[i].state === 'running') {
+    const items = this.currentTools();
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].state === 'running') {
         return true;
       }
     }
@@ -741,15 +758,15 @@ export struct ChatToolRunCardView {
   }
 
   private headerSentence(): string {
-    return formatToolRunSentence(this.tools, this.isRunLive(), this.isZh);
+    return formatToolRunSentence(this.currentTools(), this.isRunLive(), this.isZh);
   }
 
   private failedCount(): number {
-    return countFailedTools(this.tools);
+    return countFailedTools(this.currentTools());
   }
 
   private latestPreview(): string {
-    return this.maskText(latestToolPreview(this.tools));
+    return this.maskText(latestToolPreview(this.currentTools()));
   }
 
   @Builder
@@ -917,7 +934,7 @@ export struct ChatToolRunCardView {
         if (this.isRunLive()) {
           OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
         } else {
-          SymbolGlyph(toolCategorySymbol(primaryToolRunCategory(this.tools)))
+          SymbolGlyph(toolCategorySymbol(primaryToolRunCategory(this.currentTools())))
             .fontSize(OrcaIconSize.SM)
             .fontColor([this.failedCount() > 0 ? $r('app.color.orca_destructive') : $r('app.color.orca_muted')])
         }
@@ -988,9 +1005,9 @@ export struct ChatToolRunCardView {
       if (this.expanded) {
         Scroll() {
           Column({ space: OrcaSpacing.XSM }) {
-            ForEach(this.tools, (tool: ChatToolItem, idx: number) => {
+            ForEach(this.currentTools(), (tool: ChatToolItem, idx: number) => {
               this.memberToolLine(tool, idx)
-            }, (tool: ChatToolItem, idx: number) => `${this.runKey}:${tool.callId || idx}:${tool.state}:${tool.isError ? 1 : 0}:${tool.output.length}:${tool.summary.length}`)
+            }, (tool: ChatToolItem, idx: number) => `${this.runKey}:${tool.callId || idx}:${tool.state}:${tool.isError ? 1 : 0}:${tool.durationMs}:${tool.summary.length}:${tool.inputDetail.length}:${tool.output.length}`)
           }
           .width('100%')
           .padding({ left: 10, top: 2, bottom: 2 })
@@ -1015,6 +1032,7 @@ export struct ChatToolRunCardView {
 @ComponentV2
 export struct ChatToolRunRowView {
   @Param runKey: string = '';
+  @Param runState: ToolRunLiveState | null = null;
   @Param tools: ChatToolItem[] = [];
   @Param live: boolean = false;
   @Param breakpoint: BreakpointType = 'sm';
@@ -1022,6 +1040,9 @@ export struct ChatToolRunRowView {
   @Param isFirstUnread: boolean = false;
   @Param activeBot: HomeRow | null = null;
   @Param sessionAgent: string = '';
+  @Param agentFromName: string = '';
+  @Param subagentOwner: string = '';
+  @Param messageCategory: ChatMessageCategory | undefined = undefined;
   @Param showSenderHeader: boolean = true;
   @Param isContinuation: boolean = false;
   @Param isZh: boolean = false;
@@ -1034,11 +1055,27 @@ export struct ChatToolRunRowView {
         chatUnreadBadgeDivider(this.breakpoint)
       }
       Column({ space: OrcaSpacing.SM }) {
-        if (this.showSenderHeader && hasAssistantSenderHeader(this.activeBot, this.sessionAgent, '', undefined, '')) {
-          chatAssistantSenderHeader(this.activeBot, this.sessionAgent, '', undefined, '')
+        if (
+          this.showSenderHeader &&
+          hasAssistantSenderHeader(
+            this.activeBot,
+            this.sessionAgent,
+            this.agentFromName,
+            this.messageCategory,
+            this.subagentOwner
+          )
+        ) {
+          chatAssistantSenderHeader(
+            this.activeBot,
+            this.sessionAgent,
+            this.agentFromName,
+            this.messageCategory,
+            this.subagentOwner
+          )
         }
         ChatToolRunCardView({
           runKey: this.runKey,
+          runState: this.runState,
           tools: this.tools,
           live: this.live,
           isZh: this.isZh,

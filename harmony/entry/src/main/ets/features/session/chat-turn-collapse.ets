@@ -1,6 +1,27 @@
-import { ChatRow, ChatToolItem } from '../../application/chat-transcript';
+import { ChatMessageCategory, ChatRow, ChatToolItem } from '../../application/chat-transcript';
 
 export type ChatTimelineEntryKind = 'row' | 'turnSummary' | 'toolRun';
+
+@ObservedV2
+export class ToolRunLiveState {
+  @Trace tools: ChatToolItem[] = [];
+  @Trace live: boolean = false;
+  @Trace revision: number = 0;
+
+  constructor(tools: ChatToolItem[] = [], live: boolean = false) {
+    this.tools = tools;
+    this.live = live;
+  }
+
+  sync(nextTools: ChatToolItem[], nextLive: boolean): void {
+    if (this.live === nextLive && toolItemsEqual(this.tools, nextTools)) {
+      return;
+    }
+    this.tools = nextTools;
+    this.live = nextLive;
+    this.revision++;
+  }
+}
 
 export interface ChatTimelineEntry {
   kind: ChatTimelineEntryKind;
@@ -9,7 +30,11 @@ export interface ChatTimelineEntry {
   row?: ChatRow;
   tools?: ChatToolItem[];
   toolRunLive?: boolean;
+  toolRunState?: ToolRunLiveState;
   senderKey?: string;
+  agentFromName?: string;
+  subagentOwner?: string;
+  messageCategory?: ChatMessageCategory;
   hideInlineWorkParts: boolean;
   suppressInlineWorkSummary: boolean;
   expanded: boolean;
@@ -46,6 +71,48 @@ const fullMessageChats: Set<string> = new Set();
 const expandedTurnsByChat: Map<string, Set<string>> = new Map();
 const expandedToolRuns: Set<string> = new Set();
 const expandedToolItemsByRun: Map<string, Set<string>> = new Map();
+const toolRunLiveStateByKey: Map<string, ToolRunLiveState> = new Map();
+
+function toolItemsEqual(a: ChatToolItem[], b: ChatToolItem[]): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].callId !== b[i].callId ||
+      a[i].name !== b[i].name ||
+      a[i].state !== b[i].state ||
+      a[i].summary !== b[i].summary ||
+      a[i].isError !== b[i].isError ||
+      a[i].durationMs !== b[i].durationMs ||
+      a[i].output !== b[i].output ||
+      a[i].inputDetail !== b[i].inputDetail
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function syncToolRunLiveState(runKey: string, tools: ChatToolItem[], live: boolean): ToolRunLiveState {
+  const existing = toolRunLiveStateByKey.get(runKey);
+  if (existing) {
+    existing.sync(tools, live);
+    return existing;
+  }
+  if (toolRunLiveStateByKey.size >= MAX_TRACKED_TOOL_RUNS) {
+    const oldest = toolRunLiveStateByKey.keys().next().value as string | undefined;
+    if (oldest !== undefined) {
+      toolRunLiveStateByKey.delete(oldest);
+    }
+  }
+  const created = new ToolRunLiveState(tools, live);
+  toolRunLiveStateByKey.set(runKey, created);
+  return created;
+}
 
 export function isToolRunExpanded(runKey: string): boolean {
   return runKey.length > 0 && expandedToolRuns.has(runKey);
@@ -351,6 +418,9 @@ function appendGroupedRows(
   let runTools: ChatToolItem[] = [];
   let runStartKey = '';
   let runSenderKey = '';
+  let runAgentFromName = '';
+  let runSubagentOwner = '';
+  let runMessageCategory: ChatMessageCategory | undefined = undefined;
   let runLive = false;
   let runDurationMs = 0;
   let runFirstUnread = false;
@@ -360,13 +430,19 @@ function appendGroupedRows(
     if (runTools.length === 0) {
       return;
     }
+    const entryKey = `toolRun:${turnKey}:${runStartKey}`;
+    const runState = syncToolRunLiveState(entryKey, runTools, runLive);
     entries.push({
       kind: 'toolRun',
-      entryKey: `toolRun:${turnKey}:${runStartKey}`,
+      entryKey: entryKey,
       turnKey: turnKey,
       tools: runTools,
       toolRunLive: runLive,
+      toolRunState: runState,
       senderKey: runSenderKey || 'session-bot',
+      agentFromName: runAgentFromName || undefined,
+      subagentOwner: runSubagentOwner || undefined,
+      messageCategory: runMessageCategory,
       hideInlineWorkParts: false,
       suppressInlineWorkSummary: suppressInlineWorkSummary,
       expanded: false,
@@ -381,6 +457,9 @@ function appendGroupedRows(
     runTools = [];
     runStartKey = '';
     runSenderKey = '';
+    runAgentFromName = '';
+    runSubagentOwner = '';
+    runMessageCategory = undefined;
     runLive = false;
     runDurationMs = 0;
     runFirstUnread = false;
@@ -397,6 +476,9 @@ function appendGroupedRows(
       if (runTools.length === 0) {
         runStartKey = row.id || `r${baseIndex + rIdx}`;
         runSenderKey = rowSenderKey;
+        runAgentFromName = row.agentFromName ?? '';
+        runSubagentOwner = row.subagentOwner ?? '';
+        runMessageCategory = row.messageCategory;
       }
       if (row.timestampMs !== undefined && row.timestampMs > 0) {
         runTimestampMs = row.timestampMs;
@@ -825,28 +907,16 @@ export function timelineEntryEquals(
     return true;
   }
   if (a.kind === 'toolRun') {
-    if (a.toolRunLive !== b.toolRunLive) {
+    if (
+      a.toolRunLive !== b.toolRunLive ||
+      a.senderKey !== b.senderKey ||
+      a.agentFromName !== b.agentFromName ||
+      a.subagentOwner !== b.subagentOwner ||
+      a.messageCategory !== b.messageCategory
+    ) {
       return false;
     }
-    const ta = a.tools ?? [];
-    const tb = b.tools ?? [];
-    if (ta.length !== tb.length) {
-      return false;
-    }
-    for (let i = 0; i < ta.length; i++) {
-      if (
-        ta[i].callId !== tb[i].callId ||
-        ta[i].name !== tb[i].name ||
-        ta[i].state !== tb[i].state ||
-        ta[i].summary !== tb[i].summary ||
-        ta[i].isError !== tb[i].isError ||
-        ta[i].output.length !== tb[i].output.length ||
-        ta[i].inputDetail.length !== tb[i].inputDetail.length
-      ) {
-        return false;
-      }
-    }
-    return true;
+    return toolItemsEqual(a.tools ?? [], b.tools ?? []);
   }
   if (!a.row || !b.row) {
     return a.row === b.row;
