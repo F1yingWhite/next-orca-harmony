@@ -346,7 +346,18 @@ export struct SessionHeaderBar {
     return this.hasPairedTab ? !this.isTerminalSession : this.canContinueInTerminal || this.chatMode;
   }
 
+  private surfaceButtonText(): string {
+    if (this.hasPairedTab) {
+      return this.isTerminalSession ? t('session.screen.originalChat') : t('session.screen.tuiBranch');
+    }
+    return this.canContinueInTerminal ? t('session.screen.continueInTui') :
+      (this.surfaceTargetsTerminal() ? 'TUI' : t('terminal.hub.chat'));
+  }
+
   private surfaceLabel(): string {
+    if (this.hasPairedTab) {
+      return this.surfaceButtonText();
+    }
     if (!this.hasPairedTab && this.canContinueInTerminal) {
       return t('session.screen.continueInTui');
     }
@@ -564,7 +575,7 @@ export struct SessionHeaderBar {
                 SymbolGlyph(this.surfaceTargetsTerminal() ? OrcaIcons.TUI : OrcaIcons.CHAT)
                   .fontSize(OrcaIconSize.MD)
                   .fontColor([$r('app.color.orca_button_secondary_fg')])
-                Text(this.surfaceTargetsTerminal() ? 'TUI' : t('terminal.hub.chat'))
+                Text(this.surfaceButtonText())
                   .fontSize($r('app.float.orca_buttoncompact_size'))
                   .fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.orca_button_secondary_fg'))

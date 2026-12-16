@@ -1886,6 +1886,7 @@ export type HarmonyI18nKey =
   | "session.screen.nextPanel"
   | "session.screen.notSentTo"
   | "session.screen.nothingToReport"
+  | "session.screen.originalChat"
   | "session.screen.panelAuto"
   | "session.screen.panelHistory"
   | "session.screen.panelItems"
@@ -1933,7 +1934,10 @@ export type HarmonyI18nKey =
   | "session.screen.toolError"
   | "session.screen.toolInput"
   | "session.screen.toolOutput"
+  | "session.screen.transcriptPending"
   | "session.screen.triggerAndEvent"
+  | "session.screen.tuiBranch"
+  | "session.screen.tuiBranchCreated"
   | "session.screen.turnSummarySteps_one"
   | "session.screen.turnSummarySteps_other"
   | "session.screen.turnSummaryTools_one"
@@ -4667,7 +4671,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.screen.confirmCloseOtherTabs_one": "Close {{count}} other tab?",
   "session.screen.confirmCloseOtherTabs_other": "Close {{count}} other tabs?",
   "session.screen.continueInChat": "Continue in Chat",
-  "session.screen.continueInTui": "Continue in TUI",
+  "session.screen.continueInTui": "Fork TUI",
   "session.screen.copiedTerminalText": "Copied terminal text",
   "session.screen.copy": "Copy",
   "session.screen.customAnswerPlaceholder": "Or type your own answer…",
@@ -4687,6 +4691,7 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.screen.nextPanel": "Next panel",
   "session.screen.notSentTo": "Not sent to {{name}}",
   "session.screen.nothingToReport": "Nothing to report",
+  "session.screen.originalChat": "Original chat",
   "session.screen.panelAuto": "Auto",
   "session.screen.panelHistory": "History",
   "session.screen.panelItems": "Items",
@@ -4734,7 +4739,10 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "session.screen.toolError": "Error",
   "session.screen.toolInput": "Input",
   "session.screen.toolOutput": "Output",
+  "session.screen.transcriptPending": "Transcript unavailable. Returned to the terminal. Tap Chat to retry later.",
   "session.screen.triggerAndEvent": "Trigger & Event",
+  "session.screen.tuiBranch": "TUI branch",
+  "session.screen.tuiBranchCreated": "TUI branch created. New messages stay separate from the original chat.",
   "session.screen.turnSummarySteps_one": "{{count}} intermediate step",
   "session.screen.turnSummarySteps_other": "{{count}} intermediate steps",
   "session.screen.turnSummaryTools_one": "{{count}} tool call",

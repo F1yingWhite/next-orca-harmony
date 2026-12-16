@@ -337,6 +337,8 @@ export struct SessionScreen {
   private phoneRows: number = 24;
   private terminalRevision: number = 0;
   private railTimer: number = -1;
+  private tabReadRevision: number = 0;
+  private displayReadRevision: number = 0;
   private railRevision: number = 0;
   private resumeMutations: Map<string, string> = new Map();
   private composerSelStart: number = -1;
@@ -401,9 +403,7 @@ export struct SessionScreen {
         false
       );
       void this.readTerminalState(session);
-      if (this.store.smartRail) {
-        this.scheduleRailRefresh();
-      }
+      this.scheduleRailRefresh();
     }
     const activeBot = this.resolvedActiveBot();
     const hostId = this.store.currentHost?.id ?? '';
@@ -447,6 +447,8 @@ export struct SessionScreen {
   }
 
   aboutToDisappear(): void {
+    this.tabReadRevision++;
+    this.displayReadRevision++;
     this.railRevision++;
     clearTimeout(this.railTimer);
     if (this.searchDebounceTimer >= 0) {
@@ -1527,6 +1529,8 @@ export struct SessionScreen {
     if (index === 0) {
       this.historyError = '';
       void this.runTerminalAction('history');
+    } else if (index === 1 && hostId && this.store.currentSession) {
+      void this.refreshSessionTabs(this.store.currentSession, hostId);
     } else if (index === 2) {
       this.quickCommandError = '';
       void this.runTerminalAction('quick');
@@ -1686,7 +1690,7 @@ export struct SessionScreen {
   @Computed
   private get railTarget(): string {
     const session = this.store.currentSession;
-    if (!session?.terminal || this.store.chatMode || !this.isAppForeground || (!this.store.smartRail && !this.moreKeysOpen)) {
+    if (!session?.terminal || this.store.chatMode || !this.isAppForeground || (!this.store.smartRail && !this.moreKeysOpen && !!session.providerId && !!this.chatAction)) {
       return '';
     }
     return this.trackedSessionKey + '|' + session.terminal;
@@ -1713,25 +1717,44 @@ export struct SessionScreen {
 
   private async refreshRail(session: SessionTab, hostId: string): Promise<void> {
     const revision = this.railRevision;
-    const client = this.transportClient(hostId);
-    if (!client || !this.isRailTarget(session, hostId)) {
-      return;
-    }
-    try {
-      const tabs = await loadSessions(client, this.store.selectedWorkspace);
-      if (revision !== this.railRevision || !this.isRailTarget(session, hostId)) {
-        return;
-      }
-      const latest = tabs.find((tab: SessionTab) => tab.terminal === session.terminal && tab.id === session.id);
-      if (latest) {
-        this.store.currentSession = latest;
-        this.store.notify();
-      }
-    } catch {
-      // Ignore background rail poll failure
+    if (this.isRailTarget(session, hostId)) {
+      await this.refreshSessionTabs(session, hostId, revision);
     }
     if (revision === this.railRevision && this.isRailTarget(session, hostId)) {
       this.scheduleRailRefresh();
+    }
+  }
+
+  private async refreshSessionTabs(session: SessionTab, hostId: string, poll?: number): Promise<void> {
+    const client = this.transportClient(hostId);
+    const workspace = this.store.selectedWorkspace;
+    if (!client || !workspace) {
+      return;
+    }
+    const request = ++this.tabReadRevision;
+    const previous = this.store.sessions;
+    try {
+      const tabs = await loadSessions(client, workspace);
+      const current = this.store.currentSession;
+      if (request !== this.tabReadRevision || (poll !== undefined && poll !== this.railRevision) ||
+        this.store.currentHost?.id !== hostId || this.store.selectedWorkspace !== workspace ||
+        this.store.sessions !== previous || current?.id !== session.id || current.terminal !== session.terminal ||
+        current.providerId !== session.providerId) {
+        return;
+      }
+      this.store.sessions = tabs;
+      const latest = tabs.find((tab: SessionTab) => tab.terminal === session.terminal && tab.id === session.id);
+      if (latest && session.terminal && !this.store.chatMode && (latest.providerId || !session.providerId)) {
+        this.store.currentSession = latest;
+        if (latest.providerId !== session.providerId || latest.transcriptPath !== session.transcriptPath ||
+          latest.agent !== session.agent || (!this.chatAction && !!latest.providerId)) {
+          this.chatAction = '';
+          void this.readTerminalState(latest);
+        }
+      }
+      this.store.notify();
+    } catch {
+      // Keep the last successful list while the host reconnects.
     }
   }
 
@@ -1741,11 +1764,13 @@ export struct SessionScreen {
     if (!host || !client || !tab.terminal) {
       return;
     }
+    const request = ++this.displayReadRevision;
     const revision = this.terminalRevision;
     const caps = this.store.service?.capabilities.get(host.id) ?? [];
     try {
       const state = await readTerminalDisplayState(client, tab, this.store.selectedWorkspace, caps);
-      if (revision !== this.terminalRevision || this.store.currentSession?.terminal !== tab.terminal ||
+      if (request !== this.displayReadRevision || revision !== this.terminalRevision ||
+        this.store.currentSession?.terminal !== tab.terminal || this.store.currentSession?.providerId !== tab.providerId ||
         this.store.currentHost?.id !== host.id) {
         return;
       }
@@ -2553,6 +2578,7 @@ export struct SessionScreen {
         this.chatAction = '';
         this.store.prepareSession(fork);
         void this.readTerminalState(fork);
+        this.store.setBanner(t('session.screen.tuiBranchCreated'), false);
         return;
       }
       const next = nextSession

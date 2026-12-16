@@ -158,6 +158,9 @@ struct OrcaWidgetCard {
   }
 
   private focusCanCancel(index: number): boolean {
+    if (this.activeAgents <= 0) {
+      return false;
+    }
     if (index === 0) {
       return this.item0CanCancel && this.item0Tone === 'running';
     }
@@ -250,32 +253,45 @@ struct OrcaWidgetCard {
     return $r('app.color.orca_translucent_fill');
   }
 
+  private focusTitle(index: number): string {
+    return index === 0 ? this.item0Title : (index === 1 ? this.item1Title :
+      (index === 2 ? this.item2Title : this.item3Title));
+  }
+
+  private focusSubtitle(index: number): string {
+    return index === 0 ? this.item0Subtitle : (index === 1 ? this.item1Subtitle :
+      (index === 2 ? this.item2Subtitle : this.item3Subtitle));
+  }
+
+  private focusTone(index: number): string {
+    return index === 0 ? this.item0Tone : (index === 1 ? this.item1Tone :
+      (index === 2 ? this.item2Tone : this.item3Tone));
+  }
+
+  private focusBadge(index: number): string {
+    return index === 0 ? this.item0Badge : (index === 1 ? this.item1Badge :
+      (index === 2 ? this.item2Badge : this.item3Badge));
+  }
+
+  // Builder value arguments are snapshots. Read changing LocalStorage props inside the row.
   @Builder
-  private focusRow(
-    index: number,
-    rowTitle: string,
-    rowSubtitle: string,
-    rowTone: string,
-    rowBadge: string,
-    showStopAction: boolean = false,
-    fillHeight: boolean = true
-  ) {
+  private focusRow(index: number, large: boolean = false) {
     Row({ space: 10 }) {
       Column()
         .width(6)
         .height(6)
         .borderRadius(3)
-        .backgroundColor(this.toneDotColor(rowTone))
+        .backgroundColor(this.toneDotColor(this.focusTone(index)))
 
       Column({ space: 2 }) {
-        Text(rowTitle)
+        Text(this.focusTitle(index))
           .fontSize(WIDGET_ITEM_TITLE_FP)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.orca_foreground'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (rowSubtitle) {
-          Text(rowSubtitle)
+        if (this.focusSubtitle(index)) {
+          Text(this.focusSubtitle(index))
             .fontSize(WIDGET_BODY_FP)
             .fontColor($r('app.color.orca_muted'))
             .maxLines(1)
@@ -285,7 +301,7 @@ struct OrcaWidgetCard {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      if (showStopAction && rowTone === 'running') {
+      if (large && this.focusCanCancel(index)) {
         Row({ space: 4 }) {
           SymbolGlyph($r('sys.symbol.square_fill'))
             .fontSize(8)
@@ -304,11 +320,11 @@ struct OrcaWidgetCard {
         .onClick(() => {
           this.requestCancelAgentTurn(index);
         })
-      } else if (rowBadge) {
-        Text(rowBadge)
+      } else if (this.focusBadge(index)) {
+        Text(this.focusBadge(index))
           .fontSize(WIDGET_MICRO_FP)
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.toneBadgeFg(rowTone))
+          .fontColor(this.toneBadgeFg(this.focusTone(index)))
           .maxLines(1)
       }
 
@@ -317,11 +333,11 @@ struct OrcaWidgetCard {
         .fontColor([$r('app.color.orca_text_tertiary')])
     }
     .width('100%')
-    .layoutWeight(fillHeight ? 1 : 0)
-    .constraintSize(fillHeight ? { minHeight: 44 } : { minHeight: 54, maxHeight: 58 })
+    .layoutWeight((!large || this.itemCount >= 3) ? 1 : 0)
+    .constraintSize((!large || this.itemCount >= 3) ? { minHeight: 44 } : { minHeight: 54, maxHeight: 58 })
     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
     .borderRadius(12)
-    .backgroundColor(this.toneSurfaceBg(rowTone))
+    .backgroundColor(this.toneSurfaceBg(this.focusTone(index)))
     .border({ width: 0.5, color: $r('app.color.orca_border') })
     .alignItems(VerticalAlign.Center)
     .onClick(() => {
@@ -491,9 +507,9 @@ struct OrcaWidgetCard {
 
       if (this.itemCount > 0 && this.item0Title) {
         Column({ space: 7 }) {
-          this.focusRow(0, this.item0Title, this.item0Subtitle, this.item0Tone, this.item0Badge)
+          this.focusRow(0)
           if (this.itemCount > 1 && this.item1Title) {
-            this.focusRow(1, this.item1Title, this.item1Subtitle, this.item1Tone, this.item1Badge)
+            this.focusRow(1)
           }
         }
         .width('100%')
@@ -677,47 +693,15 @@ struct OrcaWidgetCard {
       // Main body: up to 4 focus rows with inline Stop on running Agent rows
       if (this.itemCount > 0 && this.item0Title) {
         Column({ space: 7 }) {
-          this.focusRow(
-            0,
-            this.item0Title,
-            this.item0Subtitle,
-            this.item0Tone,
-            this.item0Badge,
-            this.item0CanCancel,
-            this.itemCount >= 3
-          )
+          this.focusRow(0, true)
           if (this.itemCount > 1 && this.item1Title) {
-            this.focusRow(
-              1,
-              this.item1Title,
-              this.item1Subtitle,
-              this.item1Tone,
-              this.item1Badge,
-              this.item1CanCancel,
-              this.itemCount >= 3
-            )
+            this.focusRow(1, true)
           }
           if (this.itemCount > 2 && this.item2Title) {
-            this.focusRow(
-              2,
-              this.item2Title,
-              this.item2Subtitle,
-              this.item2Tone,
-              this.item2Badge,
-              this.item2CanCancel,
-              this.itemCount >= 3
-            )
+            this.focusRow(2, true)
           }
           if (this.itemCount > 3 && this.item3Title) {
-            this.focusRow(
-              3,
-              this.item3Title,
-              this.item3Subtitle,
-              this.item3Tone,
-              this.item3Badge,
-              this.item3CanCancel,
-              this.itemCount >= 3
-            )
+            this.focusRow(3, true)
           }
           if (this.itemCount < 3) {
             Blank()

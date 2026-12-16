@@ -71,7 +71,7 @@ import {
 } from '../platform/contracts';
 import { appLog } from '../platform/diagnostic-log-service';
 import { PairingOffer } from '../security/pairing-codec';
-import { CalmConnectionStateTracker } from '../transport/calm-connection-state';
+import { CalmConnectionStateTracker, needsConnectionUpdate } from '../transport/calm-connection-state';
 import { ConnectionState } from '../transport/direct-transport';
 import { appLifecycleBus } from '../transport/network-monitor';
 import { ConnectionPath, ConnectionPreference } from '../transport/transport-types';
@@ -337,6 +337,7 @@ export class AppStore {
     }
   );
   private appInForeground: boolean = true;
+  private widgetBackgroundHosts: string[] = [];
   private currentNavDepth: number = 0;
   private liveSyncTimer: number = -1;
   private liveSyncInFlight: boolean = false;
@@ -1531,6 +1532,17 @@ export class AppStore {
     if (kits) {
       this.service.attachPushController(kits.push);
       kits.setWidgetRefreshHandler(async () => {
+        const service = this.service;
+        if (service && !isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+          const targets = new Set<string>(this.connectedIds.concat(this.widgetBackgroundHosts));
+          await Promise.allSettled(Array.from(targets).map(async (hostId: string): Promise<void> => {
+            await service.refreshWidgetHost(hostId);
+            if (this.connectedIds.includes(hostId)) {
+              await this.feedStore.loadFeedBots(hostId, true);
+            }
+          }));
+          this.feedStore.refreshActiveFeed();
+        }
         await this.feedStore.syncFormWidgetStatus(true);
       });
     }
@@ -1618,9 +1630,8 @@ export class AppStore {
       if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
         return;
       }
-      const prevPresented = this.calmConnectionTracker.getPresentedState(hostId);
       const presented = this.calmConnectionTracker.update(hostId, rawState);
-      if (presented !== prevPresented || (presented === 'connected' && !this.connectedIds.includes(hostId))) {
+      if (needsConnectionUpdate(presented, this.hostStates.get(hostId), this.connectedIds.includes(hostId))) {
         this.applyPresentedHostState(hostId, presented);
       } else if (rawState === 'connected' && this.currentHost?.id === hostId) {
         this.bannerMessage = '';
@@ -1628,11 +1639,13 @@ export class AppStore {
       }
     };
 
-    this.service.onWorkspaces = (hostId: string, workspaces: Workspace[]) => {
+    this.service.onWorkspaces = (hostId: string, workspaces: Workspace[], installationId: string) => {
       if (isDemoModeEffective(this.settingsState.demoModeEnabled) && !isDemoShowcaseHostId(hostId)) {
         return;
       }
+      this.catalogStore.hostInstallations.set(hostId, installationId);
       this.hostCatalogs.set(hostId, workspaces);
+      this.catalogStore.refreshCurrentCatalog();
       this.hostOfflineSince.delete(hostId);
       void this.feedStore.loadFeedBots(hostId, false);
       if (!this.hostUiMap.has(hostId)) {
@@ -1644,10 +1657,7 @@ export class AppStore {
       this.catalogStore.scheduleCatalogCacheSave(this.feedAgents);
       this.scheduleLiveSync();
       if (this.currentHost?.id === hostId) {
-        const merged = this.catalogStore.mergedHostWorkspaces(hostId);
-        this.workspaces = merged;
-        this.sessionStore.syncWorkspaceChatTitle(merged);
-        this.updateComputerCards();
+        this.sessionStore.syncWorkspaceChatTitle(this.workspaces);
         this.notify('all');
       } else {
         this.notify('home');
@@ -1721,6 +1731,7 @@ export class AppStore {
 
     this.appInForeground = appLifecycleBus.isForeground();
     this.unsubscribeLifecycle = appLifecycleBus.subscribe((fg: boolean) => {
+      this.widgetBackgroundHosts = fg ? [] : this.connectedIds.slice();
       this.appInForeground = fg;
       this.calmConnectionTracker.onLifecycleChanged();
       if (!fg) {
@@ -1930,6 +1941,7 @@ export class AppStore {
         this.sessionStore.stopWorkerCards();
       }
     }
+    this.catalogStore.refreshCurrentCatalog();
     this.refreshActiveFeed();
     this.refreshAgentCatalog();
     this.refreshWorkspacesTab();
@@ -3316,7 +3328,7 @@ export class AppStore {
     const cleanHostId = hostId.trim();
     const cleanWorktreeId = worktreeId.trim();
     const cleanPaneKey = paneKey.trim();
-    if (!cleanHostId || (!cleanWorktreeId && !cleanPaneKey)) {
+    if (!cleanHostId || !cleanWorktreeId || !cleanPaneKey) {
       return false;
     }
 
@@ -3324,21 +3336,13 @@ export class AppStore {
     try {
       if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(cleanHostId)) {
         cancelled = true;
-      } else if (
-        this.catalogStore.currentHost?.id === cleanHostId &&
-        this.sessionStore.currentSession &&
-        ((cleanPaneKey && this.sessionStore.currentSession.paneKey === cleanPaneKey) ||
-          (cleanWorktreeId && this.catalogStore.selectedWorkspace === cleanWorktreeId && !cleanPaneKey))
-      ) {
-        cancelled = await this.sessionStore.cancelActiveTurn();
-      } else if (this.service && cleanWorktreeId) {
+      } else if (this.service) {
         const client = this.service.client(cleanHostId);
         if (client.isAuthenticated()) {
           const tabs = await loadSessions(client, cleanWorktreeId);
-          const matched = tabs.find((tab: SessionTab) =>
-            cleanPaneKey ? (tab.paneKey === cleanPaneKey || tab.id === cleanPaneKey) : !tab.terminal
-          );
-          if (matched) {
+          const matched = tabs.find((tab: SessionTab) => tab.paneKey === cleanPaneKey);
+          if (matched && (matched.status === 'working' || matched.status === 'monitoring' ||
+            matched.status === 'running' || matched.status === 'streaming')) {
             if (matched.terminal) {
               const result = await this.commands.sendApproval(
                 client,

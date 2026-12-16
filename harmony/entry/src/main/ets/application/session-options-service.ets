@@ -1717,8 +1717,13 @@ export async function readTerminalDisplayState(
   capabilities: string[]
 ): Promise<TerminalDisplayState> {
   const subject: Record<string, Object> = { 'terminal': tab.terminal };
-  const result = readResult(await client.request('terminal.getDisplayMode', subject));
-  const terminalMode = typeof result['mode'] === 'string' ? String(result['mode']) : '';
+  let terminalMode = '';
+  try {
+    const result = readResult(await client.request('terminal.getDisplayMode', subject));
+    terminalMode = typeof result['mode'] === 'string' ? String(result['mode']) : '';
+  } catch {
+    // Display mode support is independent of transcript access.
+  }
   const readable = await terminalTranscriptReadable(
     (method: string, params?: Object) => client.request(method, params),
     selectedWorkspace
@@ -1726,9 +1731,13 @@ export async function readTerminalDisplayState(
   const chatAction = terminalChatAction(tab.raw, capabilities, readable);
   let workerKept = false;
   if (capabilities.includes('orchestration.worker-keep-open.v1')) {
-    const reply = readResult(await client.request('orchestration.workerAutoClose', subject));
-    const state = reply['autoClose'] as Record<string, Object> | undefined;
-    workerKept = state?.['kept'] === true;
+    try {
+      const reply = readResult(await client.request('orchestration.workerAutoClose', subject));
+      const state = reply['autoClose'] as Record<string, Object> | undefined;
+      workerKept = state?.['kept'] === true;
+    } catch {
+      // A non-worker terminal may not expose this option.
+    }
   }
   return { terminalMode, chatAction, workerKept };
 }

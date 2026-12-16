@@ -952,7 +952,7 @@ export struct WorkspacesTabView {
       return false;
     }
     this.store.currentHost = host;
-    this.store.workspaces = this.store.catalogStore.mergedHostWorkspaces(host.id);
+    this.store.workspaces = this.store.catalogStore.mergedWorkspacesForHost(host.id);
     this.store.selectedWorkspace = workspaceId;
     this.store.selectedExecutionHost = executionHost ||
       this.store.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId);

@@ -1,3 +1,4 @@
+import { DirectTransport } from '../transport/direct-transport';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { loadSessions, SessionTab, Workspace } from '../application/agent-catalog-service';
@@ -1904,6 +1905,20 @@ export class SessionStore {
     return nextTail.length > 0 && nextTail !== this.awaitingTurnBaselineAssistantKey;
   }
 
+  private async recoverTerminalTranscript(revision: number, session: SessionTab, client: DirectTransport): Promise<void> {
+    try {
+      const page = await readChat(client, session);
+      if (revision !== this.chatRevision || !this.chatMode || this.chat.length || !page.rows.length ||
+        this.currentSession?.terminal !== session.terminal || this.currentSession?.providerId !== session.providerId) {
+        return;
+      }
+      this.chat = this.mergePendingUserRows(session.providerId, page.rows);
+      this.bridge.notifyChatStream();
+    } catch {
+      // Keep the subscription alive until the initial transcript deadline.
+    }
+  }
+
   startChat(): void {
     this.stopChat();
     this.chatMode = true;
@@ -2093,6 +2108,19 @@ export class SessionStore {
         }
       });
     } else {
+      // A pending transcript may never emit another frame until the next CLI turn.
+      this.chatTimer = setTimeout(() => {
+        if (revision !== this.chatRevision || !this.chatMode || this.chat.length) {
+          return;
+        }
+        void this.recoverTerminalTranscript(revision, session, transport);
+        this.chatTimer = setTimeout(() => {
+          if (revision === this.chatRevision && this.chatMode && !this.chat.length) {
+            this.stopChat();
+            this.bridge.setBanner(t('session.screen.transcriptPending'), true);
+          }
+        }, 8000);
+      }, 4000);
       this.chatController = createMobileNativeChatController({
         client: rpcClient,
         agent: session.agent,
@@ -2105,6 +2133,7 @@ export class SessionStore {
           }
           if (snap.status === 'ready' && !snap.messages.length && !this.chat.length && session.terminal) {
             this.stopChat();
+            this.bridge.setBanner(t('session.screen.transcriptPending'), true);
             return;
           }
           if (snap.status === 'error' && snap.error) {
@@ -2125,6 +2154,9 @@ export class SessionStore {
           this.lastChatError = '';
           const page = projectChatPageFromEntries(false, snap.messages as Object[], -1, session, [], [], { projectionCache });
           this.chat = this.mergePendingUserRows(session.providerId, page.rows);
+          if (this.chat.length > 0) {
+            clearTimeout(this.chatTimer);
+          }
           this.chatFence = -1;
           this.runningTurnId = '';
           this.chatHasOlder = snap.hasMore;
@@ -2360,6 +2392,7 @@ export class SessionStore {
       }
       this.syncOpenSessionLiveViewState();
       this.bridge.notifyChatStream();
+      clearTimeout(this.chatTimer);
       this.chatTimer = setTimeout(() => void this.refreshChat(revision), 4000);
     } catch (error) {
       if (revision === this.chatRevision) {

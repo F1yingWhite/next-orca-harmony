@@ -6,6 +6,11 @@ export const ACTIVITY_PRIORITY_WORKING = 2;
 export const ACTIVITY_PRIORITY_IDLE = 3;
 export const ACTIVITY_PRIORITY_OFFLINE = 4;
 
+// The compact card must surface actionable rows before completed unread rows.
+export function widgetPriority(tone: string): number {
+  return tone === 'attention' ? 0 : (tone === 'running' ? 1 : 2);
+}
+
 const BARE_WORKING_LABELS: ReadonlySet<string> = new Set([
   'working',
   'running',
@@ -48,6 +53,9 @@ export function isWorkingActivityRow(row: HomeRow, isBot: boolean): boolean {
   }
   const st = normalizedStatusWord(row.state);
   const dot = normalizedStatusWord(row.dot);
+  if (st === 'done' || st === 'completed' || st === 'idle' || st === 'failed' || st === 'cancelled') {
+    return false;
+  }
   return st === 'working' ||
     st === 'monitoring' ||
     st === 'running' ||
