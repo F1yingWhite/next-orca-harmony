@@ -5,6 +5,22 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.26] - 2026-12-16
+
+### 中文更新说明
+
+- 改进多服务器工作区列表。同一台服务器同时通过直连和桌面中继可用时，优先显示直连工作区，直连离线后可通过中继访问。
+- 改进桌面卡片的刷新和排序，优先显示待处理和运行中的任务，修复任务完成后仍显示“停止”的问题。
+- 修复新标签页和终端对话入口有时需要退出再进入才能看到的问题。对话记录暂不可用时会尝试重新读取，超时后返回终端。
+- 使用提示：从原生对话选择“派生 TUI”会创建独立分支，后续消息与原对话分开保存。
+
+### English Release Notes
+
+- Improved workspace lists across servers. When a server is available both directly and through a desktop relay, PodPilot prefers the direct connection and falls back to the relay if it goes offline.
+- Improved home screen widget refresh and ordering. Tasks that need attention and running tasks appear first. Fixed the Stop button remaining visible after completion.
+- Fixed new tabs and the Chat button in terminals sometimes appearing only after reopening a session. PodPilot retries unavailable transcripts and returns to the terminal on timeout.
+- Choosing Fork TUI in a native chat creates a separate branch. New messages stay separate from the original chat.
+
 ## [0.1.25] - 2026-12-16
 
 ### 中文更新说明
