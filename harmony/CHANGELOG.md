@@ -5,6 +5,22 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.25] - 2026-12-16
+
+### 中文更新说明
+
+- 新增对话连续工具调用折叠与 JSON 工具输出格式化预览，并修复推理消息发送者头部重复或缺失的问题（#21，感谢 @F1yingWhite）。
+- 改进对话流式渲染与状态指示性能：共享活跃脉冲时钟、缓存行内 Markdown 解析结果，并减少流式输出过程中的内存分配（#20，感谢 @F1yingWhite）。
+- 修复重命名会话后，Agent、Bot 对话列表与动态页标题未及时同步更新的问题（#23）。
+- 修复小尺寸胶囊按钮文字裁切与标签页下拉刷新误触发问题，并补充 Windows 平台 DevEco 构建工具链支持（#22，感谢 @F1yingWhite）。
+
+### English Release Notes
+
+- Added collapsible consecutive tool runs and formatted JSON tool previews in chat, and fixed reasoning sender header rendering (#21, thanks @F1yingWhite).
+- Improved chat streaming and activity indicator performance by sharing the activity pulse clock, caching inline Markdown parsing, and trimming streaming allocations (#20, thanks @F1yingWhite).
+- Fixed renamed conversation titles not updating immediately in Agent, Bot chat list, and Feed views (#23).
+- Fixed small capsule button label clipping and accidental tab pull-to-refresh triggers, and added Windows DevEco toolchain support (#22, thanks @F1yingWhite).
+
 ## [0.1.24] - 2026-12-16
 
 ### 中文更新说明
