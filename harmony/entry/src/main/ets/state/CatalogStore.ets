@@ -13,6 +13,11 @@ import {
   PairedServerAskEntry
 } from '../application/host-paired-server-asks-service';
 import { RelayedServerInfo, RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
+import {
+  buildDeduplicatedFeedCatalogs,
+  buildMergedWorkspaceHostInputs,
+  HostDedupSource
+} from '../application/remote-host-dedup';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
 import {
   createWorkspaceOnHost,
@@ -162,6 +167,7 @@ export class CatalogStore {
   @Trace hostDisabledAgentsMap: Map<string, string[]> = new Map();
   @Trace hostDefaultAgentMap: Map<string, string> = new Map();
   @Trace hostChatCapableAgentsMap: Map<string, string[] | null> = new Map();
+  @Trace hostSshTargetLabelsMap: Map<string, Map<string, string>> = new Map();
   @Trace currentHost: PairedHost | null = null;
   @Trace connectionState: ConnectionState = 'disconnected';
   @Trace connectionLabel: string = '';
@@ -1061,39 +1067,50 @@ export class CatalogStore {
     return matched;
   }
 
-  allFeedCatalogs(): FeedCatalog[] {
-    const catalogs: FeedCatalog[] = [];
-    for (const host of this.hosts) {
-      const catalog = this.hostCatalogs.get(host.id);
-      if (!catalog) {
+  directHostInstallationId(hostId: string): string {
+    return this.service?.hostIdentities.get(hostId)?.installationId ?? '';
+  }
+
+  private buildDedupSources(targetHosts: PairedHost[], excludeArchived: boolean): HostDedupSource[] {
+    const sources: HostDedupSource[] = [];
+    for (let i = 0; i < targetHosts.length; i++) {
+      const host = targetHosts[i];
+      const rawLocal = this.hostCatalogs.get(host.id);
+      const connected = this.connectedIds.includes(host.id);
+      const rawRelayed = connected ? this.relayedWorkspacesByHost.get(host.id) : undefined;
+      if (!rawLocal && (!rawRelayed || rawRelayed.length === 0)) {
         continue;
       }
-      const connected = this.connectedIds.includes(host.id);
-      const offlineSince = this.hostOfflineSince.get(host.id);
-      const activeWorkspaces = this.filterWorkspacesForDemo(
-        catalog.filter((w: Workspace) => !w.raw['isArchived'])
+      const filteredLocal = this.filterWorkspacesForDemo(
+        excludeArchived ? (rawLocal ?? []).filter((w: Workspace) => !w.raw['isArchived']) : (rawLocal ?? [])
       );
-      const workspaces: object[] = activeWorkspaces.map((w: Workspace) => w.raw);
-      if (connected) {
-        const relayed = this.relayedWorkspacesByHost.get(host.id);
-        if (relayed && relayed.length > 0) {
-          const activeRelayed = this.filterWorkspacesForDemo(
-            relayed.filter((w: Workspace) => !w.raw['isArchived'])
-          );
-          for (let i = 0; i < activeRelayed.length; i++) {
-            workspaces.push(activeRelayed[i].raw);
-          }
-        }
-      }
-      catalogs.push({
-        id: host.id,
-        name: this.displayHostName(host.id, host.name),
+      const localWorkspaces = this.enrichWorkspacesWithRepoHosts(host.id, filteredLocal);
+      const filteredRelayed = this.filterWorkspacesForDemo(
+        excludeArchived ? (rawRelayed ?? []).filter((w: Workspace) => !w.raw['isArchived']) : (rawRelayed ?? [])
+      );
+      const relayedWorkspaces = this.enrichWorkspacesWithRepoHosts(host.id, filteredRelayed);
+      sources.push({
+        hostId: host.id,
+        hostName: this.displayHostName(host.id, host.name),
+        hostOrder: i,
         connected: connected,
-        offlineSince: offlineSince,
-        workspaces: workspaces
+        offlineSince: this.hostOfflineSince.get(host.id) ?? 0,
+        directInstallationId: this.directHostInstallationId(host.id),
+        localWorkspaces: localWorkspaces,
+        relayedWorkspaces: relayedWorkspaces,
+        relayedHosts: this.relayedHostsByHost.get(host.id) ?? [],
+        sshTargetLabels: this.hostSshTargetLabelsMap.get(host.id) ?? new Map<string, string>(),
+        bots: this.filterHomeRowsForDemo(this.hostBotsByHost.get(host.id) ?? []),
+        ui: this.hostUiMap.get(host.id) ?? {},
+        settings: this.hostSettingsMap.get(host.id) ?? {},
+        platform: this.hostPlatformMap.get(host.id) ?? {}
       });
     }
-    return catalogs;
+    return sources;
+  }
+
+  allFeedCatalogs(): FeedCatalog[] {
+    return buildDeduplicatedFeedCatalogs(this.buildDedupSources(this.hosts, true));
   }
 
   hostNameMap(): Map<string, string> {
@@ -1595,6 +1612,11 @@ export class CatalogStore {
         this.hostDefaultAgentMap.delete(hostId);
       }
       this.hostChatCapableAgentsMap.set(hostId, meta.chatCapableAgents);
+      if (meta.sshTargetLabels.size > 0) {
+        this.hostSshTargetLabelsMap.set(hostId, meta.sshTargetLabels);
+        this.hooks?.onAgentsChanged();
+        this.refreshAgentCatalog();
+      }
       if (this.currentHost?.id === hostId) {
         this.computerUi = meta.ui;
         this.computerSettings = meta.settings;
@@ -1724,9 +1746,10 @@ export class CatalogStore {
 
   private workspaceHostInputs(hostFilter?: string): WorkspaceHostInput[] {
     const targetId = hostFilter !== undefined ? hostFilter : this.catalogHost;
-    const targetHosts = targetId
-      ? this.hosts.filter((h: PairedHost) => h.id === targetId)
-      : this.hosts;
+    if (!targetId) {
+      return buildMergedWorkspaceHostInputs(this.buildDedupSources(this.hosts, false));
+    }
+    const targetHosts = this.hosts.filter((h: PairedHost) => h.id === targetId);
     const inputs: WorkspaceHostInput[] = [];
     for (const host of targetHosts) {
       const localWorkspaces = this.hostCatalogs.get(host.id);
@@ -1739,6 +1762,8 @@ export class CatalogStore {
       const workspaces = this.mergedWorkspacesForHost(host.id);
       const enriched = this.enrichWorkspacesWithRepoHosts(host.id, this.filterWorkspacesForDemo(workspaces));
       inputs.push({
+        groupKey: `host:${host.id}`,
+        isRemoteGroup: false,
         hostId: host.id,
         hostName: this.displayHostName(host.id, host.name),
         connected: this.connectedIds.includes(host.id),

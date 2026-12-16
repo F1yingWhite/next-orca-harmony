@@ -477,7 +477,7 @@ export class HostConnectionService {
     const logical = this.logicalClient(hostId);
     const status = readStatus(await logical.request('status.get'));
     const identity = extractHostDesktopIdentity(status);
-    if (identity.appVersion || identity.hostPlatform || identity.machineName) {
+    if (identity.appVersion || identity.hostPlatform || identity.machineName || identity.installationId) {
       this.hostIdentities.set(hostId, identity);
     }
     const caps = stringArrayField(status, 'capabilities');

@@ -25,6 +25,7 @@ export interface HostViewMetadata {
   disabledAgents: string[];
   defaultAgent: string;
   chatCapableAgents: string[] | null;
+  sshTargetLabels: Map<string, string>;
 }
 
 export class Workspace {
@@ -298,13 +299,42 @@ export async function loadHostViewMetadata(client: DirectTransport): Promise<Hos
       return null;
     }
   };
+  const readSshTargetLabelsSafe = async (): Promise<Map<string, string>> => {
+    const labels = new Map<string, string>();
+    try {
+      const emptyParams: Record<string, Object> = {};
+      const resp = await client.request('ssh.listTargetSummaries', emptyParams);
+      if (!resp.ok || resp.result === undefined || resp.result === null) {
+        return labels;
+      }
+      const res = readResult(resp);
+      const targets = res['targets'];
+      if (Array.isArray(targets)) {
+        for (let i = 0; i < (targets as Object[]).length; i++) {
+          const item = (targets as Object[])[i];
+          if (item && typeof item === 'object') {
+            const rec = item as Record<string, Object>;
+            const id = typeof rec['id'] === 'string' ? (rec['id'] as string).trim() : '';
+            const label = typeof rec['label'] === 'string' ? (rec['label'] as string).trim() : '';
+            if (id && label) {
+              labels.set(id, label);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore on older hosts without ssh.listTargetSummaries
+    }
+    return labels;
+  };
   const results = await Promise.all([
     readSafe('ui.get'),
     readSafe('settings.get'),
     readSafe('host.platform'),
     readReposSafe(),
     readDetectedAgentsSafe(),
-    readChatAgentsSafe()
+    readChatAgentsSafe(),
+    readSshTargetLabelsSafe()
   ]);
   const rawSettings = results[1]['settings'] as Record<string, Object> | undefined;
   const layout: Record<string, Object> = {};
@@ -333,6 +363,7 @@ export async function loadHostViewMetadata(client: DirectTransport): Promise<Hos
     detectedAgents: results[4],
     disabledAgents: disabledAgents,
     defaultAgent: defaultAgent,
-    chatCapableAgents: results[5]
+    chatCapableAgents: results[5],
+    sshTargetLabels: results[6]
   };
 }

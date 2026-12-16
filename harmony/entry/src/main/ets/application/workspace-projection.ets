@@ -3,11 +3,14 @@ import { WorkspacesFilterState } from '../platform/contracts';
 import { Workspace } from './agent-catalog-service';
 
 export interface WorkspaceHostInput {
+  groupKey?: string;
+  isRemoteGroup?: boolean;
   hostId: string;
   hostName: string;
   connected: boolean;
   offlineSince: number;
   workspaces: Workspace[];
+  workspaceCarrierHostIds?: Map<string, string>;
   bots: HomeRow[];
   ui: Record<string, Object>;
   settings: Record<string, Object>;
@@ -15,12 +18,15 @@ export interface WorkspaceHostInput {
 }
 
 export interface WorkspaceHostGroup {
+  groupKey: string;
+  isRemoteGroup: boolean;
   hostId: string;
   hostName: string;
   connected: boolean;
   offlineSince: number;
   sections: ComputerSection[];
   flatCards: ComputerCard[];
+  cardCarrierHostIds: Map<string, string>;
 }
 
 export interface WorkspaceCardItem {
@@ -93,16 +99,27 @@ function buildWorkspaceGroups(
     }
     if (flatCards.length > 0 || !filter.onlyActive) {
       groups.push({
+        groupKey: input.groupKey || `host:${input.hostId}`,
+        isRemoteGroup: input.isRemoteGroup === true,
         hostId: input.hostId,
         hostName: input.hostName,
         connected: input.connected,
         offlineSince: input.offlineSince,
         sections: filteredSections,
-        flatCards: flatCards
+        flatCards: flatCards,
+        cardCarrierHostIds: input.workspaceCarrierHostIds ?? new Map<string, string>()
       });
     }
   }
   return groups;
+}
+
+export function resolveCardCarrierHostId(group: WorkspaceHostGroup, card: ComputerCard): string {
+  const keyed = group.cardCarrierHostIds.get(`${card.executionHostId ?? ''}:${card.id}`);
+  if (keyed) {
+    return keyed;
+  }
+  return group.cardCarrierHostIds.get(card.id) ?? group.hostId;
 }
 
 function recentItems(groups: WorkspaceHostGroup[]): WorkspaceCardItem[] {
@@ -111,7 +128,7 @@ function recentItems(groups: WorkspaceHostGroup[]): WorkspaceCardItem[] {
     for (const sec of grp.sections) {
       for (const card of sec.cards) {
         items.push({
-          hostId: grp.hostId,
+          hostId: resolveCardCarrierHostId(grp, card),
           hostName: grp.hostName,
           sectionKey: sec.key,
           sectionTitle: sec.title,

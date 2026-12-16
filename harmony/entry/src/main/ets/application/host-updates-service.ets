@@ -11,6 +11,7 @@ export interface HostDesktopIdentity {
   appVersion: string;
   hostPlatform: string;
   machineName: string;
+  installationId: string;
 }
 
 export interface RemoteOrcaUpdateSupport {
@@ -76,10 +77,16 @@ function readBoolean(rec: Record<string, Object>, key: string): boolean {
 }
 
 export function extractHostDesktopIdentity(status: Record<string, Object>): HostDesktopIdentity {
+  let installationId = readString(status, 'installationId');
+  const descriptor = status['hostDescriptor'];
+  if (!installationId && descriptor && typeof descriptor === 'object' && !Array.isArray(descriptor)) {
+    installationId = readString(descriptor as Record<string, Object>, 'installationId');
+  }
   return {
     appVersion: readString(status, 'appVersion'),
     hostPlatform: readString(status, 'hostPlatform'),
-    machineName: readString(status, 'machineName')
+    machineName: readString(status, 'machineName'),
+    installationId
   };
 }
 

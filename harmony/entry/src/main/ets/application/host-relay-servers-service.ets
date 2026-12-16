@@ -92,6 +92,9 @@ function cloneRowWithExecutionHost(
   copy['executionHost'] = server.label;
   copy['executionHostId'] = server.hostId;
   copy['relayedServer'] = true;
+  if (server.installationId) {
+    copy['executionHostInstallationId'] = server.installationId;
+  }
   if (server.managedOverSsh) {
     copy['managedOverSsh'] = true;
   }

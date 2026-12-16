@@ -3,6 +3,7 @@ import { Workspace } from '../../application/agent-catalog-service';
 import { NewAgentSessionSheet } from './NewAgentSessionSheet';
 import { KeyCode } from '@kit.InputKit';
 import {
+  resolveCardCarrierHostId,
   WorkspaceCardItem,
   WorkspaceHostGroup
 } from '../../application/workspace-projection';
@@ -126,7 +127,10 @@ struct WorkspacesRecentSectionHeader {
 struct WorkspacesDeviceSectionHeader {
   @Param store: AppStore = new AppStore();
   @Param hostId: string = '';
+  @Param groupKey: string = '';
   @Param fallbackHostName: string = '';
+  @Param fallbackConnected: boolean = false;
+  @Param isRemoteGroup: boolean = false;
   @Param fallbackBreakpoint: BreakpointType = 'sm';
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
@@ -137,11 +141,18 @@ struct WorkspacesDeviceSectionHeader {
 
   @Computed
   get isConnected(): boolean {
+    if (this.isRemoteGroup) {
+      const group = this.store.catalogStore.workspaceGroups.find((g: WorkspaceHostGroup) => g.groupKey === this.groupKey);
+      return group ? group.connected : this.fallbackConnected;
+    }
     return this.store.catalogStore.connectedIds.includes(this.hostId);
   }
 
   @Computed
   get resolvedHostName(): string {
+    if (this.isRemoteGroup) {
+      return this.fallbackHostName;
+    }
     const host = this.store.catalogStore.hosts.find((h: PairedHost) => h.id === this.hostId);
     if (host) {
       return this.store.displayHostName(host.id, host.name);
@@ -151,7 +162,9 @@ struct WorkspacesDeviceSectionHeader {
 
   @Computed
   get cardCount(): number {
-    const group = this.store.catalogStore.workspaceGroups.find((g: WorkspaceHostGroup) => g.hostId === this.hostId);
+    const group = this.groupKey
+      ? this.store.catalogStore.workspaceGroups.find((g: WorkspaceHostGroup) => g.groupKey === this.groupKey)
+      : this.store.catalogStore.workspaceGroups.find((g: WorkspaceHostGroup) => g.hostId === this.hostId);
     return group ? group.flatCards.length : 0;
   }
 
@@ -827,7 +840,7 @@ export struct WorkspacesTabView {
     } else {
       for (const group of this.visibleGroups) {
         for (const card of group.flatCards) {
-          entries.push({ hostId: group.hostId, workspaceId: card.id });
+          entries.push({ hostId: resolveCardCarrierHostId(group, card), workspaceId: card.id });
         }
       }
     }
@@ -1298,7 +1311,13 @@ export struct WorkspacesTabView {
               Repeat(this.visibleGroups)
                 .each((groupItem: RepeatItem<WorkspaceHostGroup>) => {
                   ListItemGroup({
-                    header: this.deviceSectionHeader(groupItem.item.hostId, groupItem.item.hostName)
+                    header: this.deviceSectionHeader(
+                      groupItem.item.hostId,
+                      groupItem.item.hostName,
+                      groupItem.item.groupKey,
+                      groupItem.item.connected,
+                      groupItem.item.isRemoteGroup
+                    )
                   }) {
                     ListItem() {
                       Column() {
@@ -1323,11 +1342,14 @@ export struct WorkspacesTabView {
                                   }
                                   WorkspaceCardItemView({
                                     store: this.store,
-                                    hostId: groupItem.item.hostId,
+                                    hostId: resolveCardCarrierHostId(groupItem.item, cardItem.item),
                                     hostName: groupItem.item.hostName,
                                     card: cardItem.item,
                                     showDeviceBadge: false,
-                                    isFocused: this.isCardFocused(groupItem.item.hostId, cardItem.item.id),
+                                    isFocused: this.isCardFocused(
+                                      resolveCardCarrierHostId(groupItem.item, cardItem.item),
+                                      cardItem.item.id
+                                    ),
                                     onOpenWorkspace: (hId: string, wId: string, pane: string) => {
                                       void this.openWorkspace(hId, wId, pane, cardItem.item.executionHostId);
                                     },
@@ -1356,7 +1378,7 @@ export struct WorkspacesTabView {
                                 }
                                 .width('100%')
                               })
-                              .key((card: ComputerCard) => `ws-card:${groupItem.item.hostId}:${card.executionHostId ?? ''}:${card.id}`)
+                              .key((card: ComputerCard) => `ws-card:${groupItem.item.groupKey}:${resolveCardCarrierHostId(groupItem.item, card)}:${card.executionHostId ?? ''}:${card.id}`)
                           }
                           .width('100%')
                           .backgroundColor($r('app.color.orca_card'))
@@ -1372,7 +1394,7 @@ export struct WorkspacesTabView {
                     .width('100%')
                   }
                 })
-                .key((group: WorkspaceHostGroup) => `ws-group:${group.hostId}:${group.connected ? 1 : 0}`)
+                .key((group: WorkspaceHostGroup) => `ws-group:${group.groupKey}:${group.connected ? 1 : 0}`)
             }
           }
           .cachedCount(6)
@@ -1430,11 +1452,20 @@ export struct WorkspacesTabView {
   }
 
   @Builder
-  deviceSectionHeader(hostId: string, hostName: string) {
+  deviceSectionHeader(
+    hostId: string,
+    hostName: string,
+    groupKey: string,
+    connected: boolean,
+    isRemoteGroup: boolean
+  ) {
     WorkspacesDeviceSectionHeader({
       store: this.store,
       hostId: hostId,
+      groupKey: groupKey,
       fallbackHostName: hostName,
+      fallbackConnected: connected,
+      isRemoteGroup: isRemoteGroup,
       fallbackBreakpoint: this.breakpoint
     })
   }

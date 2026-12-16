@@ -21,6 +21,7 @@ import {
 } from '../application/home-catalog';
 import { HostConnectionService } from '../application/host-connection-service';
 import { RelayedServerInfo } from '../application/host-relay-servers-service';
+import { BotDedupHostContext, deduplicateBotRowsAcrossHosts } from '../application/remote-host-dedup';
 import { t } from '../i18n/harmony-i18n';
 import {
   activeFeedRows,
@@ -342,8 +343,21 @@ export class FeedStore {
         }
       }
     }
-    merged.sort((a: HomeRow, b: HomeRow) => compareActivityRows(a, b, true));
-    this.feedBots = merged;
+    const directInstallByHost = new Map<string, string>();
+    for (const host of this.catalogStore.hosts) {
+      const installId = this.catalogStore.directHostInstallationId(host.id);
+      if (installId) {
+        directInstallByHost.set(host.id, installId);
+      }
+    }
+    const dedupCtx: BotDedupHostContext = {
+      directInstallationIdByHost: directInstallByHost,
+      relayedHostsByHost: this.catalogStore.relayedHostsByHost,
+      connectedHostIds: new Set<string>(this.catalogStore.connectedIds)
+    };
+    const deduped = deduplicateBotRowsAcrossHosts(merged, dedupCtx);
+    deduped.sort((a: HomeRow, b: HomeRow) => compareActivityRows(a, b, true));
+    this.feedBots = deduped;
     this.recomputeBadgeCounts();
     this.rebuildFeedItems();
   }
