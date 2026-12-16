@@ -197,6 +197,9 @@ export interface ChatRow {
   turnKey?: string;
   turnIsRunning?: boolean;
   turnRecordDurationMs?: number;
+  turnStartedAtMs?: number;
+  turnCompletedAtMs?: number;
+  turnHasExplicitDuration?: boolean;
 }
 
 export interface ChatPage {
@@ -1297,6 +1300,15 @@ function applyTurn(row: ChatRow, turns: ChatTurnIndex, key: string): void {
   }
   if (meta && meta.durationMs > 0) {
     row.turnRecordDurationMs = meta.durationMs;
+  }
+  if (meta && meta.startedAtMs > 0) {
+    row.turnStartedAtMs = meta.startedAtMs;
+  }
+  if (meta && meta.completedAtMs > 0) {
+    row.turnCompletedAtMs = meta.completedAtMs;
+  }
+  if (meta && meta.hasExplicitDuration) {
+    row.turnHasExplicitDuration = true;
   }
 }
 
