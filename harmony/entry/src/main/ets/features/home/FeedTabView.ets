@@ -32,7 +32,7 @@ import { FeedActionCard, FEED_SUBMIT_MULTI_OPTION_ID, stripMarkdownPreview } fro
 function feedItemRenderKey(item: FeedItemModel, idx: number): string {
   const stripBusy = item.actionStrip?.busy ? 1 : 0;
   const stripOpts = item.actionStrip?.options.length ?? 0;
-  return `${item.id}:${idx}:${item.offline ? 1 : 0}:${item.paused ? 1 : 0}:${item.state}:${item.needsYou}:${item.unread ? 1 : 0}:${item.mascot}:${item.avatarUri ? 1 : 0}:${item.row.avatarVersion ?? ''}:${stripBusy}:${stripOpts}`;
+  return `${item.id}:${idx}:${item.offline ? 1 : 0}:${item.paused ? 1 : 0}:${item.state}:${item.needsYou}:${item.unread ? 1 : 0}:${item.mascot}:${item.avatarUri ? 1 : 0}:${item.row.avatarVersion ?? ''}:${stripBusy}:${stripOpts}:${item.title}`;
 }
 
 function feedSectionTitle(section: string): string {

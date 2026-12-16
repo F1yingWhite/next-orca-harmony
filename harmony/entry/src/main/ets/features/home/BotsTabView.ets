@@ -76,7 +76,7 @@ interface BotReorderEntry {
 
 function botRowRenderKey(hostId: string, connected: boolean, row: HomeRow, idx: number, orderRev: number): string {
   const idPart = row.botId || `${row.workspace}:${row.pane}`;
-  return `bot:${hostId}:${idPart}:${idx}:${orderRev}:${connected ? 1 : 0}:${row.paused ? 1 : 0}:${row.state ?? ''}:${row.dot ?? ''}:${row.unread ? 1 : 0}:${row.needsYou ?? 0}:${row.mascot ?? ''}:${row.avatarVersion ?? ''}:${row.avatarUri ? 1 : 0}:${row.detail.length}`;
+  return `bot:${hostId}:${idPart}:${idx}:${orderRev}:${connected ? 1 : 0}:${row.paused ? 1 : 0}:${row.state ?? ''}:${row.dot ?? ''}:${row.unread ? 1 : 0}:${row.needsYou ?? 0}:${row.mascot ?? ''}:${row.avatarVersion ?? ''}:${row.avatarUri ? 1 : 0}:${row.detail.length}:${row.title}`;
 }
 
 function sortBotsByOrder(rows: HomeRow[], savedKeys: string[]): HomeRow[] {

@@ -190,7 +190,7 @@ export struct BotChatsHistorySheet {
           })
         }
         .width('100%')
-      }, (chat: BotChatEntry) => `${group}:${chat.id}:${chat.lastActivityAt}:${chat.closed}`)
+      }, (chat: BotChatEntry) => `${group}:${chat.id}:${chat.lastActivityAt}:${chat.closed}:${chat.title}`)
     }
   }
 

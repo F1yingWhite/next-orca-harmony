@@ -122,7 +122,6 @@ import {
   ChatTimelineEntry,
   getAlwaysShowFullMessages,
   getExpandedTurnKeys,
-  isToolRunExpanded,
   setAlwaysShowFullMessages,
   timelineEntryEquals,
   timelineEntryKey,
@@ -871,11 +870,25 @@ export struct SessionScreen {
     }
     const rawIsTool = raw['lastAssistantMessageIsToolOutput'] ?? statusObj?.['lastAssistantMessageIsToolOutput'];
     const previewIsToolOutput = rawIsTool === true;
+    const working = this.activeLiveState() === 'working';
+    if (!working || previewIsToolOutput) {
+      return '';
+    }
+    const chat = this.store.chat;
+    let startIdx = 0;
+    for (let i = chat.length - 1; i >= 0; i--) {
+      const r = chat[i];
+      if (!r || r.pending) {
+        continue;
+      }
+      if (r.role === 'user' || (r.role === 'assistant' && r.text.trim().length > 0)) {
+        startIdx = i;
+        break;
+      }
+    }
     const summaries: ChatStreamingRowSummary[] = [];
-    const total = this.store.chat.length;
-    const startIdx = Math.max(0, total - 12);
-    for (let i = startIdx; i < total; i++) {
-      const r = this.store.chat[i];
+    for (let i = startIdx; i < chat.length; i++) {
+      const r = chat[i];
       summaries.push({
         role: r.role,
         text: r.text,
@@ -886,7 +899,7 @@ export struct SessionScreen {
     return deriveChatStreamingPreview(
       summaries,
       previewText,
-      this.activeLiveState() === 'working',
+      working,
       previewIsToolOutput
     );
   }
@@ -2472,12 +2485,15 @@ export struct SessionScreen {
           }
           this.store.sessionStore.updateChatTitle(trimmed);
           this.terminalPanelVisible = false;
-          this.store.notify();
           if (this.resolvedActiveBot()) {
+            this.store.botDetailStore.updateChatTitle(host.id, tab.providerId, trimmed);
+            this.store.notify();
             this.store.botDetailStore.refreshActiveBotDetailIfMatching(host.id);
             return;
           }
+          this.store.notify();
         }
+        void this.store.service?.refresh(host.id).catch(() => {});
       } else if (action === 'close') {
         await closeBulkSessionTabsOnClient(
           client,
@@ -3996,6 +4012,7 @@ export struct SessionScreen {
                       } else if (entry.kind === 'toolRun' && entry.tools && entry.tools.length > 0) {
                         ChatToolRunRowView({
                           runKey: entry.entryKey,
+                          runState: entry.toolRunState ?? null,
                           tools: entry.tools,
                           thoughts: entry.thoughts ?? [],
                           live: entry.toolRunLive === true,
@@ -4004,6 +4021,9 @@ export struct SessionScreen {
                           isFirstUnread: entry.isFirstUnread,
                           activeBot: this.activeBotCached,
                           sessionAgent: this.store.currentSession?.agent ?? '',
+                          agentFromName: entry.agentFromName ?? '',
+                          subagentOwner: entry.subagentOwner ?? '',
+                          messageCategory: entry.messageCategory,
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
                           isZh: this.isZhLanguage(),
@@ -4055,16 +4075,7 @@ export struct SessionScreen {
                       return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                     }
                     if (entry.kind === 'toolRun') {
-                      const entryKey = timelineEntryKey(entry, idx);
-                      const tools = entry.tools ?? [];
-                      const lastTool = tools.length > 0 ? tools[tools.length - 1] : null;
-                      const expandedRun = isToolRunExpanded(entryKey);
-                      const lastSig = lastTool
-                        ? (expandedRun
-                          ? `${lastTool.callId}:${lastTool.state}:${lastTool.isError ? 1 : 0}:${lastTool.summary.length}:${lastTool.output.length}:${(entry.thoughts ?? []).length}`
-                          : `${lastTool.callId}:${lastTool.state}:${lastTool.isError ? 1 : 0}:${lastTool.summary.length}`)
-                        : '';
-                      return `${entryKey}:${tools.length}:${entry.toolRunLive ? 1 : 0}:${lastSig}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${this.paneCompact ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}`;
+                      return `${timelineEntryKey(entry, idx)}:${entry.senderKey ?? ''}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${this.paneCompact ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${this.store.language}`;
                     }
                     const replyActionBit =
                       entry.row && this.replyActionRowIds.has(entry.row.id)

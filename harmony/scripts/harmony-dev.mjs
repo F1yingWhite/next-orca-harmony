@@ -29,7 +29,7 @@ export function runHarmonyDev(argv = process.argv.slice(2)) {
   const buildOnly = Boolean(flags['build-only'])
   const noLaunch = Boolean(flags['no-launch'])
   const tc = resolveToolchain()
-  const env = buildToolchainEnv(tc)
+  const env = { ...buildToolchainEnv(tc), ORCA_DEBUG_ADAPTER: '1' }
   const manifest = readAppManifest()
 
   if (!existsSync(TSNET_SO)) {
@@ -73,6 +73,9 @@ export function runHarmonyDev(argv = process.argv.slice(2)) {
 
   const targets = listHdcTargets(tc)
   const requested = typeof flags.target === 'string' ? flags.target : undefined
+  if (!dryRun && (requested ? !targets.includes(requested) : targets.length > 1)) {
+    throw new Error('Select a connected device with --target')
+  }
   const target = requested ?? targets[0]
   if (!target) {
     if (dryRun) {
