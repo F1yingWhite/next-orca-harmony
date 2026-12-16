@@ -328,14 +328,30 @@ function findFinalConclusionIndex(groupRows: ChatRow[], isBotSession: boolean): 
   return candidateIdx;
 }
 
-function computeTurnDurationMs(groupRows: ChatRow[]): number {
+function computeTurnDurationMs(groupRows: ChatRow[], nextUserTimestampMs: number): number {
   let recordMax = 0;
+  let hasExplicit = false;
+  let startedAtMs = 0;
+  let completedAtMs = 0;
+  let lastAgentRowTs = 0;
   let rowMax = 0;
   let toolSum = 0;
   for (let i = 0; i < groupRows.length; i++) {
     const row = groupRows[i];
     if ((row.turnRecordDurationMs ?? 0) > recordMax) {
       recordMax = row.turnRecordDurationMs ?? 0;
+    }
+    if (row.turnHasExplicitDuration) {
+      hasExplicit = true;
+    }
+    if ((row.turnStartedAtMs ?? 0) > 0 && (startedAtMs === 0 || (row.turnStartedAtMs ?? 0) < startedAtMs)) {
+      startedAtMs = row.turnStartedAtMs ?? 0;
+    }
+    if ((row.turnCompletedAtMs ?? 0) > completedAtMs) {
+      completedAtMs = row.turnCompletedAtMs ?? 0;
+    }
+    if (row.role !== 'system' && row.role !== 'user' && (row.timestampMs ?? 0) > lastAgentRowTs) {
+      lastAgentRowTs = row.timestampMs ?? 0;
     }
     if ((row.turnDurationMs ?? 0) > rowMax) {
       rowMax = row.turnDurationMs ?? 0;
@@ -349,6 +365,19 @@ function computeTurnDurationMs(groupRows: ChatRow[]): number {
     }
   }
   if (recordMax > 0) {
+    // Some ACP/Antigravity turns stay open until the user's next prompt forces them closed;
+    // avoid counting idle wait time between turns when completedAt lands right on the next prompt.
+    if (
+      !hasExplicit &&
+      startedAtMs > 0 &&
+      completedAtMs > startedAtMs &&
+      lastAgentRowTs > startedAtMs &&
+      nextUserTimestampMs > 0 &&
+      completedAtMs >= nextUserTimestampMs - 5000 &&
+      completedAtMs - lastAgentRowTs > 10000
+    ) {
+      return Math.max(1000, lastAgentRowTs - startedAtMs);
+    }
     return recordMax;
   }
   if (rowMax > 0) {
@@ -667,6 +696,7 @@ function applySenderGrouping(
 
 function segmentRowsIntoTurns(rows: ChatRow[]): TurnSegment[] {
   const segments: TurnSegment[] = [];
+  const earlierSegmentsByTurnKey: Map<string, TurnSegment> = new Map();
   let currentTurnKey = '';
   let currentGroup: TurnSegment | null = null;
 
@@ -676,6 +706,9 @@ function segmentRowsIntoTurns(rows: ChatRow[]): TurnSegment[] {
     if (row.role === 'user') {
       if (currentGroup !== null) {
         segments.push(currentGroup);
+        if (currentGroup.turnKey) {
+          earlierSegmentsByTurnKey.set(currentGroup.turnKey, currentGroup);
+        }
         currentGroup = null;
       }
       currentTurnKey = row.turnKey || rowFallbackKey;
@@ -688,7 +721,22 @@ function segmentRowsIntoTurns(rows: ChatRow[]): TurnSegment[] {
       continue;
     }
 
-    let effectiveTurnKey = row.turnKey ?? '';
+    const explicitTurnKey = row.turnKey ?? '';
+    if (explicitTurnKey) {
+      const earlier = earlierSegmentsByTurnKey.get(explicitTurnKey);
+      if (earlier) {
+        // Fold late rows (e.g. background-task notices) back into their original earlier turn
+        // before its final assistant reply so they never spawn a stale duration bar under a newer prompt.
+        let insertIdx = earlier.rows.length;
+        if (row.role === 'system' && insertIdx > 0 && isFinalConclusionCandidate(earlier.rows[insertIdx - 1])) {
+          insertIdx -= 1;
+        }
+        earlier.rows.splice(insertIdx, 0, row);
+        continue;
+      }
+    }
+
+    let effectiveTurnKey = explicitTurnKey;
     if (!effectiveTurnKey) {
       if (row.messageCategory === 'automation') {
         effectiveTurnKey = `auto:${rowFallbackKey}`;
@@ -705,6 +753,9 @@ function segmentRowsIntoTurns(rows: ChatRow[]): TurnSegment[] {
     } else {
       if (currentGroup !== null) {
         segments.push(currentGroup);
+        if (currentGroup.turnKey) {
+          earlierSegmentsByTurnKey.set(currentGroup.turnKey, currentGroup);
+        }
       }
       currentGroup = {
         turnKey: effectiveTurnKey,
@@ -818,7 +869,15 @@ export function buildCollapsedChatTimeline(
     }
 
     const isExpanded = options.expandedTurnKeys.has(segment.turnKey);
-    const durationMs = computeTurnDurationMs(groupRows);
+    let nextUserTimestampMs = 0;
+    for (let nextIdx = sIdx + 1; nextIdx < segments.length; nextIdx++) {
+      const nextSeg = segments[nextIdx];
+      if (nextSeg.isUserOnly && nextSeg.userRow && (nextSeg.userRow.timestampMs ?? 0) > 0) {
+        nextUserTimestampMs = nextSeg.userRow.timestampMs ?? 0;
+        break;
+      }
+    }
+    const durationMs = computeTurnDurationMs(groupRows, nextUserTimestampMs);
     const intermediateStepCount =
       toolCount + reasoningCount + subagentCount + backgroundTaskCount + nonToolCollapsedRowCount;
 
