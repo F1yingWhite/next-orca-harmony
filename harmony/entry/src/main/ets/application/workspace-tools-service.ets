@@ -425,34 +425,6 @@ function guessImageMimeType(path: string): string {
   return 'image/png';
 }
 
-export async function readWorkspaceImagePreview(
-  client: DirectTransport,
-  worktreeSelector: string,
-  relativePath: string
-): Promise<FileImagePreviewResult> {
-  const params: Record<string, Object> = {
-    'worktree': ensureWorktreeSelector(worktreeSelector),
-    'relativePath': relativePath
-  };
-  const res = readResult(await client.request('files.readPreview', params));
-  const content = typeof res['content'] === 'string' ? (res['content'] as string) : '';
-  const mimeType = typeof res['mimeType'] === 'string' && (res['mimeType'] as string).trim().length > 0
-    ? (res['mimeType'] as string).trim()
-    : guessImageMimeType(relativePath);
-  const isBinary = res['isBinary'] === true;
-  const isImage = res['isImage'] === true || (isImageFilePath(relativePath) && content.length > 0);
-  let dataUri = '';
-  if (content.length > 0 && isImage) {
-    dataUri = content.startsWith('data:') ? content : `data:${mimeType};base64,${content}`;
-  }
-  return {
-    dataUri: dataUri,
-    mimeType: mimeType,
-    isImage: isImage,
-    isBinary: isBinary
-  };
-}
-
 export async function checkGitIgnoredPaths(
   client: DirectTransport,
   worktreeSelector: string,

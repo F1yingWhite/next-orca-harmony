@@ -453,8 +453,12 @@ export class HostConnectionService {
     }
     const caps = this.capabilities.get(hostId) ?? [];
     client.getExecutionHostRouter().setDesktopRelayCapable(caps.includes(MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY));
-    const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
-    this.applyRelayedSnapshot(hostId, snapshot);
+    try {
+      const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
+      this.applyRelayedSnapshot(hostId, snapshot);
+    } catch {
+      // Ignore transient relay server refresh failures.
+    }
   }
 
   async refreshRelayedServerRows(hostId: string, serverHostId: string): Promise<void> {
@@ -491,22 +495,6 @@ export class HostConnectionService {
     void this.relayServers.loadRelayedServerWorktrees(hostId, logical, caps).then((snapshot) => {
       this.applyRelayedSnapshot(hostId, snapshot);
     }).catch(() => {});
-  }
-
-  async refreshRelayedServers(hostId: string): Promise<void> {
-    const client = this.clients.get(hostId);
-    if (!client || !client.isAuthenticated()) {
-      return;
-    }
-    const caps = this.capabilities.get(hostId) ?? [];
-    try {
-      const snapshot = await this.relayServers.loadRelayedServerWorktrees(hostId, client, caps);
-      if (!this.shuttingDown && !this.removed.has(hostId)) {
-        this.onRelayedServers(hostId, snapshot.workspaces, snapshot.tooLargeServers);
-      }
-    } catch {
-      // Ignore transient relay server refresh failures.
-    }
   }
 
   async retryTooLargeRelayedServers(hostId: string): Promise<void> {

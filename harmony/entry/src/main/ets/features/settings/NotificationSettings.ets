@@ -10,6 +10,7 @@ import { AppStore } from '../../state/AppStore';
 import { buildI18nParams } from '../../state/SettingsState';
 import { getWindowMetrics } from '../../state/WindowMetricsState';
 import { showHarmonySnackBar, showToastMessage } from '../../ui/Feedback';
+import { orcaPointLight } from '../../ui/OrcaImmersiveLight';
 import { OrcaInlineBanner, OrcaToggleRow } from '../../ui/OrcaFormRows';
 import { OrcaGroupedCard, OrcaPrimaryButton, OrcaStatusPill } from '../../ui/OrcaPrimitives';
 import {
