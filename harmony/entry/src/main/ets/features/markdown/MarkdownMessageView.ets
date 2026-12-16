@@ -37,6 +37,11 @@ interface MdBlock {
   table?: MdTableData;
 }
 
+function stripCodeForMathCheck(text: string): string {
+  // Remove fenced code blocks and inline code so shell/python $VAR never spawns ArkWeb.
+  return text.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '');
+}
+
 function needsWebMarkdown(text: string): boolean {
   if (!text) {
     return false;
@@ -44,11 +49,18 @@ function needsWebMarkdown(text: string): boolean {
   if (text.includes('```mermaid') || text.includes('```MERMAID')) {
     return true;
   }
-  if (text.includes('$$') || /(?:^|[^\\])\$[^$\n]+\$/.test(text)) {
-    return true;
-  }
   if (/!\[[^\]]*\]\([^)]+\)/.test(text)) {
     return true;
+  }
+  if (text.includes('$')) {
+    const proseOnly = stripCodeForMathCheck(text);
+    if (proseOnly.includes('$$')) {
+      return true;
+    }
+    // Inline LaTeX: $...$ with non-whitespace inner boundaries and not plain currency ($10 ... $20).
+    if (/(?:^|[^\\$])\$(?!\s)(?!\d+(?:[.,]\d+)?(?:\s|$))[^\s$\n](?:[^$\n]*[^\s$\n])?\$(?!\d)/.test(proseOnly)) {
+      return true;
+    }
   }
   return false;
 }
@@ -371,8 +383,9 @@ export struct MarkdownMessageView {
   @Event onHeightChange: (height: number) => void = () => {};
   @Event onQuoteText: (text: string) => void = () => {};
 
-  private controller: webview.WebviewController = new webview.WebviewController();
-  private bridge: MarkdownDocumentBridge = new MarkdownDocumentBridge();
+  // Lazy-init ArkWeb controller so plain/native markdown rows never hit Chromium NDK on UI thread.
+  private controller: webview.WebviewController | null = null;
+  private bridge: MarkdownDocumentBridge | null = null;
   private live: boolean = false;
   private webReady: boolean = false;
   private renderSeq: number = 0;
@@ -380,16 +393,35 @@ export struct MarkdownMessageView {
   @Local private webHeight: number = 64;
   @Local private useFallbackNative: boolean = false;
 
+  private ensureWebController(): webview.WebviewController {
+    if (this.controller === null) {
+      this.controller = new webview.WebviewController();
+    }
+    return this.controller;
+  }
+
+  private ensureBridge(): MarkdownDocumentBridge {
+    if (this.bridge === null) {
+      this.bridge = new MarkdownDocumentBridge();
+      this.bridge.receive = (message: string) => this.handleBridgeMessage(message);
+    }
+    return this.bridge;
+  }
+
   aboutToAppear(): void {
     this.live = true;
-    this.webHeight = estimateMarkdownInitialHeight(this.content, this.fontSize);
-    this.bridge.receive = (message: string) => this.handleBridgeMessage(message);
+    if (this.shouldUseRichWeb()) {
+      this.webHeight = estimateMarkdownInitialHeight(this.content, this.fontSize);
+      this.ensureBridge();
+    }
   }
 
   aboutToDisappear(): void {
     this.live = false;
     this.webReady = false;
-    this.bridge.receive = () => {};
+    if (this.bridge !== null) {
+      this.bridge.receive = () => {};
+    }
   }
 
   private shouldUseRichWeb(): boolean {
@@ -408,6 +440,9 @@ export struct MarkdownMessageView {
   }
 
   private pushRenderPayload(): void {
+    if (this.controller === null) {
+      return;
+    }
     this.renderSeq++;
     const script = buildMarkdownRenderScript(this.content, this.isDark, this.fontSize, this.renderSeq);
     this.controller.runJavaScript(script).catch(() => {});
@@ -838,16 +873,16 @@ export struct MarkdownMessageView {
       this.nativeMarkdownBody()
     } else {
       Column() {
-        Web({ src: $rawfile('markdown.html'), controller: this.controller })
+        Web({ src: $rawfile('markdown.html'), controller: this.ensureWebController() })
           .javaScriptAccess(true)
           .domStorageAccess(false)
           .blockNetwork(true)
           .backgroundColor(Color.Transparent)
           .javaScriptProxy({
-            object: this.bridge,
+            object: this.ensureBridge(),
             name: 'OrcaMarkdownBridge',
             methodList: ['postMessage'],
-            controller: this.controller
+            controller: this.ensureWebController()
           })
           .onLoadIntercept((event) => {
             const url = event?.data.getRequestUrl() ?? '';
@@ -859,7 +894,7 @@ export struct MarkdownMessageView {
             }
             this.webReady = false;
             try {
-              this.controller.loadUrl($rawfile('markdown.html'));
+              this.ensureWebController().loadUrl($rawfile('markdown.html'));
             } catch {
               this.useFallbackNative = true;
             }

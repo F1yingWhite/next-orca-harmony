@@ -1016,13 +1016,16 @@ export function timelineEntryEquals(
     if (a.toolRunLive !== b.toolRunLive) {
       return false;
     }
-    const tha = a.thoughts ?? [];
-    const thb = b.thoughts ?? [];
-    if (tha.length !== thb.length) {
-      return false;
-    }
-    if (tha.length > 0 && tha[tha.length - 1] !== thb[thb.length - 1]) {
-      return false;
+    const expandedRun = isToolRunExpanded(a.entryKey);
+    if (expandedRun) {
+      const tha = a.thoughts ?? [];
+      const thb = b.thoughts ?? [];
+      if (tha.length !== thb.length) {
+        return false;
+      }
+      if (tha.length > 0 && tha[tha.length - 1] !== thb[thb.length - 1]) {
+        return false;
+      }
     }
     const ta = a.tools ?? [];
     const tb = b.tools ?? [];
@@ -1035,9 +1038,14 @@ export function timelineEntryEquals(
         ta[i].name !== tb[i].name ||
         ta[i].state !== tb[i].state ||
         ta[i].summary !== tb[i].summary ||
-        ta[i].isError !== tb[i].isError ||
-        ta[i].output.length !== tb[i].output.length ||
-        ta[i].inputDetail.length !== tb[i].inputDetail.length
+        ta[i].isError !== tb[i].isError
+      ) {
+        return false;
+      }
+      if (
+        expandedRun &&
+        (ta[i].output.length !== tb[i].output.length ||
+          ta[i].inputDetail.length !== tb[i].inputDetail.length)
       ) {
         return false;
       }

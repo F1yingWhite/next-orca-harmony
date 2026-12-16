@@ -122,6 +122,7 @@ import {
   ChatTimelineEntry,
   getAlwaysShowFullMessages,
   getExpandedTurnKeys,
+  isToolRunExpanded,
   setAlwaysShowFullMessages,
   timelineEntryEquals,
   timelineEntryKey,
@@ -254,6 +255,9 @@ export struct SessionScreen {
   private searchDebounceTimer: number = -1;
   private scrollBottomTimer: number = -1;
   private scrollBottomSettleTimer: number = -1;
+  private syncChatCoalesceTimer: number = -1;
+  private lastSyncChatAt: number = 0;
+  private lastSyncTurnSignal: string = '';
   private lastTailRowSignature: string = '';
   private lastEscHandledAt: number = 0;
 
@@ -457,6 +461,10 @@ export struct SessionScreen {
     if (this.scrollBottomSettleTimer >= 0) {
       clearTimeout(this.scrollBottomSettleTimer);
       this.scrollBottomSettleTimer = -1;
+    }
+    if (this.syncChatCoalesceTimer >= 0) {
+      clearTimeout(this.syncChatCoalesceTimer);
+      this.syncChatCoalesceTimer = -1;
     }
     if (this.unregisterKnockShare) {
       this.unregisterKnockShare();
@@ -990,7 +998,32 @@ export struct SessionScreen {
 
   @Monitor('trackedChat', 'trackedSessionKey', 'rev', 'trackedTurnCollapseSignal')
   private onChatStoreChanged(): void {
-    this.syncChatSource();
+    const immediate =
+      this.trackedSessionKey !== this.lastSessionKey ||
+      this.trackedTurnCollapseSignal !== this.lastSyncTurnSignal ||
+      this.chatSource.totalCount() === 0 ||
+      this.store.chat.length === 0;
+    const now = Date.now();
+    const elapsed = now - this.lastSyncChatAt;
+    if (immediate || elapsed >= 80) {
+      if (this.syncChatCoalesceTimer >= 0) {
+        clearTimeout(this.syncChatCoalesceTimer);
+        this.syncChatCoalesceTimer = -1;
+      }
+      this.lastSyncChatAt = now;
+      this.lastSyncTurnSignal = this.trackedTurnCollapseSignal;
+      this.syncChatSource();
+      return;
+    }
+    if (this.syncChatCoalesceTimer < 0) {
+      const delay = Math.max(16, 80 - elapsed);
+      this.syncChatCoalesceTimer = setTimeout(() => {
+        this.syncChatCoalesceTimer = -1;
+        this.lastSyncChatAt = Date.now();
+        this.lastSyncTurnSignal = this.trackedTurnCollapseSignal;
+        this.syncChatSource();
+      }, delay);
+    }
   }
 
   @Monitor('trackedCommandsVersion')
@@ -4022,12 +4055,16 @@ export struct SessionScreen {
                       return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                     }
                     if (entry.kind === 'toolRun') {
+                      const entryKey = timelineEntryKey(entry, idx);
                       const tools = entry.tools ?? [];
                       const lastTool = tools.length > 0 ? tools[tools.length - 1] : null;
+                      const expandedRun = isToolRunExpanded(entryKey);
                       const lastSig = lastTool
-                        ? `${lastTool.callId}:${lastTool.state}:${lastTool.isError ? 1 : 0}:${lastTool.summary.length}:${lastTool.output.length}`
+                        ? (expandedRun
+                          ? `${lastTool.callId}:${lastTool.state}:${lastTool.isError ? 1 : 0}:${lastTool.summary.length}:${lastTool.output.length}:${(entry.thoughts ?? []).length}`
+                          : `${lastTool.callId}:${lastTool.state}:${lastTool.isError ? 1 : 0}:${lastTool.summary.length}`)
                         : '';
-                      return `${timelineEntryKey(entry, idx)}:${tools.length}:${entry.toolRunLive ? 1 : 0}:${lastSig}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${this.paneCompact ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}`;
+                      return `${entryKey}:${tools.length}:${entry.toolRunLive ? 1 : 0}:${lastSig}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${this.paneCompact ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}`;
                     }
                     const replyActionBit =
                       entry.row && this.replyActionRowIds.has(entry.row.id)
@@ -4043,7 +4080,7 @@ export struct SessionScreen {
                 }
                 .width('100%')
                 .height('100%')
-                .cachedCount(8)
+                .cachedCount(4)
                 .scrollBar(orcaScrollBarState(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
                 .scrollBarWidth(orcaScrollBarWidth(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
                 .fadingEdge(false)

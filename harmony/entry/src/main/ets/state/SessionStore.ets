@@ -266,6 +266,9 @@ export class SessionStore {
 
   private chatRevision: number = 0;
   private chatTimer: number = -1;
+  private chatUpdateCoalesceTimer: number = -1;
+  private lastChatUpdateAppliedAt: number = 0;
+  private pendingChatSnapshot: MobileStructuredChatSnapshot | null = null;
   private chatController: MobileChatSubscriptionController | null = null;
   private chatConnectionUnsub: (() => void) | null = null;
   private chatPollingFallback: boolean = false;
@@ -1955,82 +1958,113 @@ export class SessionStore {
           if (revision !== this.chatRevision || !this.currentSession) {
             return;
           }
-          if (snap.status === 'error' && snap.error) {
-            if (!snap.items.length && snap.error !== this.lastChatError) {
-              this.lastChatError = snap.error;
-              hilog.warn(
-                0x0001,
-                'OrcaChat',
-                'structured chat error session=%{public}s msg=%{public}s',
-                session.providerId,
-                snap.error
-              );
-              this.bridge.setBanner(snap.error, true);
-              this.bridge.notify();
+          const applySnapshot = (nextSnap: MobileStructuredChatSnapshot): void => {
+            if (revision !== this.chatRevision || !this.currentSession) {
+              return;
             }
+            this.lastChatUpdateAppliedAt = Date.now();
+            if (nextSnap.status === 'error' && nextSnap.error) {
+              if (!nextSnap.items.length && nextSnap.error !== this.lastChatError) {
+                this.lastChatError = nextSnap.error;
+                hilog.warn(
+                  0x0001,
+                  'OrcaChat',
+                  'structured chat error session=%{public}s msg=%{public}s',
+                  session.providerId,
+                  nextSnap.error
+                );
+                this.bridge.setBanner(nextSnap.error, true);
+                this.bridge.notify();
+              }
+              return;
+            }
+            this.lastChatError = '';
+            const page = projectChatPageFromEntries(
+              true,
+              nextSnap.items as Object[],
+              nextSnap.fence,
+              session,
+              nextSnap.approvals,
+              nextSnap.questions,
+              { projectionCache }
+            );
+            if (this.workerCards.length > 0) {
+              const nowMs = Date.now();
+              const liveWorkerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > nowMs);
+              if (liveWorkerCards.length !== this.workerCards.length) {
+                this.workerCards = liveWorkerCards;
+              }
+            }
+            this.chat = this.mergePendingUserRows(session.providerId, page.rows);
+            if (page.approvals.length > 0 || this.approvals.length > 0) {
+              this.approvals = page.approvals;
+            }
+            const nextQuestions = page.questions ?? [];
+            if (nextQuestions.length > 0 || this.questions.length > 0) {
+              this.questions = nextQuestions;
+            }
+            this.chatFence = page.fence;
+            this.runningTurnId = nextSnap.runningTurnId ?? '';
+            if (this.shouldClearAwaitingTurnStart(page.rows)) {
+              this.clearAwaitingTurnStart();
+            }
+            this.chatHasOlder = nextSnap.hasOlder;
+            const nextQueued = parseQueuedChatMessages(nextSnap.queuedMessages);
+            if (nextQueued.length > 0 || this.queuedMessages.length > 0) {
+              this.queuedMessages = nextQueued;
+            }
+            const nextQueuePause = nextSnap.queuePause ?? null;
+            if (this.queuePause !== nextQueuePause) {
+              this.queuePause = nextQueuePause;
+            }
+            const nextQueuedId = nextSnap.nextQueuedMessageId ?? '';
+            if (this.nextQueuedMessageId !== nextQueuedId) {
+              this.nextQueuedMessageId = nextQueuedId;
+            }
+            if (
+              nextSnap.promptSuggestion &&
+              nextSnap.promptSuggestion.text.trim().length > 0 &&
+              nextSnap.promptSuggestion.id !== this.dismissedSuggestionId
+            ) {
+              this.promptSuggestion = nextSnap.promptSuggestion;
+            } else {
+              this.promptSuggestion = null;
+            }
+            if (typeof nextSnap.commandsVersion === 'number' && nextSnap.commandsVersion > this.commandsVersion) {
+              this.commandsVersion = nextSnap.commandsVersion;
+            }
+            if (nextSnap.status === 'ready') {
+              this.scheduleSessionAttentionAck(host.id, session.providerId, nextSnap.items as Object[]);
+              this.markOpenedBotChatSeen(host.id, session.providerId);
+            }
+            this.syncOpenSessionLiveViewState();
+            this.bridge.notifyChatStream();
+          };
+
+          // Coalesce bursty streaming snapshots to keep main-thread projection within ~11 fps budget.
+          const now = Date.now();
+          const elapsed = now - this.lastChatUpdateAppliedAt;
+          if (this.chat.length === 0 || snap.status === 'error' || elapsed >= 90) {
+            if (this.chatUpdateCoalesceTimer >= 0) {
+              clearTimeout(this.chatUpdateCoalesceTimer);
+              this.chatUpdateCoalesceTimer = -1;
+            }
+            this.pendingChatSnapshot = null;
+            applySnapshot(snap);
             return;
           }
-          this.lastChatError = '';
-          const page = projectChatPageFromEntries(
-            true,
-            snap.items as Object[],
-            snap.fence,
-            session,
-            snap.approvals,
-            snap.questions,
-            { projectionCache }
-          );
-          if (this.workerCards.length > 0) {
-            const nowMs = Date.now();
-            const liveWorkerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > nowMs);
-            if (liveWorkerCards.length !== this.workerCards.length) {
-              this.workerCards = liveWorkerCards;
-            }
+          this.pendingChatSnapshot = snap;
+          if (this.chatUpdateCoalesceTimer < 0) {
+            const delay = Math.max(16, 90 - elapsed);
+            this.chatUpdateCoalesceTimer = setTimeout(() => {
+              this.chatUpdateCoalesceTimer = -1;
+              const pending = this.pendingChatSnapshot;
+              this.pendingChatSnapshot = null;
+              if (pending !== null) {
+                applySnapshot(pending);
+              }
+            }, delay);
           }
-          this.chat = this.mergePendingUserRows(session.providerId, page.rows);
-          if (page.approvals.length > 0 || this.approvals.length > 0) {
-            this.approvals = page.approvals;
-          }
-          const nextQuestions = page.questions ?? [];
-          if (nextQuestions.length > 0 || this.questions.length > 0) {
-            this.questions = nextQuestions;
-          }
-          this.chatFence = page.fence;
-          this.runningTurnId = snap.runningTurnId ?? '';
-          if (this.shouldClearAwaitingTurnStart(page.rows)) {
-            this.clearAwaitingTurnStart();
-          }
-          this.chatHasOlder = snap.hasOlder;
-          const nextQueued = parseQueuedChatMessages(snap.queuedMessages);
-          if (nextQueued.length > 0 || this.queuedMessages.length > 0) {
-            this.queuedMessages = nextQueued;
-          }
-          const nextQueuePause = snap.queuePause ?? null;
-          if (this.queuePause !== nextQueuePause) {
-            this.queuePause = nextQueuePause;
-          }
-          const nextQueuedId = snap.nextQueuedMessageId ?? '';
-          if (this.nextQueuedMessageId !== nextQueuedId) {
-            this.nextQueuedMessageId = nextQueuedId;
-          }
-          if (
-            snap.promptSuggestion &&
-            snap.promptSuggestion.text.trim().length > 0 &&
-            snap.promptSuggestion.id !== this.dismissedSuggestionId
-          ) {
-            this.promptSuggestion = snap.promptSuggestion;
-          } else {
-            this.promptSuggestion = null;
-          }
-          if (typeof snap.commandsVersion === 'number' && snap.commandsVersion > this.commandsVersion) {
-            this.commandsVersion = snap.commandsVersion;
-          }
-          if (snap.status === 'ready') {
-            this.scheduleSessionAttentionAck(host.id, session.providerId, snap.items as Object[]);
-            this.markOpenedBotChatSeen(host.id, session.providerId);
-          }
-          this.syncOpenSessionLiveViewState();
-          this.bridge.notifyChatStream();
         },
         onCommandsChanged: () => {
           if (revision !== this.chatRevision) {
@@ -2243,6 +2277,12 @@ export class SessionStore {
   stopChat(): void {
     this.chatRevision++;
     clearTimeout(this.chatTimer);
+    if (this.chatUpdateCoalesceTimer >= 0) {
+      clearTimeout(this.chatUpdateCoalesceTimer);
+      this.chatUpdateCoalesceTimer = -1;
+    }
+    this.pendingChatSnapshot = null;
+    this.lastChatUpdateAppliedAt = 0;
     if (this.chatConnectionUnsub) {
       this.chatConnectionUnsub();
       this.chatConnectionUnsub = null;
