@@ -1770,12 +1770,15 @@ export struct SessionScreen {
           }
           this.store.sessionStore.updateChatTitle(trimmed);
           this.terminalPanelVisible = false;
-          this.store.notify();
           if (this.resolvedActiveBot()) {
+            this.store.botDetailStore.updateChatTitle(host.id, tab.providerId, trimmed);
+            this.store.notify();
             this.store.botDetailStore.refreshActiveBotDetailIfMatching(host.id);
             return;
           }
+          this.store.notify();
         }
+        void this.store.service?.refresh(host.id).catch(() => {});
       } else if (action === 'close') {
         await closeBulkSessionTabsOnClient(
           client,

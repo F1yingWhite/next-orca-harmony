@@ -171,6 +171,32 @@ export class BotDetailStore {
     }
   }
 
+  updateChatTitle(hostId: string, chatId: string, title: string): void {
+    if (!hostId || !chatId || !title || this.activeBotHostId !== hostId) {
+      return;
+    }
+    let changed = false;
+    const next = this.botDetailChats.map((entry: BotChatEntry): BotChatEntry => {
+      if (entry.id !== chatId || entry.title === title) {
+        return entry;
+      }
+      changed = true;
+      return {
+        id: entry.id,
+        title: title,
+        lastActivityAt: entry.lastActivityAt,
+        age: entry.age,
+        lastAsked: entry.lastAsked,
+        lastSaid: entry.lastSaid,
+        home: entry.home,
+        closed: entry.closed
+      };
+    });
+    if (changed) {
+      this.botDetailChats = next;
+    }
+  }
+
   refreshActiveBotDetailIfMatching(hostId: string, botIds?: string[]): void {
     if (!hostId || this.activeBotHostId !== hostId || !this.activeBotId) {
       return;

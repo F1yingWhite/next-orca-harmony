@@ -87,7 +87,7 @@ function agentRowRenderKey(prefix: string, store: AppStore, row: HomeRow, idx: n
   const needsYou = offline ? 0 : (row.needsYou ?? 0);
   const clearable = !offline && row.clearable === true ? 1 : 0;
   const workers = row.workers?.length ?? 0;
-  return `${prefix}:${agentRowId(row)}:${idx}:${offline ? 1 : 0}:${state}:${stale}:${unread}:${needsYou}:${clearable}:${workers}`;
+  return `${prefix}:${agentRowId(row)}:${idx}:${offline ? 1 : 0}:${state}:${stale}:${unread}:${needsYou}:${clearable}:${workers}:${row.title}`;
 }
 
 @ComponentV2

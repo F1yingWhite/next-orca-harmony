@@ -123,7 +123,7 @@ export struct BotDetailChatsTab {
               .onClick(() => {
                 this.onOpenChatThread(chat);
               })
-            }, (chat: BotChatEntry) => `${chat.id}:${chat.lastActivityAt}`)
+            }, (chat: BotChatEntry) => `${chat.id}:${chat.lastActivityAt}:${chat.closed ? 1 : 0}:${chat.title}`)
           }
         }
       }
