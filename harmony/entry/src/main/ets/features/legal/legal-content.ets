@@ -119,7 +119,7 @@ const PRIVACY_POLICY_ZH: LegalDocumentContent = {
     },
     {
       heading: '五、政策更新与联系我们',
-      body: '随着应用功能演进，我们可能会对本隐私政策进行适时修订并在应用内展示更新版本。如您对本隐私政策或本地数据处理有任何疑问，请通过开源仓库主页与维护者联系：\nhttps://github.com/warecast/next-orca-harmony'
+      body: '随着应用功能演进，我们可能会对本隐私政策进行适时修订并在应用内展示更新版本。如您对本隐私政策或本地数据处理有任何疑问，请通过开源仓库主页与维护者联系：\nhttps://github.com/F1yingWhite/next-orca-harmony'
     }
   ]
 };
@@ -147,7 +147,7 @@ const PRIVACY_POLICY_EN: LegalDocumentContent = {
     },
     {
       heading: '5. Policy Updates & Contact',
-      body: 'We may update this Privacy Policy as features evolve and make the latest version available inside the app. For questions or privacy inquiries, please contact the maintainers via our repository:\nhttps://github.com/warecast/next-orca-harmony'
+      body: 'We may update this Privacy Policy as features evolve and make the latest version available inside the app. For questions or privacy inquiries, please contact the maintainers via our repository:\nhttps://github.com/F1yingWhite/next-orca-harmony'
     }
   ]
 };
@@ -175,7 +175,7 @@ const TERMS_OF_SERVICE_ZH: LegalDocumentContent = {
     },
     {
       heading: '五、协议变更与联系方式',
-      body: '维护者可根据版本迭代与法律法规要求更新本协议，并在应用内「设置 → 关于」提供最新文本查阅。若您对本协议有任何疑问或建议，请访问项目仓库反馈：\nhttps://github.com/warecast/next-orca-harmony'
+      body: '维护者可根据版本迭代与法律法规要求更新本协议，并在应用内「设置 → 关于」提供最新文本查阅。若您对本协议有任何疑问或建议，请访问项目仓库反馈：\nhttps://github.com/F1yingWhite/next-orca-harmony'
     }
   ]
 };
@@ -203,7 +203,7 @@ const TERMS_OF_SERVICE_EN: LegalDocumentContent = {
     },
     {
       heading: '5. Updates & Contact',
-      body: 'We may update these Terms of Service when necessary and provide the current version in Settings -> About. Questions or feedback can be submitted via:\nhttps://github.com/warecast/next-orca-harmony'
+      body: 'We may update these Terms of Service when necessary and provide the current version in Settings -> About. Questions or feedback can be submitted via:\nhttps://github.com/F1yingWhite/next-orca-harmony'
     }
   ]
 };

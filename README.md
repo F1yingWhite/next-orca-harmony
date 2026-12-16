@@ -100,7 +100,7 @@ _HarmonyOS companion for Orca — remote AI agents & terminals_
 
 Release 中的 `entry-default-unsigned.hap` 已内置原生库与前端资源，**无需配置 Go / NDK / DevEco Studio 编译环境**。
 
-1. 前往本仓库 [Releases](https://github.com/warecast/next-orca-harmony/releases) 下载最新的 `entry-default-unsigned.hap`。
+1. 前往本仓库 [Releases](https://github.com/F1yingWhite/next-orca-harmony/releases) 下载最新的 `entry-default-unsigned.hap`。
 2. 在鸿蒙设备上开启 **开发者模式** 与 **USB 调试 / 无线调试**（`设置 → 系统 → 开发者选项`）。
 3. 在电脑上使用开源重签名工具（如 `auto-installer` 或 `HapSign`）登录个人华为账号，选择下载的 `.hap` 重签名并安装。
 

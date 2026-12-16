@@ -532,7 +532,7 @@ export struct DiagnosticsSettings {
     const prefix = categoryLabel ? `[Beta ${APP_VERSION}][${categoryLabel}] ` : `[Beta ${APP_VERSION}] `;
     const title = encodeURIComponent(prefix);
     const body = encodeURIComponent(this.buildFeedbackIssueBody());
-    const url = `https://github.com/warecast/next-orca-harmony/issues/new?title=${title}&body=${body}`;
+    const url = `https://github.com/F1yingWhite/next-orca-harmony/issues/new?title=${title}&body=${body}`;
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       await ctx.startAbility({

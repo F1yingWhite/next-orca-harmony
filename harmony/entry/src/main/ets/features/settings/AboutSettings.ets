@@ -54,7 +54,7 @@ export struct AboutSettings {
     try {
       const shareData = new systemShare.SharedData({
         utd: uniformTypeDescriptor.UniformDataType.HYPERLINK,
-        content: 'https://github.com/warecast/next-orca-harmony',
+        content: 'https://github.com/F1yingWhite/next-orca-harmony',
         title: 'PodPilot (HarmonyOS)',
         description: 'HarmonyOS companion for Orca — remote AI agents & terminals'
       });
@@ -298,7 +298,7 @@ export struct AboutSettings {
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.orca_foreground'))
               .layoutWeight(1)
-            Text('warecast/next-orca-harmony')
+            Text('F1yingWhite/next-orca-harmony')
               .fontSize($r('app.float.orca_meta_size'))
               .fontFamily(OrcaTypography.MONO_FAMILY)
               .fontColor($r('app.color.orca_muted'))

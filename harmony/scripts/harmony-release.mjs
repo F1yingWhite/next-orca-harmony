@@ -19,7 +19,8 @@ import {
 } from './deveco-toolchain.mjs'
 import { formatGitHubReleaseNotes, resolveReleaseNotes } from './release-notes.mjs'
 
-const GITHUB_REPO = 'warecast/next-orca-harmony'
+const GITHUB_REPO = 'F1yingWhite/next-orca-harmony'
+const GITHUB_OWNER = GITHUB_REPO.split('/')[0]
 const UNSIGNED_HAP = resolve(
   HARMONY_DIR,
   'entry/build/default/outputs/default/entry-default-unsigned.hap'
@@ -92,9 +93,9 @@ export function publishGitHubRelease({
   })
   const notes = formatGitHubReleaseNotes(resolvedNotes, manifest, hapDigest)
   const ghUser = detectGhUser()
-  if (ghUser !== 'warecast' && !dryRun) {
+  if (ghUser !== GITHUB_OWNER && !dryRun) {
     throw new Error(
-      `gh CLI active user is "${ghUser ?? 'none'}", expected "warecast". Run isolated login: env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR="${WARECAST_GH_CONFIG_DIR}" gh auth login --hostname github.com`
+      `gh CLI active user is "${ghUser ?? 'none'}", expected "${GITHUB_OWNER}". Run isolated login: env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR="${WARECAST_GH_CONFIG_DIR}" gh auth login --hostname github.com`
     )
   }
   const existingTag = execFileSync('git', ['tag', '-l', tag], {
@@ -102,7 +103,7 @@ export function publishGitHubRelease({
     encoding: 'utf8'
   }).trim()
   if (dryRun) {
-    console.log(`[dry-run] gh user check: ${ghUser ?? 'not logged in'} (required: warecast)`)
+    console.log(`[dry-run] gh user check: ${ghUser ?? 'not logged in'} (required: ${GITHUB_OWNER})`)
     console.log(`[dry-run] tag ${tag}: ${existingTag ? 'exists locally' : 'would create & push'}`)
     console.log(`[dry-run] release notes source: ${resolvedNotes.source}`)
     console.log(
