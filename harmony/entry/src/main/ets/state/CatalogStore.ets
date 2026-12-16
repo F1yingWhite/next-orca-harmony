@@ -1,3 +1,4 @@
+import { workspaceCatalogs } from '../application/workspace-ownership';
 import { AgentHostCounts } from '../application/feed-activity';
 import {
   WorkspaceCardItem,
@@ -140,6 +141,7 @@ export class CatalogStore {
   @Trace hostStates: Map<string, ConnectionState> = new Map();
   @Trace hostPaths: Map<string, ConnectionPath> = new Map();
   @Trace hostCatalogs: Map<string, Workspace[]> = new Map();
+  @Trace hostInstallations: Map<string, string> = new Map();
   @Trace relayedWorkspacesByHost: Map<string, Workspace[]> = new Map();
   @Trace relayedHostsByHost: Map<string, RelayedServerInfo[]> = new Map();
   @Trace tooLargeRelayedServersByHost: Map<string, RelayedServerTooLargeEntry[]> = new Map();
@@ -263,25 +265,24 @@ export class CatalogStore {
     return (this.relayedHostsByHost.get(hostId) ?? []).slice();
   }
 
+  @Computed
+  private get visibleCatalogs(): Map<string, Workspace[]> {
+    return workspaceCatalogs(this.hosts.map((host: PairedHost) => host.id), this.connectedIds,
+      this.hostInstallations, this.hostCatalogs, this.relayedHostsByHost, this.relayedWorkspacesByHost);
+  }
+
   mergedWorkspacesForHost(hostId: string): Workspace[] {
-    const local = this.hostCatalogs.get(hostId) ?? [];
-    if (!this.connectedIds.includes(hostId)) {
-      return local;
-    }
-    const relayed = this.relayedWorkspacesByHost.get(hostId);
-    if (!relayed || relayed.length === 0) {
-      return local;
-    }
-    const merged: Workspace[] = local.slice();
-    const seen = new Set<string>(local.map((w: Workspace) => w.id));
-    for (let i = 0; i < relayed.length; i++) {
-      const ws = relayed[i];
-      if (!seen.has(ws.id)) {
-        seen.add(ws.id);
-        merged.push(ws);
+    return this.visibleCatalogs.get(hostId) ?? [];
+  }
+
+  refreshCurrentCatalog(): void {
+    if (this.currentHost) {
+      const next = this.mergedWorkspacesForHost(this.currentHost.id);
+      if (next !== this.workspaces) {
+        this.workspaces = next;
+        this.updateComputerCards();
       }
     }
-    return merged;
   }
 
   applyRelayedServers(
@@ -299,10 +300,7 @@ export class CatalogStore {
     } else {
       this.tooLargeRelayedServersByHost.delete(hostId);
     }
-    if (this.currentHost?.id === hostId) {
-      this.workspaces = this.mergedWorkspacesForHost(hostId);
-      this.updateComputerCards();
-    }
+    this.refreshCurrentCatalog();
     this.refreshWorkspacesTab();
     this.hooks?.onAgentsChanged();
     this.refreshAgentCatalog();
@@ -591,6 +589,10 @@ export class CatalogStore {
       const cachedWorkspaces = snap.workspacesByHost[host.id];
       if (Array.isArray(cachedWorkspaces) && cachedWorkspaces.length > 0 && !this.hostCatalogs.has(host.id)) {
         const hydrated = cachedWorkspaces.map((rec) => hydrateCachedWorkspace(rec));
+        const summary = snap.hosts.find((item: CachedHostSummary) => item?.id === host.id);
+        if (typeof summary?.installationId === 'string' && summary.installationId) {
+          this.hostInstallations.set(host.id, summary.installationId);
+        }
         this.hostCatalogs.set(host.id, hydrated);
         restoredAny = true;
       }
@@ -629,7 +631,8 @@ export class CatalogStore {
     const hostSummaries: CachedHostSummary[] = this.hosts.map((h: PairedHost): CachedHostSummary => ({
       id: h.id,
       name: h.name,
-      endpoint: h.endpoint
+      endpoint: h.endpoint,
+      installationId: this.hostInstallations.get(h.id)
     }));
     this.catalogCache.scheduleSave(hostSummaries, this.hostBotsByHost, this.hostCatalogs, feedAgents);
   }
@@ -987,7 +990,7 @@ export class CatalogStore {
   allFeedCatalogs(): FeedCatalog[] {
     const catalogs: FeedCatalog[] = [];
     for (const host of this.hosts) {
-      const catalog = this.hostCatalogs.get(host.id);
+      const catalog = this.visibleCatalogs.get(host.id);
       if (!catalog) {
         continue;
       }
@@ -997,17 +1000,6 @@ export class CatalogStore {
         catalog.filter((w: Workspace) => !w.raw['isArchived'])
       );
       const workspaces: object[] = activeWorkspaces.map((w: Workspace) => w.raw);
-      if (connected) {
-        const relayed = this.relayedWorkspacesByHost.get(host.id);
-        if (relayed && relayed.length > 0) {
-          const activeRelayed = this.filterWorkspacesForDemo(
-            relayed.filter((w: Workspace) => !w.raw['isArchived'])
-          );
-          for (let i = 0; i < activeRelayed.length; i++) {
-            workspaces.push(activeRelayed[i].raw);
-          }
-        }
-      }
       catalogs.push({
         id: host.id,
         name: this.displayHostName(host.id, host.name),
@@ -1329,6 +1321,8 @@ export class CatalogStore {
     }
     this.connectedIds = this.connectedIds.filter((id: string) => id !== hostId);
     this.hostStates.set(hostId, 'disconnected');
+    this.refreshCurrentCatalog();
+    this.refreshWorkspacesTab();
     if (this.currentHost?.id === hostId) {
       this.setCurrentHostConnectionState('disconnected');
     }
@@ -1348,8 +1342,6 @@ export class CatalogStore {
     if (!host) {
       return;
     }
-    this.hostStates.set(hostId, 'connecting');
-    this.bridge.notify();
     try {
       hydrateClientIds([host]);
       this.service.resetHostPathHealth(host.id);
@@ -1431,7 +1423,7 @@ export class CatalogStore {
       this.computerSettings = this.hostSettingsMap.get(host.id) ?? {};
       this.computerGroups = [];
       this.allHostBots = false;
-      this.workspaces = this.hostCatalogs.get(host.id) ?? [];
+      this.workspaces = this.mergedWorkspacesForHost(host.id);
       this.bridge.clearBanner();
       this.busy = false;
       this.updateComputerCards();
@@ -1722,7 +1714,7 @@ export class CatalogStore {
       if (host) {
         this.currentHost = host;
         this.setCurrentHostConnectionState(this.connectedIds.includes(host.id) ? 'connected' : this.connectionState);
-        this.workspaces = this.hostCatalogs.get(host.id) ?? [];
+        this.workspaces = this.mergedWorkspacesForHost(host.id);
         this.selectedWorkspace = outcome.worktreeId;
       }
       this.refreshWorkspacesTab();
@@ -1988,6 +1980,7 @@ export class CatalogStore {
       return false;
     }
     await this.service.removeHost(host);
+    this.hostInstallations.delete(host.id);
     this.hostCatalogs.delete(host.id);
     this.relayedWorkspacesByHost.delete(host.id);
     this.relayedHostsByHost.delete(host.id);
@@ -2002,6 +1995,7 @@ export class CatalogStore {
     this.hostDisabledAgentsMap.delete(host.id);
     this.hostDefaultAgentMap.delete(host.id);
     this.hostChatCapableAgentsMap.delete(host.id);
+    this.refreshCurrentCatalog();
     this.hooks?.onBotHostRemoved(host.id);
     this.hooks?.onFeedBotsChanged();
     this.hooks?.onAgentsChanged();

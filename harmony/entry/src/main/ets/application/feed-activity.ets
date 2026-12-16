@@ -1,5 +1,7 @@
 import { HomeRow } from '../mobile/orca-mobile';
 
+import { isWorkingActivityRow } from './activity-ranking';
+
 export class AgentHostCounts {
   active: number = 0;
   needsYou: number = 0;
@@ -19,7 +21,7 @@ export class AgentFeedSnapshot {
         continue;
       }
       const needs = row.needsYou ?? 0;
-      const running = row.state === 'working' || row.state === 'monitoring';
+      const running = isWorkingActivityRow(row, false);
       if (running) {
         this.running++;
       }

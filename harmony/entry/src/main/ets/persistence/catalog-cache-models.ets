@@ -4,6 +4,7 @@ export interface CachedHostSummary {
   id: string;
   name: string;
   endpoint: string;
+  installationId?: string;
 }
 
 export interface CatalogWorkspaceShape {

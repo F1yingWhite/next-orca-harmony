@@ -31,6 +31,14 @@ export interface CalmConnectionStep {
   recheckInMs: number | null;
 }
 
+export function needsConnectionUpdate(
+  presented: ConnectionState,
+  displayed: ConnectionState | undefined,
+  connected: boolean
+): boolean {
+  return displayed !== presented || (presented === 'connected') !== connected;
+}
+
 export function createCalmStatusIdle(): CalmStatusReveal {
   return {
     downSince: null,
@@ -151,10 +159,6 @@ export class CalmConnectionStateTracker {
   constructor(clock: CalmConnectionClock, onPresentedChange: CalmPresentedChangeHandler) {
     this.clock = clock;
     this.onPresentedChange = onPresentedChange;
-  }
-
-  getPresentedState(hostId: string): ConnectionState | undefined {
-    return this.records.get(hostId)?.presented;
   }
 
   update(hostId: string, rawState: ConnectionState): ConnectionState {

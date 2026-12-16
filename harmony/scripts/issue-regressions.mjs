@@ -88,3 +88,5 @@ for (const [accepted, sameSession, sameQuote, sameDraft, expected] of [
 }
 assert.equal(composerReceipt(true, true, true, false, true).clearDraft, false)
 console.log('Agent prompt routing and quote receipt invariants passed')
+
+await import('./multihost-regressions.mjs')

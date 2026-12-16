@@ -1,7 +1,7 @@
 import { AgentActivityBatch, AgentFeedSnapshot } from '../application/feed-activity';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
-import { compareActivityRows } from '../application/activity-ranking';
+import { widgetPriority, compareActivityRows, isWorkingActivityRow, isNeedsYouActivityRow } from '../application/activity-ranking';
 import { SessionTab, Workspace } from '../application/agent-catalog-service';
 import {
   buildFeedItems,
@@ -360,8 +360,7 @@ export class FeedStore {
       } else if (needs === 0 && row.unread) {
         unreadCount++;
       }
-      if (!row.paused && (row.state === 'working' || row.state === 'monitoring' ||
-        row.dot === 'working' || row.dot === 'monitoring')) {
+      if (isWorkingActivityRow(row, true)) {
         runningBots++;
       }
     }
@@ -384,13 +383,11 @@ export class FeedStore {
     void this.syncFormWidgetStatus();
   }
 
-  private resolveWidgetItemTone(row: HomeRow, category?: string): OrcaWidgetItemTone {
-    if (category === 'needs-you' || (row.needsYou ?? 0) > 0 || row.asking === true ||
-      row.state === 'waiting' || row.state === 'blocked' || row.state === 'permission' || row.state === 'needs-you') {
+  private resolveWidgetItemTone(row: HomeRow, isBot: boolean, category?: string): OrcaWidgetItemTone {
+    if (category === 'needs-you' || isNeedsYouActivityRow(row)) {
       return 'attention';
     }
-    if (category === 'running' || row.state === 'working' || row.state === 'monitoring' ||
-      row.dot === 'working' || row.dot === 'monitoring') {
+    if (isWorkingActivityRow(row, isBot)) {
       return 'running';
     }
     if (row.state === 'done' || row.state === 'completed') {
@@ -415,14 +412,11 @@ export class FeedStore {
       targetTab: string,
       canCancel: boolean
     ): void => {
-      if (items.length >= maxItems) {
-        return;
-      }
       const cleanTitle = title.trim();
       if (!cleanTitle) {
         return;
       }
-      const dedupeKey = `${hostId}::${worktreeId}::${paneKey}::${cleanTitle}`;
+      const dedupeKey = `${hostId}::${worktreeId}::${paneKey || cleanTitle}`;
       if (seenKeys.has(dedupeKey)) {
         return;
       }
@@ -431,21 +425,21 @@ export class FeedStore {
         title: cleanTitle,
         subtitle: subtitle.trim(),
         tone,
-        badge: badge.trim(),
+        badge: tone === 'running' ? t('application.feedAction.running') : badge.trim(),
         hostId,
         worktreeId,
         paneKey,
         targetTab,
-        canCancel: tone === 'running' && canCancel && Boolean(hostId && (worktreeId || paneKey))
+        canCancel: tone === 'running' && canCancel && Boolean(hostId && worktreeId && paneKey)
       });
     };
 
-    for (let i = 0; i < this.feedItems.length && items.length < maxItems; i++) {
+    for (let i = 0; i < this.feedItems.length; i++) {
       const item = this.feedItems[i];
       if (item.offline) {
         continue;
       }
-      const tone = this.resolveWidgetItemTone(item.row, item.category);
+      const tone = this.resolveWidgetItemTone(item.row, item.sourceKind === 'bot', item.category);
       const subtitle = item.hostName && item.subtitle && !item.subtitle.includes(item.hostName)
         ? `${item.hostName} · ${item.subtitle}`
         : (item.subtitle || item.hostName || item.detail);
@@ -466,15 +460,15 @@ export class FeedStore {
       );
     }
 
-    if (items.length < maxItems) {
+    if (!isDemoModeEffective(this.settingsState.demoModeEnabled)) {
       const hostNames = this.catalogStore.hostNameMap();
       const appendFromRows = (rows: HomeRow[], targetTab: string): void => {
-        for (let i = 0; i < rows.length && items.length < maxItems; i++) {
+        for (let i = 0; i < rows.length; i++) {
           const row = rows[i];
           if (row.offline || row.paused) {
             continue;
           }
-          const tone = this.resolveWidgetItemTone(row);
+          const tone = this.resolveWidgetItemTone(row, targetTab === 'bots');
           if (tone !== 'attention' && tone !== 'running') {
             continue;
           }
@@ -500,10 +494,20 @@ export class FeedStore {
       appendFromRows(this.feedBots, 'bots');
     }
 
-    return items;
+    return items.sort((a: OrcaWidgetFocusItem, b: OrcaWidgetFocusItem) =>
+      widgetPriority(a.tone) - widgetPriority(b.tone)).slice(0, maxItems);
   }
 
-  async syncFormWidgetStatus(immediate: boolean = false): Promise<void> {
+  private widgetWrite: Promise<void> = Promise.resolve();
+
+  syncFormWidgetStatus(immediate: boolean = false): Promise<void> {
+    // Read counts and rows together after synchronous rebuilds, serialize Form Kit updates.
+    const write = this.widgetWrite.then(() => this.publishWidgetStatus(immediate));
+    this.widgetWrite = write.catch(() => {});
+    return this.widgetWrite;
+  }
+
+  private async publishWidgetStatus(immediate: boolean): Promise<void> {
     if (!this.kits) {
       return;
     }

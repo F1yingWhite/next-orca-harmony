@@ -743,7 +743,7 @@ export struct WorkspacesTabView {
       return false;
     }
     this.store.currentHost = host;
-    this.store.workspaces = this.store.catalogStore.hostCatalogs.get(host.id) ?? [];
+    this.store.workspaces = this.store.catalogStore.mergedWorkspacesForHost(host.id);
     this.store.selectedWorkspace = workspaceId;
     return true;
   }

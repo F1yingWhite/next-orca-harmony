@@ -77,7 +77,7 @@ export class HostConnectionService {
   onStateChange: (hostId: string, state: ConnectionState) => void = () => {};
   onPathChange: (hostId: string, path: ConnectionPath) => void = () => {};
   onCapabilities: (hostId: string, capabilities: string[]) => void = () => {};
-  onWorkspaces: (hostId: string, workspaces: Workspace[]) => void = () => {};
+  onWorkspaces: (hostId: string, workspaces: Workspace[], installationId: string) => void = () => {};
   onRelayedServers: (hostId: string, workspaces: Workspace[], tooLarge: RelayedServerTooLargeEntry[]) => void = () => {};
   onRelayedHosts: (hostId: string, hosts: RelayedServerInfo[]) => void = () => {};
   onAgentTaskCompleted: (hostId: string, workspace: string, pane: string) => void = () => {};
@@ -383,6 +383,39 @@ export class HostConnectionService {
     }
   }
 
+  async refreshWidgetHost(hostId: string): Promise<void> {
+    if (this.shuttingDown || this.removed.has(hostId) || this.pathHealth.isAuthBlocked(hostId)) {
+      return;
+    }
+    const logical = this.clients.get(hostId);
+    if (logical?.isAuthenticated()) {
+      try {
+        await this.refresh(hostId);
+        return;
+      } catch (error) {
+        if (logical.isAuthenticated()) {
+          // The failed RPC can settle before the platform socket close callback.
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+          if (logical.isAuthenticated()) {
+            await this.refresh(hostId);
+            return;
+          }
+        }
+      }
+    }
+    // Harmony can suspend sockets while the launcher is visible. A widget tap gets
+    // one normal dial (including its catalog read), without enabling background retries.
+    const host = this.listHosts().find((item: PairedHost) => item.id === hostId);
+    if (host && !this.shuttingDown && !this.removed.has(hostId) && !this.pathHealth.isAuthBlocked(hostId)) {
+      await this.dialService.openHost(host, false, true);
+      // The dialer treats its initial catalog load as best effort and suppresses
+      // scheduled retries in the background. Confirm the catalog after cutover.
+      if (this.clients.get(hostId)?.isAuthenticated() && !this.removed.has(hostId) && !this.shuttingDown) {
+        await this.refresh(hostId);
+      }
+    }
+  }
+
   async refresh(hostId: string): Promise<void> {
     const logical = this.logicalClient(hostId);
     const status = readStatus(await logical.request('status.get'));
@@ -396,8 +429,13 @@ export class HostConnectionService {
       throw new Error(t('application.hostConnection.protocolIncompatible'));
     }
     const workspaces = await loadWorkspaces(logical);
+    if (this.shuttingDown || this.removed.has(hostId) || this.clients.get(hostId) !== logical) {
+      return;
+    }
+    const descriptor = status['hostDescriptor'] as Record<string, Object> | undefined;
+    const installationId = descriptor?.['installationId'];
     logical.getExecutionHostRouter().replaceLocalWorktrees(workspaces.map((w: Workspace) => w.id));
-    this.onWorkspaces(hostId, workspaces);
+    this.onWorkspaces(hostId, workspaces, typeof installationId === 'string' ? installationId : '');
     void this.relayServers.loadRelayedServerWorktrees(hostId, logical, caps).then((snapshot) => {
       this.applyRelayedSnapshot(hostId, snapshot);
     }).catch(() => {});
