@@ -2999,7 +2999,7 @@ export struct SessionScreen {
                           breakpoint: this.currentBreakpoint(),
                           compactWidth: this.paneCompact,
                           isFirstUnread: entry.isFirstUnread,
-                          activeBot: this.resolvedActiveBot(),
+                          activeBot: this.activeBotCached,
                           sessionAgent: this.store.currentSession?.agent ?? '',
                           agentFromName: entry.agentFromName ?? '',
                           subagentOwner: entry.subagentOwner ?? '',
