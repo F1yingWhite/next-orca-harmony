@@ -34,8 +34,10 @@ import {
 import {
   BotAvatarView,
   EmptyStateView,
+  OrcaPullRefreshIndicator,
   SectionHeaderView,
-  StatusDot
+  StatusDot,
+  orcaEmptyRefreshBuilder
 } from '../../ui/StatusViews';
 import { stripMarkdownPreview } from './FeedActionCard';
 import { HOME_TAB_AGENTS } from './HomeTabConfig';
@@ -437,7 +439,7 @@ struct AgentRowItem {
       })
     }
     if (this.row.unread && this.row.hostId && !this.rowOffline()) {
-      Button({ type: ButtonType.Capsule }) {
+      Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Text(t('home.harmony.markRead'))
           .fontSize($r('app.float.orca_badge_size'))
           .fontWeight(FontWeight.Medium)
@@ -691,9 +693,12 @@ export struct AgentsTabView {
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
   @Param inSplitPane: boolean = false;
+  @Param topHeaderInsetVp: number = 0;
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  @Local private pullOffsetVp: number = 0;
+  private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
   @Local private idleToggleHovered: boolean = false;
 
@@ -705,11 +710,17 @@ export struct AgentsTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
+      this.pullOffsetVp = 0;
     }
   }
 
@@ -890,9 +901,10 @@ export struct AgentsTabView {
         }
         .layoutWeight(1)
         .width('100%')
-        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, bottom: 84 })
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: this.topHeaderInsetVp, bottom: 84 })
       } else {
-        Refresh({ refreshing: this.refreshing!! }) {
+        Stack({ alignContent: Alignment.Top }) {
+          Refresh({ refreshing: this.refreshing!!, builder: orcaEmptyRefreshBuilder }) {
           List({ scroller: this.listScroller }) {
             if (this.store.catalogStore.tooLargeRelayedServers().length > 0) {
               ListItem() {
@@ -1048,6 +1060,7 @@ export struct AgentsTabView {
             }
           }
           .cachedCount(6)
+          .contentStartOffset(this.topHeaderInsetVp + OrcaSpacing.XS)
           .contentEndOffset(floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) + 88)
           .alignListItem(ListItemAlign.Center)
           .chainAnimation(true)
@@ -1059,19 +1072,35 @@ export struct AgentsTabView {
           })
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
-          .fadingEdge(true)
+          .fadingEdge(false)
           .edgeEffect(EdgeEffect.Spring)
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .focusable(true)
           .onKeyEvent((event: KeyEvent) => this.handleListKeyEvent(event))
         }
+        .width('100%')
+        .height('100%')
+        .refreshOffset(64)
+        .onOffsetChange((offset: number) => {
+          this.pullOffsetVp = offset;
+        })
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .onRefreshing(() => void this.handleRefresh())
+
+          OrcaPullRefreshIndicator({
+            topInsetVp: this.topHeaderInsetVp,
+            pullOffsetVp: this.pullOffsetVp,
+            refreshing: this.refreshing
+          })
+        }
         .layoutWeight(1)
         .width('100%')
-        .onRefreshing(() => void this.handleRefresh())
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       }
     }
     .width('100%')
     .height('100%')
     .alignItems(HorizontalAlign.Start)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

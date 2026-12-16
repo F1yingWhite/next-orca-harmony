@@ -3,12 +3,11 @@ import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaSelectRow, OrcaToggleRow } from '../../ui/OrcaFormRows';
 import { OrcaGroupedCard } from '../../ui/OrcaPrimitives';
-import { OrcaSheetHeader } from '../../ui/OrcaSheet';
+import { filterSheetPadding, OrcaSheetHeader } from '../../ui/OrcaSheet';
 import {
   OrcaSpacing,
   orcaScrollBarState,
-  orcaScrollBarWidth,
-  safeBottomInset
+  orcaScrollBarWidth
 } from '../../ui/OrcaTheme';
 
 export type ExtendedWorkspacesGroupBy = 'desktop' | 'recent' | 'repo' | 'status';
@@ -105,7 +104,7 @@ export struct WorkspacesFilterSheet {
       })
 
       Scroll() {
-        Column({ space: 14 }) {
+        Column({ space: this.metrics.windowBreakpoint === 'sm' ? OrcaSpacing.SM : 14 }) {
           Text(t('home.workspaces.groupBy'))
             .fontSize($r('app.float.orca_sectionheader_size'))
             .fontWeight(FontWeight.Medium)
@@ -157,12 +156,7 @@ export struct WorkspacesFilterSheet {
             })
           }
         }
-        .padding({
-          left: OrcaSpacing.LGX,
-          right: OrcaSpacing.LGX,
-          top: OrcaSpacing.LG,
-          bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.LGX)
-        })
+        .padding(filterSheetPadding(this.metrics))
         .width('100%')
       }
       .align(Alignment.TopStart)

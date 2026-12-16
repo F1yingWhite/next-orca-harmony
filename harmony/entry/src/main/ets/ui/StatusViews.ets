@@ -4,7 +4,7 @@ import { BreakpointType } from '../navigation/Routes';
 import { appLog } from '../platform/diagnostic-log-service';
 import { systemKits } from '../platform/system-kits-facade';
 import { avatarCacheKey, botAvatarRegistry } from '../state/BotAvatarRegistry';
-import { getWindowMetrics } from '../state/WindowMetricsState';
+import { getWindowMetrics, WindowMetricsState } from '../state/WindowMetricsState';
 import { orcaImmersiveSurface, orcaPointLight } from './OrcaImmersiveLight';
 import { BANNER_TRANSITION, OrcaMotion, TOP_BANNER_TRANSITION } from './OrcaMotion';
 import {
@@ -17,6 +17,7 @@ import { OrcaActivityGlyph, normalizeOrcaLiveState, resolveLiveStateColor } from
 import {
   OrcaIconSize,
   OrcaRadius,
+  OrcaShadow,
   OrcaSpacing,
   OrcaTouch,
   OrcaTypography,
@@ -289,14 +290,18 @@ export struct OfflineBanner {
           .fontColor($r('app.color.orca_foreground'))
           .layoutWeight(1)
         if (this.retryLabel) {
-          Button(this.retryLabel, { type: ButtonType.Capsule })
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Text(this.retryLabel)
+              .fontSize($r('app.float.orca_buttoncompact_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_button_secondary_fg'))
+              .maxLines(1)
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
             .constraintSize({ minWidth: 56, minHeight: 36 })
             .height(36)
-            .fontSize($r('app.float.orca_buttoncompact_size'))
-            .fontWeight(FontWeight.Medium)
             .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG })
             .backgroundColor($r('app.color.orca_button_secondary_bg'))
-            .fontColor($r('app.color.orca_button_secondary_fg'))
             .stateEffect(false)
             .stateStyles({
               normal: {
@@ -355,14 +360,18 @@ export struct SectionHeaderView {
       }
       Blank()
       if (this.actionLabel) {
-        Button(this.actionLabel, { type: ButtonType.Capsule })
+        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Text(this.actionLabel)
+            .fontSize($r('app.float.orca_sectionheader_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_blue'))
+            .maxLines(1)
+            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+        }
           .height(28)
           .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-          .fontSize($r('app.float.orca_sectionheader_size'))
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.orca_blue'))
+          .flexShrink(0)
           .backgroundColor($r('app.color.orca_button_secondary_bg'))
-          .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
           .responseRegion({ x: 0, y: -OrcaSpacing.SM, width: '100%', height: OrcaTouch.ICON_BUTTON })
           .stateEffect(false)
           .stateStyles({
@@ -381,6 +390,177 @@ export struct SectionHeaderView {
     .width('100%')
     .padding({ left: 0, right: 0, top: 14, bottom: OrcaSpacing.SM })
     .alignItems(VerticalAlign.Center)
+  }
+}
+
+@ComponentV2
+export struct OrcaEdgeFadeBackdrop {
+  @Param edge: 'top' | 'bottom' = 'top';
+  @Param tone: 'grouped' | 'chat' = 'grouped';
+  @Param heightVp: number = 96;
+  @Param blurHeightVp: number = 0;
+  @Param luminousWash: boolean = false;
+  @Param blurEnabled: boolean = true;
+
+  private readonly metrics: WindowMetricsState = getWindowMetrics();
+
+  private scrimColors(): Array<[ResourceColor, number]> {
+    const dark = this.metrics.isDarkMode;
+    if (this.tone === 'chat') {
+      if (dark) {
+        return [
+          ['#4D151515', 0.0],
+          ['#2B151515', 0.55],
+          ['#0F151515', 0.82],
+          ['#00151515', 1.0]
+        ];
+      }
+      return [
+        ['#66FFFFFF', 0.0],
+        ['#38FFFFFF', 0.55],
+        ['#12FFFFFF', 0.82],
+        ['#00FFFFFF', 1.0]
+      ];
+    }
+    if (dark) {
+      return [
+        ['#45000000', 0.0],
+        ['#26000000', 0.55],
+        ['#0D000000', 0.82],
+        ['#00000000', 1.0]
+      ];
+    }
+    return [
+      ['#5CF5F5F7', 0.0],
+      ['#33F5F5F7', 0.55],
+      ['#10F5F5F7', 0.82],
+      ['#00F5F5F7', 1.0]
+    ];
+  }
+
+  private luminousWashColors(): Array<[ResourceColor, number]> {
+    if (this.metrics.isDarkMode) {
+      return [
+        ['#22FFFFFF', 0.0],
+        ['#0DFFFFFF', 0.44],
+        ['#00FFFFFF', 1.0]
+      ];
+    }
+    return [
+      ['#40FFFFFF', 0.0],
+      ['#18FFFFFF', 0.44],
+      ['#00FFFFFF', 1.0]
+    ];
+  }
+
+  build() {
+    Stack({ alignContent: this.edge === 'top' ? Alignment.Top : Alignment.Bottom }) {
+      if (this.blurEnabled && this.blurHeightVp > 0) {
+        // 4-band progressive backdrop blur scoped to blurHeightVp: half the GPU offscreen
+        // passes of 8 bands while compounding smoothly from 1.4px entry to ~15.6px at top.
+        Column()
+          .width('100%')
+          .height(Math.max(1, Math.round(this.blurHeightVp * 0.96)))
+          .backdropBlur(1.4)
+
+        Column()
+          .width('100%')
+          .height(Math.max(1, Math.round(this.blurHeightVp * 0.72)))
+          .backdropBlur(2.8)
+
+        Column()
+          .width('100%')
+          .height(Math.max(1, Math.round(this.blurHeightVp * 0.48)))
+          .backdropBlur(4.6)
+
+        Column()
+          .width('100%')
+          .height(Math.max(1, Math.round(this.blurHeightVp * 0.24)))
+          .backdropBlur(6.8)
+      }
+
+      Column()
+        .width('100%')
+        .height('100%')
+        .linearGradient({
+          direction: this.edge === 'top' ? GradientDirection.Bottom : GradientDirection.Top,
+          colors: this.scrimColors()
+        })
+
+      if (this.luminousWash && this.edge === 'top') {
+        Column()
+          .width('100%')
+          .height('100%')
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: this.luminousWashColors()
+          })
+      }
+    }
+    .width('100%')
+    .height(Math.max(1, this.heightVp))
+    .hitTestBehavior(HitTestMode.None)
+  }
+}
+
+@Builder
+export function orcaEmptyRefreshBuilder() {
+  Row().width(0).height(0)
+}
+
+/**
+ * Floating pull-to-refresh indicator positioned cleanly BELOW the top blurred header bar
+ * (never trapped inside the top backdrop-blur mask) while preserving full-bleed scrolling.
+ */
+@ComponentV2
+export struct OrcaPullRefreshIndicator {
+  @Param topInsetVp: number = 0;
+  @Param pullOffsetVp: number = 0;
+  @Param refreshing: boolean = false;
+
+  private pullProgress(): number {
+    if (this.refreshing) {
+      return 1;
+    }
+    return Math.max(0, Math.min(1, (this.pullOffsetVp - 6) / 52));
+  }
+
+  build() {
+    if (this.refreshing || this.pullOffsetVp > 6) {
+      Row() {
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.refreshing) {
+            LoadingProgress()
+              .width(22)
+              .height(22)
+              .color($r('app.color.orca_blue'))
+          } else {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .fontColor([$r('app.color.orca_blue')])
+              .rotate({ angle: Math.round(this.pullProgress() * 270) })
+          }
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .backgroundColor($r('app.color.orca_card'))
+        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .shadow(OrcaShadow.RAISED)
+        .scale({
+          x: 0.72 + 0.28 * this.pullProgress(),
+          y: 0.72 + 0.28 * this.pullProgress()
+        })
+        .opacity(this.pullProgress())
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .margin({
+        top: this.topInsetVp + 8 + Math.min(22, Math.max(0, (this.pullOffsetVp - 8) * 0.28))
+      })
+      .hitTestBehavior(HitTestMode.None)
+    }
   }
 }
 
@@ -768,16 +948,20 @@ export struct OrcaSearchHeader {
               this.onSearchSubmit(q);
             })
 
-          Button(this.resolvedCancelLabel(), { type: ButtonType.Capsule })
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Text(this.resolvedCancelLabel())
+              .fontColor($r('app.color.orca_blue'))
+              .fontSize(OrcaTypography.BUTTON_COMPACT)
+              .fontWeight(FontWeight.Medium)
+              .maxLines(1)
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
             .height(38)
             .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+            .flexShrink(0)
             .stateEffect(false)
             .backgroundColor($r('app.color.orca_button_secondary_bg'))
             .border({ width: 0.5, color: $r('app.color.orca_border') })
-            .fontColor($r('app.color.orca_blue'))
-            .fontSize(OrcaTypography.BUTTON_COMPACT)
-            .fontWeight(FontWeight.Medium)
-            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
             .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .hoverEffect(HoverEffect.Highlight)
             .stateStyles({

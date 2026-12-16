@@ -1,3 +1,4 @@
+import { getWindowMetrics, WindowMetricsState } from '../state/WindowMetricsState';
 import { systemKits } from '../platform/system-kits-facade';
 import { OrcaStatusGlowTone, orcaPointLight, orcaStatusGlow } from './OrcaImmersiveLight';
 import { OrcaPillTone, OrcaToneColors, resolveOrcaPillColors } from './OrcaPrimitives';
@@ -70,6 +71,13 @@ export struct OrcaToggleRow {
   @Param a11yLabel: string = '';
   @Event onChange: (value: boolean) => void = () => {};
 
+  private readonly metrics: WindowMetricsState = getWindowMetrics();
+
+  @Computed
+  private get compact(): boolean {
+    return this.grouped && this.metrics.windowBreakpoint === 'sm';
+  }
+
   build() {
     Column() {
       Row({ space: OrcaSpacing.MD }) {
@@ -100,8 +108,11 @@ export struct OrcaToggleRow {
           })
       }
       .width('100%')
-      .constraintSize({ minHeight: 56 })
-      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+      .constraintSize({ minHeight: this.compact ? OrcaTouch.MIN_TARGET : 56 })
+      .padding({
+        left: OrcaSpacing.LG, right: OrcaSpacing.LG,
+        top: this.compact ? OrcaSpacing.XSM : 10, bottom: this.compact ? OrcaSpacing.XSM : 10
+      })
       .backgroundColor(this.grouped ? Color.Transparent : $r('app.color.orca_card'))
       .borderRadius(this.grouped ? 0 : OrcaRadius.SURFACE)
       .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
@@ -134,6 +145,13 @@ export struct OrcaSelectRow {
   @Param a11yLabel: string = '';
   @Event onTap: () => void = () => {};
 
+  private readonly metrics: WindowMetricsState = getWindowMetrics();
+
+  @Computed
+  private get compact(): boolean {
+    return this.grouped && this.metrics.windowBreakpoint === 'sm';
+  }
+
   build() {
     Column() {
       Row({ space: OrcaSpacing.MD }) {
@@ -158,8 +176,11 @@ export struct OrcaSelectRow {
         }
       }
       .width('100%')
-      .constraintSize({ minHeight: 52 })
-      .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 10, bottom: 10 })
+      .constraintSize({ minHeight: this.compact ? OrcaTouch.MIN_TARGET : 52 })
+      .padding({
+        left: OrcaSpacing.LG, right: OrcaSpacing.LG,
+        top: this.compact ? OrcaSpacing.XSM : 10, bottom: this.compact ? OrcaSpacing.XSM : 10
+      })
       .backgroundColor(this.grouped ? Color.Transparent : $r('app.color.orca_card'))
       .borderRadius(this.grouped ? 0 : OrcaRadius.SURFACE)
       .opacity(this.isEnabled ? 1 : OrcaFeedback.DISABLED_OPACITY)
@@ -293,14 +314,18 @@ export struct OrcaInlineBanner {
         .alignItems(HorizontalAlign.Start)
 
         if (this.actionLabel) {
-          Button(this.actionLabel, { type: ButtonType.Capsule })
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Text(this.actionLabel)
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_button_secondary_fg'))
+              .maxLines(1)
+              .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
+          }
             .height(32)
             .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-            .fontSize($r('app.float.orca_badge_size'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.orca_button_secondary_fg'))
+            .flexShrink(0)
             .backgroundColor($r('app.color.orca_button_secondary_bg'))
-            .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
             .responseRegion({ x: -4, y: -6, width: '100%', height: OrcaTouch.ICON_BUTTON })
             .stateEffect(false)
             .stateStyles({

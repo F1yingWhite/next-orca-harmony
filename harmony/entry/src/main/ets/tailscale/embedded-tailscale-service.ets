@@ -5,10 +5,29 @@ import { appLog } from '../platform/diagnostic-log-service';
 import tsnetNapi from 'libtsnet_napi.so';
 import { t } from '../i18n/harmony-i18n';
 import {
+  ControlUrlValidationResult,
+  formatControlServerHost,
+  resolveControlServerStateDir,
+  sanitizeTailscaleAuthKey,
+  TailscaleControlUrlErrorCode,
+  validateControlUrl
+} from './tailscale-control-server';
+import {
+  categorizeTailscaleError,
+  isTailscaleActiveState,
+  mergeNativeStatusSnapshot,
+  NativeStatusSnapshotInput,
+  shouldStopNativeBeforeStart
+} from './tailscale-state-machine';
+import {
+  ControlServerSwitchOptions,
+  ControlServerSwitchResult,
   createInitialTailscaleSnapshot,
   EmbeddedTailscaleConfig,
+  EmbeddedTailscaleSignInOptions,
   EmbeddedTailscaleStartOptions,
   OpenedTunnel,
+  TailscaleErrorCode,
   TailscalePeer,
   TailscaleStateSnapshot,
   TailscaleStatus
@@ -21,23 +40,10 @@ const DEFAULT_HOSTNAME = 'orca-harmony';
 interface NativeBridgeResponse {
   ok?: boolean;
   error?: string;
-  status?: NativeStatusPayload;
+  status?: NativeStatusSnapshotInput;
   tunnelId?: string;
   localPort?: number;
   localAddr?: string;
-}
-
-interface NativeStatusPayload {
-  log?: string;
-  state?: string;
-  backendState?: string;
-  authUrl?: string;
-  selfIp?: string;
-  selfDnsName?: string;
-  tailnetName?: string;
-  hostname?: string;
-  peers?: TailscalePeer[];
-  error?: string;
 }
 
 interface NativeStartConfig {
@@ -72,42 +78,6 @@ function isNativeAvailable(): boolean {
   }
 }
 
-function normalizeStatus(raw: string | undefined): TailscaleStatus {
-  switch (raw) {
-    case 'running':
-      return 'running';
-    case 'needs-login':
-      return 'needs-login';
-    case 'starting':
-      return 'starting';
-    case 'stopped':
-      return 'stopped';
-    case 'error':
-      return 'error';
-    case 'unavailable':
-      return 'unavailable';
-    default:
-      return 'stopped';
-  }
-}
-
-function parseSnapshot(raw: NativeStatusPayload | undefined, fallback: TailscaleStateSnapshot): TailscaleStateSnapshot {
-  if (!raw) {
-    return fallback;
-  }
-  return {
-    state: normalizeStatus(raw.state),
-    backendState: raw.backendState ?? fallback.backendState,
-    authUrl: raw.authUrl ?? '',
-    selfIp: raw.selfIp ?? '',
-    selfDnsName: raw.selfDnsName ?? '',
-    tailnetName: raw.tailnetName ?? '',
-    hostname: raw.hostname || fallback.hostname,
-    peers: Array.isArray(raw.peers) ? raw.peers : fallback.peers,
-    error: raw.error ?? ''
-  };
-}
-
 function parseResponse(jsonText: string): NativeBridgeResponse {
   try {
     return JSON.parse(jsonText) as NativeBridgeResponse;
@@ -132,6 +102,10 @@ export class EmbeddedTailscaleService {
   private readonly initListeners: Set<() => void> = new Set();
   private initialized: boolean = false;
   private callbackRegistered: boolean = false;
+  private activeControlUrl: string = '';
+  private activeHostname: string = DEFAULT_HOSTNAME;
+  private lifecycleEpoch: number = 0;
+  private lifecycleQueue: Promise<void> = Promise.resolve();
 
   isAvailable(): boolean {
     return isNativeAvailable();
@@ -145,6 +119,26 @@ export class EmbeddedTailscaleService {
     };
   }
 
+  getControlUrl(): string {
+    return this.config.controlUrl;
+  }
+
+  getActiveControlUrl(): string {
+    return isTailscaleActiveState(this.snapshot.state) ? this.activeControlUrl : this.config.controlUrl;
+  }
+
+  isCustomControlServer(): boolean {
+    return this.config.controlUrl.length > 0;
+  }
+
+  getControlServerDisplayHost(): string {
+    return formatControlServerHost(this.config.controlUrl);
+  }
+
+  validateControlUrl(rawUrl: string): ControlUrlValidationResult {
+    return validateControlUrl(rawUrl);
+  }
+
   getSnapshot(): TailscaleStateSnapshot {
     return {
       state: this.snapshot.state,
@@ -155,7 +149,10 @@ export class EmbeddedTailscaleService {
       tailnetName: this.snapshot.tailnetName,
       hostname: this.snapshot.hostname,
       peers: this.snapshot.peers.slice(),
-      error: this.snapshot.error
+      error: this.snapshot.error,
+      errorCode: this.snapshot.errorCode,
+      controlUrl: this.snapshot.controlUrl,
+      isCustomControlServer: this.snapshot.isCustomControlServer
     };
   }
 
@@ -255,6 +252,19 @@ export class EmbeddedTailscaleService {
     this.initListeners.clear();
   }
 
+  private runSerialized<T>(op: () => Promise<T>): Promise<T> {
+    const previous = this.lifecycleQueue;
+    let releaseQueue: () => void = () => {};
+    this.lifecycleQueue = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    return previous
+      .then(() => op())
+      .finally(() => {
+        releaseQueue();
+      });
+  }
+
   init(context: common.UIAbilityContext): void {
     this.context = context;
     if (!this.prefs) {
@@ -266,13 +276,17 @@ export class EmbeddedTailscaleService {
       }
     }
 
+    this.activeControlUrl = this.config.controlUrl;
+    this.activeHostname = this.config.hostname;
+
     if (!this.isAvailable()) {
-      this.applySnapshot(createInitialTailscaleSnapshot('unavailable'));
+      this.applySnapshot(createInitialTailscaleSnapshot('unavailable', this.config.controlUrl, this.config.hostname));
       this.initialized = true;
       this.notifyInitComplete();
       return;
     }
 
+    this.applySnapshot(createInitialTailscaleSnapshot(this.snapshot.state, this.config.controlUrl, this.config.hostname));
     this.ensureCallbackRegistered();
     this.initialized = true;
 
@@ -303,42 +317,171 @@ export class EmbeddedTailscaleService {
     };
   }
 
+  clearError(): void {
+    if (this.snapshot.state === 'error') {
+      this.applySnapshot(createInitialTailscaleSnapshot('stopped', this.config.controlUrl, this.config.hostname));
+    }
+  }
+
   async updateConfig(patch: Partial<EmbeddedTailscaleConfig>): Promise<EmbeddedTailscaleConfig> {
+    let nextControlUrl = this.config.controlUrl;
+    if (patch.controlUrl !== undefined) {
+      const validation = validateControlUrl(patch.controlUrl);
+      if (!validation.valid) {
+        throw new Error(this.formatControlUrlError(validation.errorCode));
+      }
+      nextControlUrl = validation.normalizedUrl;
+    }
     const next: EmbeddedTailscaleConfig = {
       enabled: patch.enabled !== undefined ? patch.enabled : this.config.enabled,
       hostname: patch.hostname !== undefined
         ? (patch.hostname.trim() || DEFAULT_HOSTNAME)
         : this.config.hostname,
-      controlUrl: patch.controlUrl !== undefined ? patch.controlUrl.trim() : this.config.controlUrl
+      controlUrl: nextControlUrl
     };
     this.config = next;
     await this.saveConfig(next);
     return this.getConfig();
   }
 
+  async setControlServer(
+    rawUrl: string,
+    options?: ControlServerSwitchOptions
+  ): Promise<ControlServerSwitchResult> {
+    return this.runSerialized(async (): Promise<ControlServerSwitchResult> => {
+      const validation = validateControlUrl(rawUrl);
+      const wasRunning = isTailscaleActiveState(this.snapshot.state);
+      if (!validation.valid) {
+        return {
+          ok: false,
+          changed: false,
+          wasRunning,
+          controlUrl: this.config.controlUrl,
+          isCustomControlServer: this.isCustomControlServer(),
+          errorCode: validation.errorCode,
+          snapshot: this.getSnapshot()
+        };
+      }
+
+      const nextUrl = validation.normalizedUrl;
+      const changed = nextUrl !== this.config.controlUrl;
+      const authKey = sanitizeTailscaleAuthKey(options?.authKey);
+      const autoRestart = options?.autoRestart === true;
+
+      if (!changed) {
+        if (autoRestart && (authKey.length > 0 || !wasRunning)) {
+          await this.startLocked({
+            hostname: this.config.hostname,
+            controlUrl: nextUrl,
+            authKey: authKey.length > 0 ? authKey : undefined
+          });
+        }
+        return {
+          ok: true,
+          changed: false,
+          wasRunning,
+          controlUrl: this.config.controlUrl,
+          isCustomControlServer: this.isCustomControlServer(),
+          errorCode: null,
+          snapshot: this.getSnapshot()
+        };
+      }
+
+      appLog.info(
+        'OrcaTailscale',
+        `switching control server custom=${String(nextUrl.length > 0)} host=${validation.displayHost} wasActive=${String(wasRunning)}`
+      );
+
+      this.lifecycleEpoch++;
+      if (this.isAvailable() && this.snapshot.state !== 'stopped' && this.snapshot.state !== 'unavailable') {
+        await this.stopNativeOnly(nextUrl, this.config.hostname);
+      }
+
+      await this.updateConfig({
+        enabled: autoRestart,
+        controlUrl: nextUrl
+      });
+      this.activeControlUrl = nextUrl;
+
+      if (!this.isAvailable()) {
+        this.applySnapshot(createInitialTailscaleSnapshot('unavailable', nextUrl, this.config.hostname));
+      } else if (autoRestart) {
+        await this.startLocked({
+          hostname: this.config.hostname,
+          controlUrl: nextUrl,
+          authKey: authKey.length > 0 ? authKey : undefined
+        });
+      } else {
+        this.applySnapshot(createInitialTailscaleSnapshot('stopped', nextUrl, this.config.hostname));
+      }
+
+      return {
+        ok: true,
+        changed: true,
+        wasRunning,
+        controlUrl: this.config.controlUrl,
+        isCustomControlServer: this.isCustomControlServer(),
+        errorCode: null,
+        snapshot: this.getSnapshot()
+      };
+    });
+  }
+
+  async resetControlServer(options?: ControlServerSwitchOptions): Promise<ControlServerSwitchResult> {
+    return this.setControlServer('', options);
+  }
+
   async start(options?: EmbeddedTailscaleStartOptions): Promise<TailscaleStateSnapshot> {
+    return this.runSerialized(() => this.startLocked(options));
+  }
+
+  private async startLocked(options?: EmbeddedTailscaleStartOptions): Promise<TailscaleStateSnapshot> {
     if (!this.isAvailable()) {
-      this.applySnapshot(createInitialTailscaleSnapshot('unavailable'));
+      this.applySnapshot(createInitialTailscaleSnapshot('unavailable', this.config.controlUrl, this.config.hostname));
       return this.getSnapshot();
     }
 
     this.ensureCallbackRegistered();
 
     const hostname = (options?.hostname ?? this.config.hostname).trim() || DEFAULT_HOSTNAME;
-    const controlUrl = (options?.controlUrl ?? this.config.controlUrl).trim();
-    const authKey = (options?.authKey ?? '').trim();
+    const rawControlUrl = options?.controlUrl !== undefined ? options.controlUrl : this.config.controlUrl;
+    const validation = validateControlUrl(rawControlUrl);
+    if (!validation.valid) {
+      const code: TailscaleControlUrlErrorCode = validation.errorCode ?? 'invalid-url';
+      this.applyError(this.formatControlUrlError(code), code);
+      return this.getSnapshot();
+    }
+
+    const controlUrl = validation.normalizedUrl;
+    const authKey = sanitizeTailscaleAuthKey(options?.authKey);
+
+    if (shouldStopNativeBeforeStart(
+      this.snapshot.state,
+      this.activeControlUrl,
+      this.activeHostname,
+      controlUrl,
+      hostname,
+      authKey.length > 0
+    )) {
+      await this.stopNativeOnly(controlUrl, hostname);
+    }
+
+    this.lifecycleEpoch++;
+    const opEpoch = this.lifecycleEpoch;
 
     await this.updateConfig({
       enabled: true,
       hostname,
       controlUrl
     });
+    this.activeControlUrl = controlUrl;
+    this.activeHostname = hostname;
 
     const dnsServers = this.readSystemDnsServers();
     const proxyInfo = await this.readSystemHttpProxy();
     await this.updateNetwork(dnsServers, true, 'unknown');
 
-    const stateDir = this.resolveStateDir();
+    const stateDir = this.resolveStateDir(controlUrl);
     const payload: NativeStartConfig = {
       stateDir,
       hostname,
@@ -350,35 +493,65 @@ export class EmbeddedTailscaleService {
       noProxy: proxyInfo.noProxy.length > 0 ? proxyInfo.noProxy : undefined
     };
 
+    appLog.info(
+      'OrcaTailscale',
+      `starting tsnet custom=${String(controlUrl.length > 0)} host=${validation.displayHost} hasAuthKey=${String(authKey.length > 0)}`
+    );
+
     try {
       const raw = await Promise.resolve(tsnetNapi.start(JSON.stringify(payload)));
+      if (opEpoch !== this.lifecycleEpoch) {
+        return this.getSnapshot();
+      }
       const resp = parseResponse(raw);
       if (resp.status) {
-        this.applySnapshot(parseSnapshot(resp.status, this.snapshot));
+        this.applySnapshot(mergeNativeStatusSnapshot(resp.status, this.snapshot, controlUrl));
       } else if (!resp.ok) {
-        this.applyError(resp.error ?? t('transport.tailscale.startFailed'));
+        const errMsg = resp.error ?? t('transport.tailscale.startFailed');
+        this.applyError(errMsg, categorizeTailscaleError(errMsg, 'start-failed'));
       }
     } catch (err) {
-      this.applyError(err instanceof Error ? err.message : String(err));
+      if (opEpoch !== this.lifecycleEpoch) {
+        return this.getSnapshot();
+      }
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.applyError(errMsg, categorizeTailscaleError(errMsg, 'start-failed'));
     }
     return this.getSnapshot();
   }
 
-  async signIn(hostname?: string): Promise<TailscaleStateSnapshot> {
+  async signIn(options?: string | EmbeddedTailscaleSignInOptions): Promise<TailscaleStateSnapshot> {
     if (!this.isAvailable()) {
-      this.applySnapshot(createInitialTailscaleSnapshot('unavailable'));
+      this.applySnapshot(createInitialTailscaleSnapshot('unavailable', this.config.controlUrl, this.config.hostname));
       return this.getSnapshot();
     }
 
+    const opts: EmbeddedTailscaleSignInOptions = typeof options === 'string'
+      ? { hostname: options }
+      : (options ?? {});
+    const shouldOpenBrowser = opts.openBrowser !== false;
+    const hasAuthKey = sanitizeTailscaleAuthKey(opts.authKey).length > 0;
+
     const started = await this.start({
-      hostname: hostname ?? this.config.hostname,
-      controlUrl: ''
+      hostname: opts.hostname ?? this.config.hostname,
+      controlUrl: opts.controlUrl !== undefined ? opts.controlUrl : this.config.controlUrl,
+      authKey: opts.authKey,
+      ephemeral: opts.ephemeral
     });
-    if (started.state === 'running' || started.state === 'error') {
+    const waitEpoch = this.lifecycleEpoch;
+
+    if (
+      started.state === 'running' ||
+      started.state === 'error' ||
+      started.state === 'stopped' ||
+      started.state === 'unavailable'
+    ) {
       return started;
     }
     if (started.authUrl) {
-      await this.openAuthUrl(started.authUrl);
+      if (shouldOpenBrowser && !hasAuthKey) {
+        await this.openAuthUrl(started.authUrl);
+      }
       return started;
     }
 
@@ -401,7 +574,13 @@ export class EmbeddedTailscaleService {
       };
 
       unsub = this.onStateChange((snap: TailscaleStateSnapshot) => {
-        if (snap.state === 'running' || snap.state === 'error' || snap.authUrl.length > 0) {
+        if (
+          this.lifecycleEpoch !== waitEpoch ||
+          snap.state === 'running' ||
+          snap.state === 'error' ||
+          snap.state === 'stopped' ||
+          snap.authUrl.length > 0
+        ) {
           finish(snap);
         }
       });
@@ -411,64 +590,95 @@ export class EmbeddedTailscaleService {
       }, 15000);
 
       void this.refreshStatus().then((snap: TailscaleStateSnapshot) => {
-        if (snap.state === 'running' || snap.state === 'error' || snap.authUrl.length > 0) {
+        if (
+          this.lifecycleEpoch !== waitEpoch ||
+          snap.state === 'running' ||
+          snap.state === 'error' ||
+          snap.state === 'stopped' ||
+          snap.authUrl.length > 0
+        ) {
           finish(snap);
         }
       });
     });
 
-    if (resolved.authUrl && resolved.state !== 'running') {
+    if (
+      resolved.authUrl &&
+      resolved.state !== 'running' &&
+      resolved.state !== 'stopped' &&
+      this.lifecycleEpoch === waitEpoch &&
+      shouldOpenBrowser &&
+      !hasAuthKey
+    ) {
       await this.openAuthUrl(resolved.authUrl);
     }
     return resolved;
   }
 
   async stop(): Promise<TailscaleStateSnapshot> {
-    await this.updateConfig({ enabled: false });
-    if (!this.isAvailable()) {
-      return this.getSnapshot();
-    }
-    try {
-      const raw = await Promise.resolve(tsnetNapi.stop());
-      const resp = parseResponse(raw);
-      if (resp.status) {
-        this.applySnapshot(parseSnapshot(resp.status, createInitialTailscaleSnapshot('stopped')));
-      } else {
-        this.applySnapshot(createInitialTailscaleSnapshot('stopped'));
+    return this.runSerialized(async (): Promise<TailscaleStateSnapshot> => {
+      this.lifecycleEpoch++;
+      await this.updateConfig({ enabled: false });
+      if (!this.isAvailable()) {
+        return this.getSnapshot();
       }
-    } catch (err) {
-      this.applyError(err instanceof Error ? err.message : String(err));
-    }
-    return this.getSnapshot();
+      try {
+        await Promise.resolve(tsnetNapi.stop());
+        this.applySnapshot(createInitialTailscaleSnapshot('stopped', this.config.controlUrl, this.config.hostname));
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.applyError(errMsg, categorizeTailscaleError(errMsg, 'unknown'));
+      }
+      return this.getSnapshot();
+    });
   }
 
   async logout(): Promise<TailscaleStateSnapshot> {
-    if (!this.isAvailable()) {
-      return this.getSnapshot();
-    }
-    try {
-      const raw = await Promise.resolve(tsnetNapi.logout());
-      const resp = parseResponse(raw);
-      if (resp.status) {
-        this.applySnapshot(parseSnapshot(resp.status, this.snapshot));
-      } else if (!resp.ok) {
-        this.applyError(resp.error ?? t('transport.tailscale.logoutFailed'));
+    return this.runSerialized(async (): Promise<TailscaleStateSnapshot> => {
+      if (!this.isAvailable() || this.snapshot.state === 'stopped') {
+        return this.getSnapshot();
       }
-    } catch (err) {
-      this.applyError(err instanceof Error ? err.message : String(err));
-    }
-    return this.getSnapshot();
+      this.lifecycleEpoch++;
+      const opEpoch = this.lifecycleEpoch;
+      try {
+        const raw = await Promise.resolve(tsnetNapi.logout());
+        if (opEpoch !== this.lifecycleEpoch) {
+          return this.getSnapshot();
+        }
+        const resp = parseResponse(raw);
+        if (resp.status) {
+          this.applySnapshot(mergeNativeStatusSnapshot(resp.status, this.snapshot, this.activeControlUrl));
+        } else if (!resp.ok) {
+          const errMsg = resp.error ?? t('transport.tailscale.logoutFailed');
+          this.applyError(errMsg, categorizeTailscaleError(errMsg, 'logout-failed'));
+        }
+      } catch (err) {
+        if (opEpoch !== this.lifecycleEpoch) {
+          return this.getSnapshot();
+        }
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.applyError(errMsg, categorizeTailscaleError(errMsg, 'logout-failed'));
+      }
+      return this.getSnapshot();
+    });
   }
 
   async refreshStatus(): Promise<TailscaleStateSnapshot> {
     if (!this.isAvailable()) {
       return this.getSnapshot();
     }
+    const epoch = this.lifecycleEpoch;
     try {
       const raw = await Promise.resolve(tsnetNapi.status());
+      if (epoch !== this.lifecycleEpoch) {
+        return this.getSnapshot();
+      }
       const resp = parseResponse(raw);
       if (resp.status) {
-        this.applySnapshot(parseSnapshot(resp.status, this.snapshot));
+        const controlUrl = isTailscaleActiveState(this.snapshot.state)
+          ? this.activeControlUrl
+          : this.config.controlUrl;
+        this.applySnapshot(mergeNativeStatusSnapshot(resp.status, this.snapshot, controlUrl));
       }
     } catch {
       // Keep last known snapshot on transient poll failure
@@ -609,11 +819,39 @@ export class EmbeddedTailscaleService {
     return servers;
   }
 
-  private resolveStateDir(): string {
-    if (this.context && this.context.filesDir) {
-      return `${this.context.filesDir}/tailscale`;
+  private async stopNativeOnly(nextControlUrl: string, nextHostname: string): Promise<void> {
+    try {
+      await Promise.resolve(tsnetNapi.stop());
+    } catch {
+      // Best-effort native stop before switching control server or restarting
     }
-    return '/data/storage/el2/base/haps/entry/files/tailscale';
+    this.applySnapshot(createInitialTailscaleSnapshot('stopped', nextControlUrl, nextHostname));
+  }
+
+  private resolveBaseFilesDir(): string {
+    if (this.context && this.context.filesDir) {
+      return this.context.filesDir;
+    }
+    return '/data/storage/el2/base/haps/entry/files';
+  }
+
+  private resolveStateDir(controlUrl: string): string {
+    return resolveControlServerStateDir(this.resolveBaseFilesDir(), controlUrl);
+  }
+
+  private formatControlUrlError(errorCode: TailscaleControlUrlErrorCode | null): string {
+    switch (errorCode) {
+      case 'invalid-scheme':
+        return 'Control server URL must start with http:// or https://';
+      case 'missing-host':
+        return 'Control server URL must include a valid host';
+      case 'unsupported-credentials':
+        return 'Control server URL must not include embedded credentials';
+      case 'has-query-or-fragment':
+        return 'Control server URL must not include query parameters or fragments';
+      default:
+        return 'Invalid control server URL';
+    }
   }
 
   private ensureCallbackRegistered(): void {
@@ -623,12 +861,12 @@ export class EmbeddedTailscaleService {
     try {
       tsnetNapi.setEventCallback((eventJson: string) => {
         try {
-          const parsed = JSON.parse(eventJson) as NativeStatusPayload;
+          const parsed = JSON.parse(eventJson) as NativeStatusSnapshotInput;
           if (!parsed.state) {
             return;
           }
           const prevStatus = this.snapshot.state;
-          const nextSnap = parseSnapshot(parsed, this.snapshot);
+          const nextSnap = mergeNativeStatusSnapshot(parsed, this.snapshot, this.activeControlUrl);
           this.applySnapshot(nextSnap);
           if (nextSnap.state === 'running' && (prevStatus !== 'running' || !nextSnap.selfIp || !nextSnap.tailnetName)) {
             void this.refreshStatus();
@@ -643,18 +881,21 @@ export class EmbeddedTailscaleService {
     }
   }
 
-  private applyError(message: string): void {
-    appLog.error('OrcaTailscale', `tailscale error=${message}`);
+  private applyError(message: string, errorCode: TailscaleErrorCode = 'unknown'): void {
+    appLog.error('OrcaTailscale', `tailscale error code=${errorCode || 'unknown'} detail=${message}`);
     const next: TailscaleStateSnapshot = {
       state: 'error',
       backendState: this.snapshot.backendState,
       authUrl: this.snapshot.authUrl,
-      selfIp: this.snapshot.selfIp,
-      selfDnsName: this.snapshot.selfDnsName,
-      tailnetName: this.snapshot.tailnetName,
+      selfIp: '',
+      selfDnsName: '',
+      tailnetName: '',
       hostname: this.snapshot.hostname,
-      peers: this.snapshot.peers,
-      error: message
+      peers: [],
+      error: message,
+      errorCode,
+      controlUrl: this.config.controlUrl,
+      isCustomControlServer: this.config.controlUrl.length > 0
     };
     this.applySnapshot(next);
   }
@@ -676,7 +917,7 @@ export class EmbeddedTailscaleService {
       const onlinePeers = next.peers.filter((peer: TailscalePeer) => peer.online).length;
       appLog.info(
         'OrcaTailscale',
-        `state ${prevStatus} -> ${next.state} backend=${next.backendState || 'unknown'} peers=${onlinePeers}/${next.peers.length} hasIp=${String(Boolean(next.selfIp))}`
+        `state ${prevStatus} -> ${next.state} backend=${next.backendState || 'unknown'} custom=${String(next.isCustomControlServer)} peers=${onlinePeers}/${next.peers.length} hasIp=${String(Boolean(next.selfIp))}`
       );
       this.statusListeners.forEach((listener: (status: TailscaleStatus) => void) => {
         try {
@@ -698,12 +939,14 @@ export class EmbeddedTailscaleService {
         return this.config;
       }
       const parsed = JSON.parse(raw) as Partial<EmbeddedTailscaleConfig>;
+      const rawControlUrl = typeof parsed.controlUrl === 'string' ? parsed.controlUrl : '';
+      const validation = validateControlUrl(rawControlUrl);
       return {
         enabled: parsed.enabled === true,
         hostname: typeof parsed.hostname === 'string' && parsed.hostname.trim().length > 0
           ? parsed.hostname.trim()
           : DEFAULT_HOSTNAME,
-        controlUrl: typeof parsed.controlUrl === 'string' ? parsed.controlUrl.trim() : ''
+        controlUrl: validation.valid ? validation.normalizedUrl : ''
       };
     } catch {
       return this.config;
@@ -715,7 +958,12 @@ export class EmbeddedTailscaleService {
       return;
     }
     try {
-      this.prefs.putSync(CONFIG_KEY, JSON.stringify(cfg));
+      const persisted: EmbeddedTailscaleConfig = {
+        enabled: cfg.enabled,
+        hostname: cfg.hostname,
+        controlUrl: cfg.controlUrl
+      };
+      this.prefs.putSync(CONFIG_KEY, JSON.stringify(persisted));
       await this.prefs.flush();
     } catch {
       // Ignore persistence write error

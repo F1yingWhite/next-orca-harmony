@@ -67,10 +67,10 @@ class OrcaImmersiveSurfaceModifier implements AttributeModifier<CommonAttribute>
       instance.backgroundColor($r('app.color.orca_glass_surface'));
       instance.backgroundBlurStyle(BlurStyle.COMPONENT_THICK);
       instance.border({
-        width: 0.5,
-        color: glowBorder !== null ? glowBorder : $r('app.color.orca_border')
+        width: 0.75,
+        color: glowBorder !== null ? glowBorder : $r('app.color.orca_luminous_border')
       });
-      if (this.tier === 'pill') {
+      if (this.tier === 'pill' || this.tier === 'control') {
         instance.shadow(OrcaShadow.RAISED);
       }
       return;
@@ -80,8 +80,8 @@ class OrcaImmersiveSurfaceModifier implements AttributeModifier<CommonAttribute>
     instance.backgroundColor($r('app.color.orca_glass_surface'));
     instance.backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK);
     instance.border({
-      width: 0.5,
-      color: glowBorder !== null && this.tier === 'banner' ? glowBorder : $r('app.color.orca_border')
+      width: 0.75,
+      color: glowBorder !== null && this.tier === 'banner' ? glowBorder : $r('app.color.orca_luminous_border')
     });
     if (this.tier === 'composer') {
       instance.shadow(OrcaShadow.FLOATING);

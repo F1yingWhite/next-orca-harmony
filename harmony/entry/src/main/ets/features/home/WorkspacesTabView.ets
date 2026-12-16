@@ -1,4 +1,6 @@
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { Workspace } from '../../application/agent-catalog-service';
+import { NewAgentSessionSheet } from './NewAgentSessionSheet';
 import { KeyCode } from '@kit.InputKit';
 import {
   WorkspaceCardItem,
@@ -665,6 +667,10 @@ export struct WorkspacesTabView {
   @Event onOpenNewWorkspace: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  @Local private emptySheetOpen: boolean = false;
+  @Local private emptyWorkspace: Workspace | null = null;
+  @Local private emptyHostId: string = '';
+  private openingWorkspace: boolean = false;
   @Local private focusedIndex: number = -1;
   @Local private renameSheetOpen: boolean = false;
   @Local private renameHostId: string = '';
@@ -897,11 +903,24 @@ export struct WorkspacesTabView {
     pane: string = '',
     executionHost?: string
   ): Promise<void> {
+    if (this.openingWorkspace || this.emptySheetOpen) {
+      return;
+    }
+    this.openingWorkspace = true;
     systemKits.haptics.impact('selection');
     this.store.activeBotRow = null;
     this.store.activeBotId = '';
     this.store.activeBotHostId = '';
-    const opened = await this.store.openWorkspaceCard(hostId, workspaceId, pane, executionHost);
+    let opened = false;
+    try {
+      opened = await this.store.openWorkspaceCard(hostId, workspaceId, pane, executionHost, (workspace: Workspace) => {
+        this.emptyHostId = hostId;
+        this.emptyWorkspace = workspace;
+        this.emptySheetOpen = true;
+      });
+    } finally {
+      this.openingWorkspace = false;
+    }
     if (opened) {
       this.store.openRoute({
         kind: 'session',
@@ -909,7 +928,7 @@ export struct WorkspacesTabView {
         worktreeId: workspaceId,
         sessionKey: this.store.currentSession?.id ?? ''
       });
-    } else if (this.store.bannerMessage) {
+    } else if (!this.emptySheetOpen && this.store.bannerMessage) {
       showHarmonySnackBar(this.getUIContext(), this.store.bannerMessage, true);
     }
   }
@@ -1378,6 +1397,8 @@ export struct WorkspacesTabView {
         .width('100%')
         .onRefreshing(() => void this.handleRefresh())
       }
+      Column().width(0).height(0)
+        .bindSheet(this.emptySheetOpen!!, this.emptySessionSheet(), orcaSheetOptions(this.effectiveBreakpoint()))
     }
     .width('100%')
     .height('100%')
@@ -1387,6 +1408,17 @@ export struct WorkspacesTabView {
       this.renameWorkspaceSheet(),
       orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.FIT_CONTENT)
     )
+  }
+
+  @Builder
+  private emptySessionSheet() {
+    NewAgentSessionSheet({
+      store: this.store,
+      rev: this.store.rev,
+      initialHostId: this.emptyHostId,
+      targetWorkspace: this.emptyWorkspace,
+      onClose: () => { this.emptySheetOpen = false; }
+    })
   }
 
   @Builder

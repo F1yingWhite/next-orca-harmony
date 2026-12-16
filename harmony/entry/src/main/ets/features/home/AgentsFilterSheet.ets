@@ -5,12 +5,11 @@ import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaSelectRow, OrcaToggleRow } from '../../ui/OrcaFormRows';
 import { OrcaFilterChip, OrcaGroupedCard, OrcaSecondaryButton } from '../../ui/OrcaPrimitives';
-import { OrcaSheetHeader } from '../../ui/OrcaSheet';
+import { filterSheetPadding, OrcaSheetHeader } from '../../ui/OrcaSheet';
 import {
   OrcaSpacing,
   orcaScrollBarState,
-  orcaScrollBarWidth,
-  safeBottomInset
+  orcaScrollBarWidth
 } from '../../ui/OrcaTheme';
 import { countUnreadAgentRows } from './HomeTabControlStrip';
 
@@ -74,7 +73,7 @@ export struct AgentsFilterSheet {
       })
 
       Scroll() {
-        Column({ space: 14 }) {
+        Column({ space: this.metrics.windowBreakpoint === 'sm' ? OrcaSpacing.SM : 14 }) {
           Text(t('home.agentsFilter.status'))
             .fontSize($r('app.float.orca_sectionheader_size'))
             .fontWeight(FontWeight.Medium)
@@ -100,18 +99,33 @@ export struct AgentsFilterSheet {
             .fontColor($r('app.color.orca_muted'))
             .width('100%')
 
-          OrcaGroupedCard({ cardColor: $r('app.color.orca_sheet_group') }) {
-            ForEach(AGENT_GROUP_IDS, (groupId: AgentGroupByPreference, idx: number) => {
-              OrcaSelectRow({
-                title: agentGroupByLabel(groupId),
-                selected: this.store.groupBy === groupId,
-                grouped: true,
-                showDivider: idx < AGENT_GROUP_IDS.length - 1,
-                onTap: () => {
-                  this.store.setAgentGroupBy(groupId);
-                }
-              })
-            }, (groupId: AgentGroupByPreference) => `agent-group:${groupId}`)
+          if (this.metrics.windowBreakpoint === 'sm') {
+            Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) } }) {
+              ForEach(AGENT_GROUP_IDS, (groupId: AgentGroupByPreference) => {
+                OrcaFilterChip({
+                  label: agentGroupByLabel(groupId),
+                  selected: this.store.groupBy === groupId,
+                  onTap: () => {
+                    this.store.setAgentGroupBy(groupId);
+                  }
+                })
+              }, (groupId: AgentGroupByPreference) => `agent-group:${groupId}`)
+            }
+            .width('100%')
+          } else {
+            OrcaGroupedCard({ cardColor: $r('app.color.orca_sheet_group') }) {
+              ForEach(AGENT_GROUP_IDS, (groupId: AgentGroupByPreference, idx: number) => {
+                OrcaSelectRow({
+                  title: agentGroupByLabel(groupId),
+                  selected: this.store.groupBy === groupId,
+                  grouped: true,
+                  showDivider: idx < AGENT_GROUP_IDS.length - 1,
+                  onTap: () => {
+                    this.store.setAgentGroupBy(groupId);
+                  }
+                })
+              }, (groupId: AgentGroupByPreference) => `agent-group:${groupId}`)
+            }
           }
 
           OrcaGroupedCard({ cardColor: $r('app.color.orca_sheet_group') }) {
@@ -156,12 +170,7 @@ export struct AgentsFilterSheet {
             }
           })
         }
-        .padding({
-          left: OrcaSpacing.LGX,
-          right: OrcaSpacing.LGX,
-          top: OrcaSpacing.LG,
-          bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.LGX)
-        })
+        .padding(filterSheetPadding(this.metrics))
         .width('100%')
       }
       .align(Alignment.TopStart)

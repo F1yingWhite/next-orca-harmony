@@ -9,6 +9,7 @@ import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsS
 import { OrcaMotion } from '../../ui/OrcaMotion';
 import { orcaSheetOptions } from '../../ui/OrcaSheet';
 import { OrcaIconSize, OrcaShadow, OrcaTypography } from '../../ui/OrcaTheme';
+import { OrcaEdgeFadeBackdrop } from '../../ui/StatusViews';
 import { NewBotSheet } from '../bots/NewBotSheet';
 import { MeTabView } from '../hosts/MeTabView';
 import { AgentsFilterSheet } from './AgentsFilterSheet';
@@ -457,21 +458,41 @@ export struct HomeScreen {
     })
   }
 
+  private floatingTopHeaderHeightVp(): number {
+    return this.metrics.statusBarHeightVp + 56;
+  }
+
+  @Builder
+  private floatingTabHeaderOverlay(tabIndex: number) {
+    Stack({ alignContent: Alignment.Top }) {
+      OrcaEdgeFadeBackdrop({
+        edge: 'top',
+        tone: 'grouped',
+        heightVp: this.floatingTopHeaderHeightVp() + 24,
+        blurHeightVp: this.floatingTopHeaderHeightVp(),
+        blurEnabled: this.activeTab === tabIndex && this.navDepth === 0
+      })
+      this.tabPageHeader(tabIndex)
+    }
+    .width('100%')
+  }
+
   build() {
     Column() {
       Stack({ alignContent: this.isLeftHanded() ? Alignment.BottomStart : Alignment.BottomEnd }) {
         HdsTabs({ controller: this.tabsController, index: this.activeTab, barPosition: BarPosition.End }) {
           TabContent() {
-            Column() {
-              this.tabPageHeader(HOME_TAB_FEED)
+            Stack({ alignContent: Alignment.Top }) {
               FeedTabView({
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_FEED ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
-                inSplitPane: this.isInSplitPane()
+                inSplitPane: this.isInSplitPane(),
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp()
               })
-                .layoutWeight(1)
                 .width('100%')
+                .height('100%')
+              this.floatingTabHeaderOverlay(HOME_TAB_FEED)
             }
             .width('100%')
             .height('100%')
@@ -479,17 +500,18 @@ export struct HomeScreen {
           .tabBar(this.tabBarItem(HOME_TABS[HOME_TAB_FEED]))
 
           TabContent() {
-            Column() {
-              this.tabPageHeader(HOME_TAB_BOTS)
+            Stack({ alignContent: Alignment.Top }) {
               BotsTabView({
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_BOTS ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(),
                 onOpenSession: () => this.onOpenSession()
               })
-                .layoutWeight(1)
                 .width('100%')
+                .height('100%')
+              this.floatingTabHeaderOverlay(HOME_TAB_BOTS)
             }
             .width('100%')
             .height('100%')
@@ -497,17 +519,18 @@ export struct HomeScreen {
           .tabBar(this.tabBarItem(HOME_TABS[HOME_TAB_BOTS]))
 
           TabContent() {
-            Column() {
-              this.tabPageHeader(HOME_TAB_AGENTS)
+            Stack({ alignContent: Alignment.Top }) {
               AgentsTabView({
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_AGENTS ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(),
                 onOpenSession: () => this.onOpenSession()
               })
-                .layoutWeight(1)
                 .width('100%')
+                .height('100%')
+              this.floatingTabHeaderOverlay(HOME_TAB_AGENTS)
             }
             .width('100%')
             .height('100%')
@@ -515,20 +538,21 @@ export struct HomeScreen {
           .tabBar(this.tabBarItem(HOME_TABS[HOME_TAB_AGENTS]))
 
           TabContent() {
-            Column() {
-              this.tabPageHeader(HOME_TAB_USAGE)
+            Stack({ alignContent: Alignment.Top }) {
               UsageTabView({
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_USAGE ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
                 active: this.activeTab === HOME_TAB_USAGE,
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(),
                 onOpenPairSheet: () => {
                   this.store.openPairingSheet();
                 }
               })
-                .layoutWeight(1)
                 .width('100%')
+                .height('100%')
+              this.floatingTabHeaderOverlay(HOME_TAB_USAGE)
             }
             .width('100%')
             .height('100%')
@@ -536,20 +560,21 @@ export struct HomeScreen {
           .tabBar(this.tabBarItem(HOME_TABS[HOME_TAB_USAGE]))
 
           TabContent() {
-            Column() {
-              this.tabPageHeader(HOME_TAB_ME)
+            Stack({ alignContent: Alignment.Top }) {
               MeTabView({
                 store: this.store,
                 rev: this.activeTab === HOME_TAB_ME ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
                 navDepth: this.navDepth,
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(),
                 onOpenPairSheet: () => {
                   this.store.openPairingSheet();
                 }
               })
-                .layoutWeight(1)
                 .width('100%')
+                .height('100%')
+              this.floatingTabHeaderOverlay(HOME_TAB_ME)
             }
             .width('100%')
             .height('100%')

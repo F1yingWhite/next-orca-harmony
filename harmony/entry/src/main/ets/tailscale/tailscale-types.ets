@@ -1,6 +1,16 @@
 import { t } from '../i18n/harmony-i18n';
+import { TailscaleControlUrlErrorCode } from './tailscale-control-server';
 
 export type TailscaleStatus = 'unavailable' | 'stopped' | 'starting' | 'needs-login' | 'running' | 'error';
+
+export type TailscaleErrorCode =
+  | TailscaleControlUrlErrorCode
+  | 'start-failed'
+  | 'logout-failed'
+  | 'auth-failed'
+  | 'network-error'
+  | 'unknown'
+  | '';
 
 export interface TailscaleResolvedEndpoint {
   dialUrl: string;
@@ -48,6 +58,9 @@ export interface TailscaleStateSnapshot {
   hostname: string;
   peers: TailscalePeer[];
   error: string;
+  errorCode: TailscaleErrorCode;
+  controlUrl: string;
+  isCustomControlServer: boolean;
 }
 
 export interface EmbeddedTailscaleConfig {
@@ -63,13 +76,36 @@ export interface EmbeddedTailscaleStartOptions {
   ephemeral?: boolean;
 }
 
+export interface EmbeddedTailscaleSignInOptions extends EmbeddedTailscaleStartOptions {
+  openBrowser?: boolean;
+}
+
+export interface ControlServerSwitchOptions {
+  autoRestart?: boolean;
+  authKey?: string;
+}
+
+export interface ControlServerSwitchResult {
+  ok: boolean;
+  changed: boolean;
+  wasRunning: boolean;
+  controlUrl: string;
+  isCustomControlServer: boolean;
+  errorCode: TailscaleControlUrlErrorCode | null;
+  snapshot: TailscaleStateSnapshot;
+}
+
 export interface OpenedTunnel {
   tunnelId: string;
   localPort: number;
   localAddr: string;
 }
 
-export function createInitialTailscaleSnapshot(state: TailscaleStatus = 'stopped'): TailscaleStateSnapshot {
+export function createInitialTailscaleSnapshot(
+  state: TailscaleStatus = 'stopped',
+  controlUrl: string = '',
+  hostname: string = 'orca-harmony'
+): TailscaleStateSnapshot {
   return {
     state,
     backendState: state === 'running' ? 'Running' : 'Stopped',
@@ -77,9 +113,12 @@ export function createInitialTailscaleSnapshot(state: TailscaleStatus = 'stopped
     selfIp: '',
     selfDnsName: '',
     tailnetName: '',
-    hostname: 'orca-harmony',
+    hostname,
     peers: [],
-    error: ''
+    error: '',
+    errorCode: '',
+    controlUrl,
+    isCustomControlServer: controlUrl.length > 0
   };
 }
 

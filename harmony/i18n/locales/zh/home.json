@@ -211,6 +211,9 @@
       "recentWorkspaces": "最近工作区"
     },
     "createSession": {
+      "emptyTitle": "新建会话",
+      "emptyPrompt": "当前工作区没有打开的会话。要新建一个吗？",
+      "chatUnavailable": "这台设备没有可用的 Chat 智能体，可使用 TUI。",
       "title": "新建智能体会话",
       "starting": "启动中…",
       "start": "开始",

@@ -21,6 +21,8 @@ const UNSIGNED_DEBUG_HAP = resolve(
   'entry/build/default/outputs/default/entry-default-unsigned.hap'
 )
 
+const TSNET_SO = resolve(HARMONY_DIR, 'entry/libs/arm64-v8a/liborca_tsnet.so')
+
 export function runHarmonyDev(argv = process.argv.slice(2)) {
   const { flags } = parseCliArgs(argv)
   const dryRun = Boolean(flags['dry-run'])
@@ -29,6 +31,12 @@ export function runHarmonyDev(argv = process.argv.slice(2)) {
   const tc = resolveToolchain()
   const env = buildToolchainEnv(tc)
   const manifest = readAppManifest()
+
+  if (!existsSync(TSNET_SO)) {
+    console.warn(
+      '[harmony:dev] WARNING: entry/libs/arm64-v8a/liborca_tsnet.so is missing; embedded Tailscale will be unavailable. Run ./harmony/tailscale-go/build_ohos.sh to build it.'
+    )
+  }
 
   const buildArgs = [
     '--mode',

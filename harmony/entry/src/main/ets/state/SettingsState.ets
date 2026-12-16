@@ -95,7 +95,7 @@ export class SettingsState {
   @Trace terminalLineHeight: number = DEFAULT_TERMINAL_LINE_HEIGHT;
   @Trace terminalFontWeight: TerminalFontWeightPreference = 'normal';
   @Trace splitLayout: string = 'auto';
-  @Trace smartRail: boolean = false;
+  @Trace smartRail: boolean = true;
   @Trace hiddenKeys: string[] = [];
   @Trace customTerminalKeys: TerminalCustomKey[] = [];
   @Trace keepScreenOn: boolean = false;

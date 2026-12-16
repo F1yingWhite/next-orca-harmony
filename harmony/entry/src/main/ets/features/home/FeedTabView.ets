@@ -20,7 +20,13 @@ import {
   orcaScrollBarWidth,
   safeBottomInset
 } from '../../ui/OrcaTheme';
-import { EmptyStateView, OfflineBanner, SectionHeaderView } from '../../ui/StatusViews';
+import {
+  EmptyStateView,
+  OfflineBanner,
+  OrcaPullRefreshIndicator,
+  SectionHeaderView,
+  orcaEmptyRefreshBuilder
+} from '../../ui/StatusViews';
 import { FeedActionCard, FEED_SUBMIT_MULTI_OPTION_ID, stripMarkdownPreview } from './FeedActionCard';
 
 function feedItemRenderKey(item: FeedItemModel, idx: number): string {
@@ -78,8 +84,11 @@ export struct FeedTabView {
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
   @Param inSplitPane: boolean = false;
+  @Param topHeaderInsetVp: number = 0;
 
   @Local private refreshing: boolean = false;
+  @Local private pullOffsetVp: number = 0;
+  private refreshInFlight: boolean = false;
   @Local private customReplyOpen: boolean = false;
   @Local private customReplyItem: FeedItemModel | null = null;
   @Local private customReplyText: string = '';
@@ -223,11 +232,17 @@ export struct FeedTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshFeed(true);
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
+      this.pullOffsetVp = 0;
     }
   }
 
@@ -454,10 +469,12 @@ export struct FeedTabView {
         .padding({
           left: this.horizontalPadding(),
           right: this.horizontalPadding(),
+          top: this.topHeaderInsetVp,
           bottom: floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp)
         })
       } else {
-        Refresh({ refreshing: this.refreshing!! }) {
+        Stack({ alignContent: Alignment.Top }) {
+          Refresh({ refreshing: this.refreshing!!, builder: orcaEmptyRefreshBuilder }) {
           List({ space: OrcaSpacing.MD, scroller: this.listScroller }) {
             if (!this.hasFeedItems) {
               if (this.store.feedLoading) {
@@ -530,6 +547,7 @@ export struct FeedTabView {
             }
           }
           .cachedCount(6)
+          .contentStartOffset(this.topHeaderInsetVp + OrcaSpacing.XS)
           .contentEndOffset(this.hasFeedItems ? floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) : 0)
           .alignListItem(ListItemAlign.Center)
           .chainAnimation(true)
@@ -538,18 +556,35 @@ export struct FeedTabView {
           .padding({ left: this.horizontalPadding(), right: this.horizontalPadding() })
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
-          .fadingEdge(true)
-          .edgeEffect(EdgeEffect.Spring)
+          .fadingEdge(false)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         }
-        .layoutWeight(1)
         .width('100%')
+        .height('100%')
+        .refreshOffset(64)
+        .onOffsetChange((offset: number) => {
+          this.pullOffsetVp = offset;
+        })
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .onRefreshing(() => {
           void this.handleRefresh();
         })
+
+          OrcaPullRefreshIndicator({
+            topInsetVp: this.topHeaderInsetVp,
+            pullOffsetVp: this.pullOffsetVp,
+            refreshing: this.refreshing
+          })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       }
     }
     .width('100%')
     .height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .bindSheet(
       this.customReplyOpen!!,
       this.customReplySheetBuilder(),

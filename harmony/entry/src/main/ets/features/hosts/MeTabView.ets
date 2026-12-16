@@ -17,6 +17,7 @@ import {
   orcaScrollBarWidth,
   responsiveSectionGap
 } from '../../ui/OrcaTheme';
+import { OrcaPullRefreshIndicator, orcaEmptyRefreshBuilder } from '../../ui/StatusViews';
 import { SettingsMenuSections } from '../settings/SettingsMenuSections';
 
 @ComponentV2
@@ -26,9 +27,12 @@ export struct MeTabView {
   @Param breakpoint: BreakpointType = 'sm';
   @Param inSplitPane: boolean = false;
   @Param navDepth: number = 0;
+  @Param topHeaderInsetVp: number = 0;
   @Event onOpenPairSheet: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  @Local private pullOffsetVp: number = 0;
+  private refreshInFlight: boolean = false;
   @Local private overviewHovered: boolean = false;
   @Local private activeSettingsRoute: string = '';
 
@@ -52,9 +56,10 @@ export struct MeTabView {
   }
 
   private async handleRefreshAll(): Promise<void> {
-    if (this.refreshing) {
+    if (this.refreshInFlight) {
       return;
     }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
@@ -69,7 +74,9 @@ export struct MeTabView {
         );
       }
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
+      this.pullOffsetVp = 0;
     }
   }
 
@@ -148,7 +155,8 @@ export struct MeTabView {
 
   build() {
     Column() {
-      Refresh({ refreshing: this.refreshing!! }) {
+      Stack({ alignContent: Alignment.Top }) {
+        Refresh({ refreshing: this.refreshing!!, builder: orcaEmptyRefreshBuilder }) {
         Scroll(this.scrollController) {
           Column() {
             Column({ space: responsiveSectionGap(this.effectiveBreakpoint()) }) {
@@ -173,7 +181,7 @@ export struct MeTabView {
             .padding({
               left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
               right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
-              top: OrcaSpacing.MD,
+              top: this.topHeaderInsetVp + OrcaSpacing.MD,
               bottom: floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) + OrcaSpacing.XL
             })
           }
@@ -187,12 +195,29 @@ export struct MeTabView {
         .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
         .fadingEdge(false)
         .edgeEffect(EdgeEffect.Spring)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .refreshOffset(64)
+      .onOffsetChange((offset: number) => {
+        this.pullOffsetVp = offset;
+      })
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .onRefreshing(() => void this.handleRefreshAll())
+
+        OrcaPullRefreshIndicator({
+          topInsetVp: this.topHeaderInsetVp,
+          pullOffsetVp: this.pullOffsetVp,
+          refreshing: this.refreshing
+        })
       }
       .layoutWeight(1)
       .width('100%')
-      .onRefreshing(() => void this.handleRefreshAll())
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
     .width('100%')
     .height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

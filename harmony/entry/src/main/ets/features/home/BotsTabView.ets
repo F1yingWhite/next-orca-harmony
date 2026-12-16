@@ -46,7 +46,13 @@ import {
   orcaScrollBarWidth,
   safeBottomInset
 } from '../../ui/OrcaTheme';
-import { BotAvatarView, EmptyStateView, SectionHeaderView } from '../../ui/StatusViews';
+import {
+  BotAvatarView,
+  EmptyStateView,
+  OrcaPullRefreshIndicator,
+  SectionHeaderView,
+  orcaEmptyRefreshBuilder
+} from '../../ui/StatusViews';
 import { BotGroupRoomSheet } from '../bots/BotGroupRoomSheet';
 import { BotRowCard } from '../bots/BotRowCard';
 import { NewBotGroupSheet } from '../bots/NewBotGroupSheet';
@@ -348,9 +354,12 @@ export struct BotsTabView {
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
   @Param inSplitPane: boolean = false;
+  @Param topHeaderInsetVp: number = 0;
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
+  @Local private pullOffsetVp: number = 0;
+  private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
   @Local private chatGroups: BotGroupRecord[] = [];
   @Local private showNewGroupSheet: boolean = false;
@@ -689,12 +698,18 @@ export struct BotsTabView {
   }
 
   private async handleRefresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    this.refreshInFlight = true;
     this.refreshing = true;
     try {
       await this.store.refreshAllHosts();
       await this.loadBotGroups();
     } finally {
+      this.refreshInFlight = false;
       this.refreshing = false;
+      this.pullOffsetVp = 0;
     }
   }
 
@@ -1099,9 +1114,10 @@ export struct BotsTabView {
         }
         .layoutWeight(1)
         .width('100%')
-        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, bottom: 84 })
+        .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: this.topHeaderInsetVp, bottom: 84 })
       } else {
-        Refresh({ refreshing: this.refreshing!! }) {
+        Stack({ alignContent: Alignment.Top }) {
+          Refresh({ refreshing: this.refreshing!!, builder: orcaEmptyRefreshBuilder }) {
           List({ scroller: this.listScroller }) {
             if (!this.store.demoModeEnabled && (this.filteredChatGroups.length > 0 || this.hasGroupCapableHost() || this.canReorderAnyHost())) {
               ListItem() {
@@ -1307,6 +1323,7 @@ export struct BotsTabView {
             }
           }
           .cachedCount(6)
+          .contentStartOffset(this.topHeaderInsetVp + OrcaSpacing.XS)
           .contentEndOffset(floatingTabBottomClearance(this.windowMetrics.navIndicatorHeightVp) + 48)
           .alignListItem(ListItemAlign.Center)
           .chainAnimation(true)
@@ -1318,15 +1335,30 @@ export struct BotsTabView {
           })
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
-          .fadingEdge(true)
+          .fadingEdge(false)
           .edgeEffect(EdgeEffect.Spring)
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .focusable(true)
           .onKeyEvent((event: KeyEvent) => this.handleListKeyEvent(event))
         }
+        .width('100%')
+        .height('100%')
+        .refreshOffset(64)
+        .onOffsetChange((offset: number) => {
+          this.pullOffsetVp = offset;
+        })
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .onRefreshing(() => void this.handleRefresh())
+
+          OrcaPullRefreshIndicator({
+            topInsetVp: this.topHeaderInsetVp,
+            pullOffsetVp: this.pullOffsetVp,
+            refreshing: this.refreshing
+          })
+        }
         .layoutWeight(1)
         .width('100%')
-        .onRefreshing(() => void this.handleRefresh())
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       }
       // Dedicated 0x0 sheet anchors so each bindSheet has its own node
       Column().width(0).height(0)

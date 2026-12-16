@@ -739,12 +739,18 @@ export struct BotDetailSettingsTab {
                           .fontSize($r('app.float.orca_footnote_size'))
                           .fontColor($r('app.color.orca_foreground'))
                           .layoutWeight(1)
-                        Button(this.isZh() ? '遗忘' : 'Forget', { type: ButtonType.Capsule })
+                        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                          Text(this.isZh() ? '遗忘' : 'Forget')
+                            .fontSize($r('app.float.orca_badge_size'))
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor($r('app.color.orca_destructive'))
+                            .maxLines(1)
+                        }
                           .height(28)
                           .padding({ left: 10, right: 10 })
-                          .fontSize($r('app.float.orca_badge_size'))
-                          .fontColor($r('app.color.orca_destructive'))
+                          .flexShrink(0)
                           .backgroundColor($r('app.color.orca_composer_control'))
+                          .stateEffect(false)
                           .enabled(!this.memoryBusy)
                           .onClick(() => {
                             void this.handleForgetMemoryFact(fact);
@@ -797,12 +803,18 @@ export struct BotDetailSettingsTab {
                         .alignItems(HorizontalAlign.Start)
 
                         if (!entry.undone) {
-                          Button(this.isZh() ? '撤销' : 'Undo', { type: ButtonType.Capsule })
+                          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                            Text(this.isZh() ? '撤销' : 'Undo')
+                              .fontSize($r('app.float.orca_badge_size'))
+                              .fontWeight(FontWeight.Medium)
+                              .fontColor($r('app.color.orca_blue'))
+                              .maxLines(1)
+                          }
                             .height(28)
                             .padding({ left: 10, right: 10 })
-                            .fontSize($r('app.float.orca_badge_size'))
-                            .fontColor($r('app.color.orca_blue'))
+                            .flexShrink(0)
                             .backgroundColor($r('app.color.orca_composer_control'))
+                            .stateEffect(false)
                             .enabled(!this.memoryBusy)
                             .onClick(() => {
                               void this.handleUndoMemory(entry.id);
@@ -983,27 +995,38 @@ export struct BotDetailSettingsTab {
                       }
 
                       Row({ space: OrcaSpacing.SM }) {
-                        Button(
-                          hook.state === 'paused'
-                            ? (this.isZh() ? '恢复' : 'Resume')
-                            : (this.isZh() ? '暂停' : 'Pause'),
-                          { type: ButtonType.Capsule }
-                        )
+                        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                          Text(
+                            hook.state === 'paused'
+                              ? (this.isZh() ? '恢复' : 'Resume')
+                              : (this.isZh() ? '暂停' : 'Pause')
+                          )
+                            .fontSize($r('app.float.orca_badge_size'))
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor($r('app.color.orca_foreground'))
+                            .maxLines(1)
+                        }
                           .height(28)
                           .padding({ left: 12, right: 12 })
-                          .fontSize($r('app.float.orca_badge_size'))
-                          .fontColor($r('app.color.orca_foreground'))
+                          .flexShrink(0)
                           .backgroundColor($r('app.color.orca_composer_control'))
+                          .stateEffect(false)
                           .enabled(this.webhookActionBusyId !== hook.hookId)
                           .onClick(() => {
                             void this.handleToggleWebhookPaused(hook);
                           })
-                        Button(this.isZh() ? '发送测试' : 'Test Sample', { type: ButtonType.Capsule })
+                        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                          Text(this.isZh() ? '发送测试' : 'Test Sample')
+                            .fontSize($r('app.float.orca_badge_size'))
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor($r('app.color.orca_blue'))
+                            .maxLines(1)
+                        }
                           .height(28)
                           .padding({ left: 12, right: 12 })
-                          .fontSize($r('app.float.orca_badge_size'))
-                          .fontColor($r('app.color.orca_blue'))
+                          .flexShrink(0)
                           .backgroundColor($r('app.color.orca_composer_control'))
+                          .stateEffect(false)
                           .enabled(this.webhookActionBusyId !== hook.hookId)
                           .onClick(() => {
                             void this.handleSampleWebhook(hook);

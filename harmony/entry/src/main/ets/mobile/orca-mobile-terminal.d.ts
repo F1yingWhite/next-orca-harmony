@@ -46,6 +46,11 @@ export function agentSections(
 
 export const smartKeyDelay: number
 
+export function terminalKeyProfile(
+  tab: object,
+  terminals?: { handle: string; agentIdentity?: string }[]
+): string
+
 export function smartKeys(
   tab: object,
   terminals?: { handle: string; agentIdentity?: string }[]

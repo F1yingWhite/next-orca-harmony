@@ -1,4 +1,5 @@
 import { t } from '../i18n/harmony-i18n';
+import { appLifecycleBus } from '../transport/network-monitor';
 import { OrcaStatusGlowTone, orcaImmersiveSurface } from './OrcaImmersiveLight';
 import { BANNER_TRANSITION } from './OrcaMotion';
 import { OrcaPillTone, OrcaToneColors, resolveOrcaPillColors } from './OrcaPrimitives';
@@ -123,31 +124,40 @@ const WAVE_BAR_FRAMES: ReadonlyArray<ReadonlyArray<number>> = [
   [0.94, 0.60, 0.78]
 ];
 
-@ComponentV2
-export struct OrcaActivityGlyph {
-  @Param state: OrcaLiveState = 'idle';
-  @Param glyphSize: number = 14;
-  @Param accentColor: Resource | null = null;
+/**
+ * Shared ref-counted ticker for all active OrcaActivityGlyph instances.
+ * Replaces N per-glyph setInterval timers with at most 1 wave timer + 1 halo timer
+ * across the entire app, and pauses automatically when the app enters background.
+ */
+@ObservedV2
+class SharedActivityPulseClock {
+  @Trace waveStep: number = 0;
+  @Trace haloExpanded: boolean = false;
 
-  @Local private waveStep: number = 0;
-  @Local private haloExpanded: boolean = false;
+  private waveSubscribers: number = 0;
+  private haloSubscribers: number = 0;
   private waveTimerId: number = -1;
   private haloTimerId: number = -1;
+  private lifecycleBound: boolean = false;
+  private inForeground: boolean = true;
 
-  aboutToAppear(): void {
-    this.syncAnimations();
+  private ensureLifecycleBound(): void {
+    if (this.lifecycleBound) {
+      return;
+    }
+    this.lifecycleBound = true;
+    this.inForeground = !appLifecycleBus.isInBackground();
+    appLifecycleBus.subscribe((fg: boolean) => {
+      this.inForeground = fg;
+      if (fg) {
+        this.syncTimers();
+      } else {
+        this.stopAllTimers();
+      }
+    });
   }
 
-  aboutToDisappear(): void {
-    this.stopTimers();
-  }
-
-  @Monitor('state')
-  private onStateChanged(): void {
-    this.syncAnimations();
-  }
-
-  private stopTimers(): void {
+  private stopAllTimers(): void {
     if (this.waveTimerId !== -1) {
       clearInterval(this.waveTimerId);
       this.waveTimerId = -1;
@@ -158,32 +168,105 @@ export struct OrcaActivityGlyph {
     }
   }
 
-  private syncAnimations(): void {
-    this.stopTimers();
-    if (this.state === 'working') {
-      this.waveTimerId = setInterval(() => {
-        try {
-          this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
-            this.waveStep = (this.waveStep + 1) % WAVE_BAR_FRAMES.length;
-          });
-        } catch {
-          this.waveStep = (this.waveStep + 1) % WAVE_BAR_FRAMES.length;
-        }
-      }, 260);
-    } else if (this.state === 'monitoring' || this.state === 'needs_you') {
-      const intervalMs = this.state === 'needs_you' ? 850 : 1100;
-      this.haloTimerId = setInterval(() => {
-        try {
-          this.getUIContext().animateTo({ duration: intervalMs - 100, curve: Curve.EaseInOut }, () => {
-            this.haloExpanded = !this.haloExpanded;
-          });
-        } catch {
-          this.haloExpanded = !this.haloExpanded;
-        }
-      }, intervalMs);
-    } else {
-      this.haloExpanded = false;
+  private syncTimers(): void {
+    if (!this.inForeground) {
+      this.stopAllTimers();
+      return;
     }
+    if (this.waveSubscribers > 0 && this.waveTimerId === -1) {
+      this.waveTimerId = setInterval(() => {
+        this.waveStep = (this.waveStep + 1) % WAVE_BAR_FRAMES.length;
+      }, 280);
+    } else if (this.waveSubscribers <= 0 && this.waveTimerId !== -1) {
+      clearInterval(this.waveTimerId);
+      this.waveTimerId = -1;
+    }
+
+    if (this.haloSubscribers > 0 && this.haloTimerId === -1) {
+      this.haloTimerId = setInterval(() => {
+        this.haloExpanded = !this.haloExpanded;
+      }, 950);
+    } else if (this.haloSubscribers <= 0 && this.haloTimerId !== -1) {
+      clearInterval(this.haloTimerId);
+      this.haloTimerId = -1;
+    }
+  }
+
+  acquireWave(): void {
+    this.ensureLifecycleBound();
+    this.waveSubscribers++;
+    this.syncTimers();
+  }
+
+  releaseWave(): void {
+    if (this.waveSubscribers > 0) {
+      this.waveSubscribers--;
+    }
+    this.syncTimers();
+  }
+
+  acquireHalo(): void {
+    this.ensureLifecycleBound();
+    this.haloSubscribers++;
+    this.syncTimers();
+  }
+
+  releaseHalo(): void {
+    if (this.haloSubscribers > 0) {
+      this.haloSubscribers--;
+    }
+    this.syncTimers();
+  }
+}
+
+const sharedActivityClock: SharedActivityPulseClock = new SharedActivityPulseClock();
+
+@ComponentV2
+export struct OrcaActivityGlyph {
+  @Param state: OrcaLiveState = 'idle';
+  @Param glyphSize: number = 14;
+  @Param accentColor: Resource | null = null;
+
+  private readonly pulseClock: SharedActivityPulseClock = sharedActivityClock;
+  private activeSlot: 'none' | 'wave' | 'halo' = 'none';
+
+  aboutToAppear(): void {
+    this.syncSubscription();
+  }
+
+  aboutToDisappear(): void {
+    this.releaseSubscription();
+  }
+
+  @Monitor('state')
+  private onStateChanged(): void {
+    this.syncSubscription();
+  }
+
+  private releaseSubscription(): void {
+    if (this.activeSlot === 'wave') {
+      this.pulseClock.releaseWave();
+    } else if (this.activeSlot === 'halo') {
+      this.pulseClock.releaseHalo();
+    }
+    this.activeSlot = 'none';
+  }
+
+  private syncSubscription(): void {
+    const desired: 'none' | 'wave' | 'halo' =
+      this.state === 'working'
+        ? 'wave'
+        : (this.state === 'monitoring' || this.state === 'needs_you' ? 'halo' : 'none');
+    if (desired === this.activeSlot) {
+      return;
+    }
+    this.releaseSubscription();
+    if (desired === 'wave') {
+      this.pulseClock.acquireWave();
+    } else if (desired === 'halo') {
+      this.pulseClock.acquireHalo();
+    }
+    this.activeSlot = desired;
   }
 
   private resolveColor(): Resource {
@@ -202,7 +285,7 @@ export struct OrcaActivityGlyph {
   }
 
   private barHeight(barIndex: number): number {
-    const frame = WAVE_BAR_FRAMES[this.waveStep % WAVE_BAR_FRAMES.length];
+    const frame = WAVE_BAR_FRAMES[this.pulseClock.waveStep % WAVE_BAR_FRAMES.length];
     const ratio = frame[barIndex] ?? 0.5;
     return Math.max(3, Math.round(this.glyphSize * 0.88 * ratio));
   }
@@ -215,16 +298,19 @@ export struct OrcaActivityGlyph {
           .height(this.barHeight(0))
           .borderRadius(OrcaRadius.PILL)
           .backgroundColor(this.resolveColor())
+          .animation({ duration: 240, curve: Curve.EaseInOut })
         Column()
           .width(this.barWidth())
           .height(this.barHeight(1))
           .borderRadius(OrcaRadius.PILL)
           .backgroundColor(this.resolveColor())
+          .animation({ duration: 240, curve: Curve.EaseInOut })
         Column()
           .width(this.barWidth())
           .height(this.barHeight(2))
           .borderRadius(OrcaRadius.PILL)
           .backgroundColor(this.resolveColor())
+          .animation({ duration: 240, curve: Curve.EaseInOut })
       }
       .width(this.glyphSize)
       .height(this.glyphSize)
@@ -233,11 +319,12 @@ export struct OrcaActivityGlyph {
     } else if (this.state === 'monitoring' || this.state === 'needs_you') {
       Stack({ alignContent: Alignment.Center }) {
         Row()
-          .width(this.haloExpanded ? this.glyphSize : Math.round(this.glyphSize * 0.72))
-          .height(this.haloExpanded ? this.glyphSize : Math.round(this.glyphSize * 0.72))
+          .width(this.pulseClock.haloExpanded ? this.glyphSize : Math.round(this.glyphSize * 0.72))
+          .height(this.pulseClock.haloExpanded ? this.glyphSize : Math.round(this.glyphSize * 0.72))
           .borderRadius(99)
           .backgroundColor(this.resolveColor())
-          .opacity(this.haloExpanded ? 0.16 : 0.34)
+          .opacity(this.pulseClock.haloExpanded ? 0.16 : 0.34)
+          .animation({ duration: 850, curve: Curve.EaseInOut })
         Row()
           .width(Math.max(5, Math.round(this.glyphSize * 0.48)))
           .height(Math.max(5, Math.round(this.glyphSize * 0.48)))

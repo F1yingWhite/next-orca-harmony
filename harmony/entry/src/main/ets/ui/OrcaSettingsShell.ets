@@ -9,7 +9,7 @@ import {
   orcaScrollBarWidth,
   safeBottomInset
 } from './OrcaTheme';
-import { PageHeaderBar } from './StatusViews';
+import { OrcaEdgeFadeBackdrop, PageHeaderBar } from './StatusViews';
 
 export const SETTINGS_DIVIDER_INSET_TEXT: number = 16;
 export const SETTINGS_DIVIDER_INSET_ICON: number = 56;
@@ -34,14 +34,12 @@ export struct OrcaSettingsPage {
     return this.windowMetrics.windowBreakpoint || this.breakpoint;
   }
 
-  build() {
-    Column({ space: 0 }) {
-      PageHeaderBar({
-        title: this.title,
-        showBack: this.showBack,
-        onBack: () => this.onBack()
-      })
+  private floatingHeaderHeightVp(): number {
+    return 56 + this.windowMetrics.statusBarHeightVp;
+  }
 
+  build() {
+    Stack({ alignContent: Alignment.Top }) {
       Scroll() {
         Column() {
           Column({ space: this.sectionGap }) {
@@ -52,7 +50,7 @@ export struct OrcaSettingsPage {
           .padding({
             left: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
             right: horizontalInset(this.effectiveBreakpoint(), this.inSplitPane),
-            top: OrcaSpacing.SM,
+            top: this.floatingHeaderHeightVp() + OrcaSpacing.SM,
             bottom: safeBottomInset(this.windowMetrics.navIndicatorHeightVp, OrcaSpacing.XL)
           })
         }
@@ -60,16 +58,33 @@ export struct OrcaSettingsPage {
         .alignItems(HorizontalAlign.Center)
       }
       .align(Alignment.TopStart)
-      .layoutWeight(1)
       .width('100%')
+      .height('100%')
       .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
       .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
       .fadingEdge(false)
       .edgeEffect(EdgeEffect.Spring)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
+      Stack({ alignContent: Alignment.Top }) {
+        OrcaEdgeFadeBackdrop({
+          edge: 'top',
+          tone: 'grouped',
+          heightVp: this.floatingHeaderHeightVp() + 22,
+          blurHeightVp: this.floatingHeaderHeightVp()
+        })
+        PageHeaderBar({
+          title: this.title,
+          showBack: this.showBack,
+          onBack: () => this.onBack()
+        })
+      }
+      .width('100%')
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_grouped'))
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }
 

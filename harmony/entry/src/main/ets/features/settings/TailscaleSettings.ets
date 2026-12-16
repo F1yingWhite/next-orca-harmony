@@ -5,6 +5,7 @@ import { isDemoModeEffective } from '../../state/demo-mode-mask';
 import { OrcaSettingsPage, OrcaSettingsSection } from '../../ui/OrcaSettingsShell';
 import { OrcaIconSize, OrcaSpacing } from '../../ui/OrcaTheme';
 import { TailscaleSection } from '../hosts/TailscaleSection';
+import { TailscaleControlServerSection } from './TailscaleControlServerSection';
 
 @ComponentV2
 export struct TailscaleSettings {
@@ -12,6 +13,8 @@ export struct TailscaleSettings {
   @Param rev: number = 0;
   @Param breakpoint: BreakpointType = 'sm';
   @Event onBack: () => void = () => {};
+
+  @Local private serverExpandTrigger: number = 0;
 
   build() {
     OrcaSettingsPage({
@@ -25,7 +28,21 @@ export struct TailscaleSettings {
       }) {
         TailscaleSection({
           language: this.store.language,
-          demoMode: isDemoModeEffective(this.store.demoModeEnabled)
+          demoMode: isDemoModeEffective(this.store.demoModeEnabled),
+          onEditServer: () => {
+            this.serverExpandTrigger += 1;
+          }
+        })
+      }
+
+      OrcaSettingsSection({
+        title: t('settings.harmony.tailscale.advancedSectionTitle'),
+        footer: t('settings.harmony.tailscale.advancedSectionFooter')
+      }) {
+        TailscaleControlServerSection({
+          language: this.store.language,
+          demoMode: isDemoModeEffective(this.store.demoModeEnabled),
+          expandTrigger: this.serverExpandTrigger
         })
       }
 

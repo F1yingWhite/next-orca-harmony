@@ -434,11 +434,16 @@ export struct ModelEffortSheet {
                   .fontColor($r('app.color.orca_text_tertiary'))
                   .layoutWeight(1)
                 if (this.sessionOptions?.stagedTargetAgent) {
-                  Button(this.isZh ? '取消切换' : 'Cancel switch', { type: ButtonType.Capsule })
+                  Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                    Text(this.isZh ? '取消切换' : 'Cancel switch')
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.orca_destructive'))
+                      .maxLines(1)
+                  }
                     .height(26)
                     .padding({ left: 10, right: 10 })
-                    .fontSize($r('app.float.orca_badge_size'))
-                    .fontColor($r('app.color.orca_destructive'))
+                    .flexShrink(0)
                     .backgroundColor($r('app.color.orca_composer_control'))
                     .stateEffect(false)
                     .onClick(() => {
@@ -735,12 +740,16 @@ export struct ContextUsageSheet {
                 })
 
                 Row({ space: OrcaSpacing.SM }) {
-                  Button(this.isZh ? '保存目标' : 'Set Goal', { type: ButtonType.Capsule })
+                  Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                    Text(this.isZh ? '保存目标' : 'Set Goal')
+                      .fontSize($r('app.float.orca_meta_size'))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.orca_button_primary_fg'))
+                      .maxLines(1)
+                  }
                     .height(34)
                     .padding({ left: 14, right: 14 })
-                    .fontSize($r('app.float.orca_meta_size'))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.orca_button_primary_fg'))
+                    .flexShrink(0)
                     .backgroundColor($r('app.color.orca_button_primary_bg'))
                     .enabled(this.goalDraft.trim().length > 0)
                     .opacity(this.goalDraft.trim().length > 0 ? 1 : 0.45)
@@ -754,16 +763,20 @@ export struct ContextUsageSheet {
                     })
 
                   if (this.sessionOptions?.threadGoalObjective) {
-                    Button(
-                      this.sessionOptions?.threadGoalStatus === 'paused'
-                        ? (this.isZh ? '继续' : 'Resume')
-                        : (this.isZh ? '暂停' : 'Pause'),
-                      { type: ButtonType.Capsule }
-                    )
+                    Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                      Text(
+                        this.sessionOptions?.threadGoalStatus === 'paused'
+                          ? (this.isZh ? '继续' : 'Resume')
+                          : (this.isZh ? '暂停' : 'Pause')
+                      )
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_foreground'))
+                        .maxLines(1)
+                    }
                       .height(34)
                       .padding({ left: 12, right: 12 })
-                      .fontSize($r('app.float.orca_meta_size'))
-                      .fontColor($r('app.color.orca_foreground'))
+                      .flexShrink(0)
                       .backgroundColor($r('app.color.orca_composer_control'))
                       .stateEffect(false)
                       .onClick(() => {
@@ -773,11 +786,16 @@ export struct ContextUsageSheet {
                         this.onClose();
                       })
 
-                    Button(this.isZh ? '清除' : 'Clear', { type: ButtonType.Capsule })
+                    Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                      Text(this.isZh ? '清除' : 'Clear')
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.orca_destructive'))
+                        .maxLines(1)
+                    }
                       .height(34)
                       .padding({ left: 12, right: 12 })
-                      .fontSize($r('app.float.orca_meta_size'))
-                      .fontColor($r('app.color.orca_destructive'))
+                      .flexShrink(0)
                       .backgroundColor($r('app.color.orca_composer_control'))
                       .stateEffect(false)
                       .onClick(() => {

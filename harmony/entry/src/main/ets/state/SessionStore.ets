@@ -395,7 +395,12 @@ export class SessionStore {
     return '';
   }
 
-  async openCardPane(workspaceId: string, pane: string, executionHost?: string): Promise<boolean> {
+  async openCardPane(
+    workspaceId: string,
+    pane: string,
+    executionHost?: string,
+    onEmpty?: (workspace: Workspace) => void
+  ): Promise<boolean> {
     const hostId = this.catalogStore.currentHost?.id;
     if (hostId && isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
       const tabs = getDemoShowcaseSessions(workspaceId, this.settingsState.language);
@@ -441,8 +446,17 @@ export class SessionStore {
       let tabs: SessionTab[] = [];
       try {
         tabs = await loadSessions(this.sessionClient(hostId, effectiveExecutionHost), workspaceId);
-      } catch {
+      } catch (error) {
+        if (!extractedId && !botMatch?.botSession) {
+          if (this.catalogStore.currentHost?.id === hostId) {
+            this.bridge.setBanner((error as Error).message, true);
+          }
+          return false;
+        }
         tabs = [];
+      }
+      if (this.catalogStore.currentHost?.id !== hostId) {
+        return false;
       }
       const tab = pane
         ? findNotificationPaneTab(tabs, pane)
@@ -466,6 +480,10 @@ export class SessionStore {
         return true;
       }
 
+      if (!pane && workspace && onEmpty && !botMatch && workspace.raw['isArchived'] !== true) {
+        onEmpty(workspace);
+        return false;
+      }
       this.bridge.setBanner(
         pane ? t('platform.state.sessionMissing') : t('platform.state.workspaceNoTabs'),
         true
@@ -1962,19 +1980,39 @@ export class SessionStore {
             snap.questions,
             { projectionCache }
           );
-          this.workerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > Date.now());
+          if (this.workerCards.length > 0) {
+            const nowMs = Date.now();
+            const liveWorkerCards = this.workerCards.filter((c: ApprovalCard) => !c.expires || c.expires > nowMs);
+            if (liveWorkerCards.length !== this.workerCards.length) {
+              this.workerCards = liveWorkerCards;
+            }
+          }
           this.chat = this.mergePendingUserRows(session.providerId, page.rows);
-          this.approvals = page.approvals;
-          this.questions = page.questions ?? [];
+          if (page.approvals.length > 0 || this.approvals.length > 0) {
+            this.approvals = page.approvals;
+          }
+          const nextQuestions = page.questions ?? [];
+          if (nextQuestions.length > 0 || this.questions.length > 0) {
+            this.questions = nextQuestions;
+          }
           this.chatFence = page.fence;
           this.runningTurnId = snap.runningTurnId ?? '';
           if (this.shouldClearAwaitingTurnStart(page.rows)) {
             this.clearAwaitingTurnStart();
           }
           this.chatHasOlder = snap.hasOlder;
-          this.queuedMessages = parseQueuedChatMessages(snap.queuedMessages);
-          this.queuePause = snap.queuePause ?? null;
-          this.nextQueuedMessageId = snap.nextQueuedMessageId ?? '';
+          const nextQueued = parseQueuedChatMessages(snap.queuedMessages);
+          if (nextQueued.length > 0 || this.queuedMessages.length > 0) {
+            this.queuedMessages = nextQueued;
+          }
+          const nextQueuePause = snap.queuePause ?? null;
+          if (this.queuePause !== nextQueuePause) {
+            this.queuePause = nextQueuePause;
+          }
+          const nextQueuedId = snap.nextQueuedMessageId ?? '';
+          if (this.nextQueuedMessageId !== nextQueuedId) {
+            this.nextQueuedMessageId = nextQueuedId;
+          }
           if (
             snap.promptSuggestion &&
             snap.promptSuggestion.text.trim().length > 0 &&

@@ -1,11 +1,12 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { t } from '../../i18n/harmony-i18n';
 import { BotsFilterPreference } from '../../platform/contracts';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaSelectRow } from '../../ui/OrcaFormRows';
-import { OrcaGroupedCard } from '../../ui/OrcaPrimitives';
-import { OrcaSheetHeader } from '../../ui/OrcaSheet';
-import { OrcaSpacing, safeBottomInset } from '../../ui/OrcaTheme';
+import { OrcaFilterChip, OrcaGroupedCard } from '../../ui/OrcaPrimitives';
+import { filterSheetPadding, OrcaSheetHeader } from '../../ui/OrcaSheet';
+import { OrcaSpacing } from '../../ui/OrcaTheme';
 
 const BOTS_FILTER_IDS: BotsFilterPreference[] = ['all', 'needs-you', 'active', 'paused'];
 
@@ -45,27 +46,37 @@ export struct BotsFilterSheet {
       })
 
       Column() {
-        OrcaGroupedCard({ cardColor: $r('app.color.orca_sheet_group') }) {
-          ForEach(BOTS_FILTER_IDS, (filterId: BotsFilterPreference, idx: number) => {
-            OrcaSelectRow({
-              title: botsFilterLabel(filterId),
-              selected: this.store.botsFilter === filterId,
-              grouped: true,
-              showDivider: idx < BOTS_FILTER_IDS.length - 1,
-              onTap: () => {
-                this.store.setBotsFilter(filterId);
-              }
-            })
-          }, (filterId: BotsFilterPreference) => `bot-filter:${filterId}`)
+        if (this.metrics.windowBreakpoint === 'sm') {
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(OrcaSpacing.SM), cross: LengthMetrics.vp(OrcaSpacing.SM) } }) {
+            ForEach(BOTS_FILTER_IDS, (filterId: BotsFilterPreference) => {
+              OrcaFilterChip({
+                label: botsFilterLabel(filterId),
+                selected: this.store.botsFilter === filterId,
+                onTap: () => {
+                  this.store.setBotsFilter(filterId);
+                }
+              })
+            }, (filterId: BotsFilterPreference) => `bot-filter:${filterId}`)
+          }
+          .width('100%')
+        } else {
+          OrcaGroupedCard({ cardColor: $r('app.color.orca_sheet_group') }) {
+            ForEach(BOTS_FILTER_IDS, (filterId: BotsFilterPreference, idx: number) => {
+              OrcaSelectRow({
+                title: botsFilterLabel(filterId),
+                selected: this.store.botsFilter === filterId,
+                grouped: true,
+                showDivider: idx < BOTS_FILTER_IDS.length - 1,
+                onTap: () => {
+                  this.store.setBotsFilter(filterId);
+                }
+              })
+            }, (filterId: BotsFilterPreference) => `bot-filter:${filterId}`)
+          }
         }
       }
       .width('100%')
-      .padding({
-        left: OrcaSpacing.LGX,
-        right: OrcaSpacing.LGX,
-        top: OrcaSpacing.LG,
-        bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.LGX)
-      })
+      .padding(filterSheetPadding(this.metrics))
     }
     .width('100%')
   }

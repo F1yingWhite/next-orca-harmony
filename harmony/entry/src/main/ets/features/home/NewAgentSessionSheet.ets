@@ -31,6 +31,7 @@ import {
 export struct NewAgentSessionSheet {
   @Param store: AppStore = new AppStore();
   @Param rev: number = 0;
+  @Param targetWorkspace: Workspace | null = null;
   @Param initialHostId: string = '';
   @Event onClose: () => void = () => {};
   @Event onRequestNewWorkspace: (hostId: string) => void = () => {};
@@ -51,6 +52,13 @@ export struct NewAgentSessionSheet {
 
   aboutToAppear(): void {
     this.mode = this.store.settingsState.defaultAgentView === 'terminal' ? 'terminal' : 'chat';
+    if (this.targetWorkspace) {
+      this.selectedHostId = this.initialHostId;
+      this.selectedWorktreeId = this.targetWorkspace.id;
+      this.selectedAgentId = this.store.defaultAgentForHost(this.selectedHostId);
+      this.ensureValidSelectedAgent();
+      return;
+    }
     const hostId = this.resolveDefaultHostId();
     if (hostId) {
       this.selectHost(hostId);
@@ -61,6 +69,10 @@ export struct NewAgentSessionSheet {
 
   @Monitor('trackedHosts')
   private onHostsChanged(): void {
+    if (this.targetWorkspace) {
+      this.ensureValidSelectedAgent();
+      return;
+    }
     if (!this.selectedHostId) {
       const hostId = this.resolveDefaultHostId();
       if (hostId) {
@@ -75,21 +87,20 @@ export struct NewAgentSessionSheet {
     this.ensureValidSelectedAgent();
   }
 
-  private canSelectedAgentUseChat(): boolean {
-    if (!this.selectedHostId || !this.selectedAgentId || this.selectedAgentId === '__blank__') {
-      return false;
-    }
-    return this.store.canAgentUseChat(this.selectedHostId, this.selectedAgentId);
+  private chatAgentsForHost(): string[] {
+    return this.store.enabledAgentsForHost(this.selectedHostId)
+      .filter((agent: ChatAgent) => this.store.canAgentUseChat(this.selectedHostId, agent.id))
+      .map((agent: ChatAgent) => agent.id);
   }
 
   private ensureValidSelectedAgent(): void {
+    if (this.mode === 'chat' && this.chatAgentsForHost().length === 0) {
+      this.mode = 'terminal';
+    }
     const choices = this.agentChoices();
-    if (choices.length > 0 && !choices.includes(this.selectedAgentId)) {
+    if (!choices.includes(this.selectedAgentId)) {
       const def = this.store.defaultAgentForHost(this.selectedHostId);
       this.selectedAgentId = choices.includes(def) ? def : choices[0];
-    }
-    if (this.mode === 'chat' && !this.canSelectedAgentUseChat()) {
-      this.mode = 'terminal';
     }
   }
 
@@ -153,10 +164,10 @@ export struct NewAgentSessionSheet {
   }
 
   private agentChoices(): string[] {
-    const ids: string[] = [];
-    if (this.mode === 'terminal') {
-      ids.push('__blank__');
+    if (this.mode === 'chat') {
+      return this.chatAgentsForHost();
     }
+    const ids: string[] = ['__blank__'];
     for (const agent of this.store.enabledAgentsForHost(this.selectedHostId)) {
       ids.push(agent.id);
     }
@@ -174,6 +185,8 @@ export struct NewAgentSessionSheet {
   private canSubmit(): boolean {
     return this.selectedHostId.length > 0 &&
       this.selectedWorktreeId.length > 0 &&
+      this.agentChoices().includes(this.selectedAgentId) &&
+      (!this.targetWorkspace || this.store.hosts.some((host: PairedHost) => host.id === this.selectedHostId)) &&
       !this.submitting &&
       !this.store.creatingAgentSession;
   }
@@ -217,12 +230,120 @@ export struct NewAgentSessionSheet {
     }
   }
 
+  @Builder
+  private targetSelectors() {
+    // 1. Target Device Selector
+    OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
+      Column({ space: 10 }) {
+        Text(t('home.createSession.targetDevice'))
+          .fontSize($r('app.float.orca_sectionheader_size'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.orca_muted'))
+          .width('100%')
+
+        if (this.store.hosts.length === 0) {
+          Text(t('home.createSession.pairFirst'))
+            .fontSize($r('app.float.orca_footnote_size'))
+            .fontColor($r('app.color.orca_muted'))
+            .width('100%')
+        } else {
+          OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group'), showBorder: false }) {
+            ForEach(this.store.hosts, (host: PairedHost, idx: number) => {
+              OrcaSelectRow({
+                title: this.store.displayHostName(host.id, host.name),
+                subtitle: this.store.connectedIds.includes(host.id)
+                  ? t('home.createSession.connected')
+                  : t('home.createSession.offline'),
+                selected: this.selectedHostId === host.id,
+                leadingSymbol: $r('sys.symbol.desktop'),
+                leadingSymbolColor: this.store.connectedIds.includes(host.id)
+                  ? $r('app.color.orca_done')
+                  : $r('app.color.orca_muted'),
+                grouped: true,
+                showDivider: idx < this.store.hosts.length - 1,
+                onTap: () => {
+                  if (this.selectedHostId !== host.id) {
+                    this.selectHost(host.id);
+                  }
+                }
+              })
+            }, (host: PairedHost) => `session-host:${host.id}`)
+          }
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+
+    // 2. Workspace Selector + "New Workspace..." shortcut
+    OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
+      Column({ space: 10 }) {
+        Row() {
+          Text(t('home.createSession.workspace'))
+            .fontSize($r('app.float.orca_sectionheader_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.orca_muted'))
+            .layoutWeight(1)
+
+          Button({ type: ButtonType.Capsule }) {
+            Row({ space: OrcaSpacing.XS }) {
+              SymbolGlyph($r('sys.symbol.plus'))
+                .fontSize(OrcaIconSize.SM)
+                .fontColor([$r('app.color.orca_blue')])
+              Text(t('home.createSession.newWorkspaceEllipsis'))
+                .fontSize($r('app.float.orca_buttoncompact_size'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+            }
+            .alignItems(VerticalAlign.Center)
+          }
+          .height(36)
+          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+          .backgroundColor($r('app.color.orca_accent'))
+          .enabled(this.selectedHostId.length > 0)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            systemKits.haptics.impact('selection');
+            this.onRequestNewWorkspace(this.selectedHostId);
+          })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if (this.workspacesForHost(this.selectedHostId).length === 0) {
+          Text(t('home.createSession.noWorkspacesHint'))
+            .fontSize($r('app.float.orca_footnote_size'))
+            .fontColor($r('app.color.orca_muted'))
+            .width('100%')
+            .padding({ top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
+        } else {
+          OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group'), showBorder: false }) {
+            ForEach(this.workspacesForHost(this.selectedHostId), (ws: Workspace, idx: number) => {
+              OrcaSelectRow({
+                title: ws.name,
+                subtitle: [ws.repo, ws.path].filter((part: string) => !!part).join(' · '),
+                selected: this.selectedWorktreeId === ws.id,
+                grouped: true,
+                showDivider: idx < this.workspacesForHost(this.selectedHostId).length - 1,
+                onTap: () => {
+                  this.selectedWorktreeId = ws.id;
+                }
+              })
+            }, (ws: Workspace) => `session-ws:${this.selectedHostId}:${ws.id}`)
+          }
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+  }
+
   build() {
     Column() {
       OrcaSheetHeader({
-        title: t('home.createSession.title'),
-        cancelLabel: t('common.cancel'),
-        actionLabel: this.submitting ? t('home.createSession.starting') : t('home.createSession.start'),
+        title: this.targetWorkspace ? t('home.createSession.emptyTitle') : t('home.createSession.title'),
+        cancelLabel: this.targetWorkspace ? '' : t('common.cancel'),
+        actionLabel: this.targetWorkspace ? '' : (this.submitting ? t('home.createSession.starting') : t('home.createSession.start')),
         actionEnabled: this.canSubmit(),
         onCancel: () => this.onClose(),
         onAction: () => {
@@ -240,109 +361,22 @@ export struct NewAgentSessionSheet {
             })
           }
 
-          // 1. Target Device Selector
-          OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
-            Column({ space: 10 }) {
-              Text(t('home.createSession.targetDevice'))
-                .fontSize($r('app.float.orca_sectionheader_size'))
+          if (this.targetWorkspace) {
+            Column({ space: OrcaSpacing.XS }) {
+              Text(this.targetWorkspace.name)
+                .fontSize($r('app.float.orca_navtitle_size'))
                 .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_foreground'))
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(t('home.createSession.emptyPrompt'))
+                .fontSize($r('app.float.orca_code_size'))
                 .fontColor($r('app.color.orca_muted'))
-                .width('100%')
-
-              if (this.store.hosts.length === 0) {
-                Text(t('home.createSession.pairFirst'))
-                  .fontSize($r('app.float.orca_footnote_size'))
-                  .fontColor($r('app.color.orca_muted'))
-                  .width('100%')
-              } else {
-                OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group'), showBorder: false }) {
-                  ForEach(this.store.hosts, (host: PairedHost, idx: number) => {
-                    OrcaSelectRow({
-                      title: this.store.displayHostName(host.id, host.name),
-                      subtitle: this.store.connectedIds.includes(host.id)
-                        ? t('home.createSession.connected')
-                        : t('home.createSession.offline'),
-                      selected: this.selectedHostId === host.id,
-                      leadingSymbol: $r('sys.symbol.desktop'),
-                      leadingSymbolColor: this.store.connectedIds.includes(host.id)
-                        ? $r('app.color.orca_done')
-                        : $r('app.color.orca_muted'),
-                      grouped: true,
-                      showDivider: idx < this.store.hosts.length - 1,
-                      onTap: () => {
-                        if (this.selectedHostId !== host.id) {
-                          this.selectHost(host.id);
-                        }
-                      }
-                    })
-                  }, (host: PairedHost) => `session-host:${host.id}`)
-                }
-              }
             }
-            .width('100%')
             .alignItems(HorizontalAlign.Start)
-          }
-
-          // 2. Workspace Selector + "New Workspace..." shortcut
-          OrcaGroupedCard({ cardRadius: OrcaRadius.CARD, cardPadding: OrcaSpacing.LG }) {
-            Column({ space: 10 }) {
-              Row() {
-                Text(t('home.createSession.workspace'))
-                  .fontSize($r('app.float.orca_sectionheader_size'))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.orca_muted'))
-                  .layoutWeight(1)
-
-                Button({ type: ButtonType.Capsule }) {
-                  Row({ space: OrcaSpacing.XS }) {
-                    SymbolGlyph($r('sys.symbol.plus'))
-                      .fontSize(OrcaIconSize.SM)
-                      .fontColor([$r('app.color.orca_blue')])
-                    Text(t('home.createSession.newWorkspaceEllipsis'))
-                      .fontSize($r('app.float.orca_buttoncompact_size'))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.orca_blue'))
-                  }
-                  .alignItems(VerticalAlign.Center)
-                }
-                .height(36)
-                .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
-                .backgroundColor($r('app.color.orca_accent'))
-                .enabled(this.selectedHostId.length > 0)
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-                .onClick(() => {
-                  systemKits.haptics.impact('selection');
-                  this.onRequestNewWorkspace(this.selectedHostId);
-                })
-              }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
-
-              if (this.workspacesForHost(this.selectedHostId).length === 0) {
-                Text(t('home.createSession.noWorkspacesHint'))
-                  .fontSize($r('app.float.orca_footnote_size'))
-                  .fontColor($r('app.color.orca_muted'))
-                  .width('100%')
-                  .padding({ top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
-              } else {
-                OrcaGroupedCard({ cardRadius: OrcaRadius.SURFACE, cardColor: $r('app.color.orca_sheet_group'), showBorder: false }) {
-                  ForEach(this.workspacesForHost(this.selectedHostId), (ws: Workspace, idx: number) => {
-                    OrcaSelectRow({
-                      title: ws.name,
-                      subtitle: [ws.repo, ws.path].filter((part: string) => !!part).join(' · '),
-                      selected: this.selectedWorktreeId === ws.id,
-                      grouped: true,
-                      showDivider: idx < this.workspacesForHost(this.selectedHostId).length - 1,
-                      onTap: () => {
-                        this.selectedWorktreeId = ws.id;
-                      }
-                    })
-                  }, (ws: Workspace) => `session-ws:${this.selectedHostId}:${ws.id}`)
-                }
-              }
-            }
             .width('100%')
-            .alignItems(HorizontalAlign.Start)
+          } else {
+            this.targetSelectors()
           }
 
           // 3. Session Mode: Chat vs TUI
@@ -362,20 +396,14 @@ export struct NewAgentSessionSheet {
                     selected: this.mode === 'chat',
                     fullWidth: true,
                     onTap: () => {
-                      if (!this.canSelectedAgentUseChat()) {
-                        return;
-                      }
                       this.mode = 'chat';
-                      if (this.selectedAgentId === '__blank__') {
-                        this.selectedAgentId = this.store.defaultAgentForHost(this.selectedHostId);
-                      }
                       this.ensureValidSelectedAgent();
                     }
                   })
                 }
                 .layoutWeight(1)
-                .enabled(this.canSelectedAgentUseChat())
-                .opacity(this.canSelectedAgentUseChat() ? 1 : 0.45)
+                .enabled(this.chatAgentsForHost().length > 0)
+                .opacity(this.chatAgentsForHost().length > 0 ? 1 : 0.45)
 
                 Column() {
                   OrcaFilterChip({
@@ -395,8 +423,8 @@ export struct NewAgentSessionSheet {
               Text(
                 this.mode === 'chat'
                   ? t('home.createSession.selectAgentChat')
-                  : ((!this.canSelectedAgentUseChat() && this.selectedAgentId !== '__blank__')
-                    ? t('home.createSession.tuiOnlyHint')
+                  : ((this.chatAgentsForHost().length === 0)
+                    ? t('home.createSession.chatUnavailable')
                     : t('home.createSession.selectAgentTui'))
               )
                 .fontSize($r('app.float.orca_meta_size'))
@@ -410,9 +438,6 @@ export struct NewAgentSessionSheet {
                     selected: this.selectedAgentId === agentId,
                     onTap: () => {
                       this.selectedAgentId = agentId;
-                      if (this.mode === 'chat' && !this.canSelectedAgentUseChat()) {
-                        this.mode = 'terminal';
-                      }
                     }
                   })
                 }, (agentId: string) => `session-agent:${this.mode}:${agentId}`)

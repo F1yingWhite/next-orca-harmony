@@ -204,6 +204,9 @@
       "recentWorkspaces": "Recent Workspaces"
     },
     "createSession": {
+      "emptyTitle": "New session",
+      "emptyPrompt": "There are no open sessions in this workspace. Start one?",
+      "chatUnavailable": "No Chat agents are available on this device. Use TUI instead.",
       "title": "New Agent Session",
       "starting": "Starting…",
       "start": "Start",

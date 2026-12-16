@@ -90,10 +90,11 @@ import {
   orcaScrollBarWidth,
   safeBottomInset
 } from '../../ui/OrcaTheme';
+import { OrcaEdgeFadeBackdrop } from '../../ui/StatusViews';
 import { hostOfflineDiagnosticText } from '../hosts/host-device-actions';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
 import { LeaveDraftSheet } from '../composer/LeaveDraftSheet';
-import { ComposerQuote, formatQuotedPrompt, normalizeQuotedText } from '../composer/quote-reply';
+import { ComposerQuote, composerReceipt, formatQuotedPrompt, normalizeQuotedText } from '../composer/quote-state';
 import { ComposerBotMention, QuickSlashCommand, RichComposer } from '../composer/RichComposer';
 import { TerminalPane } from '../terminal/TerminalPane';
 import {
@@ -105,6 +106,7 @@ import {
 import {
   ChatEmptyStateView,
   ChatTimelineRowView,
+  ChatToolRunRowView,
   ChatTurnSummaryRowView,
   computeReplyActionRowIds
 } from './ChatTimelineRows';
@@ -228,6 +230,7 @@ export struct SessionScreen {
   @Local private searchResult: SessionFindResult | null = null;
   @Local private searchCurrentIndex: number = 0;
   @Local private keyboardHeightVp: number = 0;
+  @Local private chatBottomOverlayHeightVp: number = 96;
   @Local private linkChoiceSheetOpen: boolean = false;
   @Local private pendingExternalUrl: string = '';
   private searchSeq: number = 0;
@@ -263,8 +266,23 @@ export struct SessionScreen {
   }
 
   @Computed
+  private get activeBotCached(): HomeRow | null {
+    return this.resolvedActiveBot();
+  }
+
+  @Computed
+  private get canRewindCached(): boolean {
+    return this.canRewindChat();
+  }
+
+  @Computed
+  private get canForkCached(): boolean {
+    return this.canForkCurrentChat();
+  }
+
+  @Computed
   private get trackedSessionKey(): string {
-    const activeBot = this.resolvedActiveBot();
+    const activeBot = this.activeBotCached;
     return `${this.store.currentHost?.id ?? ''}|${this.store.selectedWorkspace}|${this.store.currentSession?.id ?? ''}|${this.store.currentSession?.providerId ?? ''}|${activeBot?.botId ?? ''}`;
   }
 
@@ -294,6 +312,7 @@ export struct SessionScreen {
   private phoneRows: number = 24;
   private terminalRevision: number = 0;
   private railTimer: number = -1;
+  private railRevision: number = 0;
   private resumeMutations: Map<string, string> = new Map();
   private composerSelStart: number = -1;
   private composerSelEnd: number = -1;
@@ -386,6 +405,7 @@ export struct SessionScreen {
   }
 
   aboutToDisappear(): void {
+    this.railRevision++;
     clearTimeout(this.railTimer);
     if (this.searchDebounceTimer >= 0) {
       clearTimeout(this.searchDebounceTimer);
@@ -470,16 +490,14 @@ export struct SessionScreen {
   private chatHeaderLuminousWashStops(): Array<[ResourceColor, number]> {
     if (this.isDarkTheme()) {
       return [
-        ['#2E3A7AF0', 0.0],
-        ['#1C5B8CFF', 0.28],
-        ['#0BFFFFFF', 0.56],
-        ['#00151515', 1.0]
+        ['#22FFFFFF', 0.0],
+        ['#0DFFFFFF', 0.44],
+        ['#00FFFFFF', 1.0]
       ];
     }
     return [
-      ['#263276F2', 0.0],
-      ['#164E8CFF', 0.32],
-      ['#08669FFF', 0.62],
+      ['#40FFFFFF', 0.0],
+      ['#18FFFFFF', 0.44],
       ['#00FFFFFF', 1.0]
     ];
   }
@@ -677,7 +695,9 @@ export struct SessionScreen {
     const rawIsTool = raw['lastAssistantMessageIsToolOutput'] ?? statusObj?.['lastAssistantMessageIsToolOutput'];
     const previewIsToolOutput = rawIsTool === true;
     const summaries: ChatStreamingRowSummary[] = [];
-    for (let i = 0; i < this.store.chat.length; i++) {
+    const total = this.store.chat.length;
+    const startIdx = Math.max(0, total - 12);
+    for (let i = startIdx; i < total; i++) {
       const r = this.store.chat[i];
       summaries.push({
         role: r.role,
@@ -1088,6 +1108,7 @@ export struct SessionScreen {
     }
     this.terminalRevision++;
     this.terminalPanelVisible = false;
+    this.railRevision++;
     clearTimeout(this.railTimer);
     this.store.stopChat();
     this.store.currentSession = null;
@@ -1446,11 +1467,22 @@ export struct SessionScreen {
     return typeof compPlat === 'string' ? (compPlat as string) : '';
   }
 
+  @Computed
+  private get railTarget(): string {
+    const session = this.store.currentSession;
+    if (!session?.terminal || this.store.chatMode || !this.isAppForeground || (!this.store.smartRail && !this.moreKeysOpen)) {
+      return '';
+    }
+    return this.trackedSessionKey + '|' + session.terminal;
+  }
+
+  @Monitor('railTarget')
   private scheduleRailRefresh(): void {
+    this.railRevision++;
     clearTimeout(this.railTimer);
     const session = this.store.currentSession;
     const hostId = this.store.currentHost?.id;
-    if (!session?.terminal || !hostId) {
+    if (!session?.terminal || !hostId || !this.railTarget) {
       return;
     }
     this.railTimer = setTimeout(() => {
@@ -1458,13 +1490,22 @@ export struct SessionScreen {
     }, 4000);
   }
 
+  private isRailTarget(session: SessionTab, hostId: string): boolean {
+    return this.store.currentHost?.id === hostId && this.store.currentSession?.id === session.id &&
+      this.store.currentSession?.terminal === session.terminal && this.railTarget.length > 0;
+  }
+
   private async refreshRail(session: SessionTab, hostId: string): Promise<void> {
+    const revision = this.railRevision;
     const client = this.transportClient(hostId);
-    if (!client || this.store.currentHost?.id !== hostId || this.store.currentSession?.terminal !== session.terminal) {
+    if (!client || !this.isRailTarget(session, hostId)) {
       return;
     }
     try {
       const tabs = await loadSessions(client, this.store.selectedWorkspace);
+      if (revision !== this.railRevision || !this.isRailTarget(session, hostId)) {
+        return;
+      }
       const latest = tabs.find((tab: SessionTab) => tab.terminal === session.terminal && tab.id === session.id);
       if (latest) {
         this.store.currentSession = latest;
@@ -1473,7 +1514,7 @@ export struct SessionScreen {
     } catch {
       // Ignore background rail poll failure
     }
-    if ((this.store.smartRail || this.moreKeysOpen) && this.store.currentSession?.terminal === session.terminal) {
+    if (revision === this.railRevision && this.isRailTarget(session, hostId)) {
       this.scheduleRailRefresh();
     }
   }
@@ -2407,6 +2448,9 @@ export struct SessionScreen {
   private async handleComposerSend(text: string, picked: PickedAttachment[], enter: boolean): Promise<void> {
     const hostId = this.store.currentHost?.id ?? '';
     const session = this.store.currentSession;
+    const sessionKey = this.trackedSessionKey;
+    const quote = this.pendingQuote;
+    let prompt = text;
     const isStructuredChat = Boolean(this.store.chatMode && session && !session.terminal && session.providerId);
     if (isStructuredChat && session && hostId) {
       const compactMatch = /^\/compact(?:\s+([\s\S]*))?$/i.exec(text.trim());
@@ -2443,6 +2487,9 @@ export struct SessionScreen {
           this.store.chatFence,
           parsed.mode
         );
+        if (sessionKey !== this.trackedSessionKey) {
+          return;
+        }
         if (switchResult.status !== 'accepted') {
           const notice = switchResult.status === 'unconfirmed'
             ? (isZh ? '未能确认模式切换，消息未发送。' : 'Could not confirm mode switch; message was not sent.')
@@ -2471,23 +2518,29 @@ export struct SessionScreen {
           return;
         }
 
-        const finalPrompt = this.pendingQuote
-          ? formatQuotedPrompt(this.pendingQuote, parsed.prompt)
-          : parsed.prompt;
-        const outcome = await this.store.sendText(finalPrompt, enter, picked);
-        if (outcome === 'accepted') {
-          this.pendingQuote = null;
-          this.store.updateDraft('');
-          this.persistDraftAttachments([]);
-        }
-        return;
+        prompt = parsed.prompt;
       }
     }
 
-    const finalText = this.pendingQuote ? formatQuotedPrompt(this.pendingQuote, text) : text;
+    const finalText = quote ? formatQuotedPrompt(quote, prompt) : prompt;
     const outcome = await this.store.sendText(finalText, enter, picked);
-    if (outcome === 'accepted') {
+    const receipt = composerReceipt(
+      outcome === 'accepted',
+      sessionKey === this.trackedSessionKey,
+      this.pendingQuote === quote,
+      finalText !== text,
+      this.store.draft === text
+    );
+    if (!receipt.accepted) {
+      return;
+    }
+    if (receipt.clearQuote) {
       this.pendingQuote = null;
+    }
+    if (receipt.clearDraft) {
+      this.store.updateDraft('');
+    }
+    if (this.attachments === picked) {
       this.persistDraftAttachments([]);
     }
   }
@@ -3155,25 +3208,13 @@ export struct SessionScreen {
 
   @Builder
   private chatHeaderFadingBackdrop() {
-    Stack({ alignContent: Alignment.Top }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .linearGradient({
-          direction: GradientDirection.Bottom,
-          colors: this.chatHeaderCanvasFadeStops()
-        })
-      Column()
-        .width('100%')
-        .height('100%')
-        .linearGradient({
-          direction: GradientDirection.Bottom,
-          colors: this.chatHeaderLuminousWashStops()
-        })
-    }
-    .width('100%')
-    .height(this.chatHeaderHeightVp() + 24)
-    .hitTestBehavior(HitTestMode.None)
+    OrcaEdgeFadeBackdrop({
+      edge: 'top',
+      tone: 'chat',
+      heightVp: this.chatHeaderHeightVp() + 26,
+      blurHeightVp: this.chatHeaderHeightVp(),
+      luminousWash: true
+    })
   }
 
   @Builder
@@ -3460,6 +3501,7 @@ export struct SessionScreen {
               terminalTheme: this.store.currentSession.terminalTheme,
               splitSession: this.currentSplitSession(),
               splitLayout: this.store.splitLayout,
+              agentId: this.store.currentSession.keyProfile,
               smartKeys: this.store.currentSession.keys,
               customKeys: this.store.customTerminalKeys,
               showSmartRail: this.store.smartRail,
@@ -3502,9 +3544,6 @@ export struct SessionScreen {
               onOpenLink: (url: string) => this.openExternalUrlByPreference(url),
               onMoreKeysToggle: (open: boolean) => {
                 this.moreKeysOpen = open;
-                if (open && !this.store.smartRail) {
-                  this.scheduleRailRefresh();
-                }
               },
               onHapticTap: () => {
                 this.store.kits?.haptics.impact('selection');
@@ -3522,29 +3561,29 @@ export struct SessionScreen {
               })
           }
           if (this.store.chatMode || (!this.store.currentSession?.terminal && this.store.sessionOpening)) {
-            Column() {
+            Stack({ alignContent: Alignment.Bottom }) {
               if (this.store.chat.length === 0) {
-              Column() {
-                ChatEmptyStateView({
-                  activeBot: this.resolvedActiveBot(),
-                  sessionTitle: this.store.currentSession?.title ?? '',
-                  sessionAgent: this.store.currentSession?.agent ?? '',
-                  sessionOpening: this.store.sessionOpening,
-                  chatFence: this.store.chatFence,
-                  breakpoint: this.currentBreakpoint()
-                })
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .padding({ top: this.chatHeaderHeightVp() })
-            } else {
-              Stack({ alignContent: Alignment.BottomEnd }) {
-                List({
-                  space: this.store.settingsState.chatLineSpacing === 'compact'
-                    ? OrcaSpacing.XS
-                    : (this.store.settingsState.chatLineSpacing === 'relaxed' ? OrcaSpacing.SM : OrcaSpacing.XSM),
-                  scroller: this.chatScroll
-                }) {
+                Column() {
+                  ChatEmptyStateView({
+                    activeBot: this.resolvedActiveBot(),
+                    sessionTitle: this.store.currentSession?.title ?? '',
+                    sessionAgent: this.store.currentSession?.agent ?? '',
+                    sessionOpening: this.store.sessionOpening,
+                    chatFence: this.store.chatFence,
+                    breakpoint: this.currentBreakpoint()
+                  })
+                }
+                .width('100%')
+                .height('100%')
+                .padding({ top: this.chatHeaderHeightVp(), bottom: this.chatBottomOverlayHeightVp })
+              } else {
+                Stack({ alignContent: Alignment.BottomEnd }) {
+                  List({
+                    space: this.store.settingsState.chatLineSpacing === 'compact'
+                      ? OrcaSpacing.XS
+                      : (this.store.settingsState.chatLineSpacing === 'relaxed' ? OrcaSpacing.SM : OrcaSpacing.XSM),
+                    scroller: this.chatScroll
+                  }) {
                   if (this.store.chatHasOlder) {
                     ListItem() {
                       Row() {
@@ -3582,17 +3621,33 @@ export struct SessionScreen {
                           intermediateStepCount: entry.intermediateStepCount,
                           breakpoint: this.currentBreakpoint(),
                           isFirstUnread: entry.isFirstUnread,
-                          activeBot: this.resolvedActiveBot(),
+                          activeBot: this.activeBotCached,
                           sessionAgent: this.store.currentSession?.agent ?? '',
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
                           onToggle: () => this.toggleTurnExpanded(entry.turnKey)
                         })
+                      } else if (entry.kind === 'toolRun' && entry.tools && entry.tools.length > 0) {
+                        ChatToolRunRowView({
+                          runKey: entry.entryKey,
+                          tools: entry.tools,
+                          live: entry.toolRunLive === true,
+                          breakpoint: this.currentBreakpoint(),
+                          compactWidth: this.paneCompact,
+                          isFirstUnread: entry.isFirstUnread,
+                          activeBot: this.activeBotCached,
+                          sessionAgent: this.store.currentSession?.agent ?? '',
+                          showSenderHeader: entry.showSenderHeader,
+                          isContinuation: entry.isContinuation,
+                          isZh: this.isZhLanguage(),
+                          maskText: (text: string) => this.store.maskText(text),
+                          onQuoteReply: (quote: ComposerQuote) => this.handleQuoteReply(quote)
+                        })
                       } else if (entry.row) {
                         ChatTimelineRowView({
                           row: entry.row,
                           isDark: this.isDarkTheme(),
-                          activeBot: this.resolvedActiveBot(),
+                          activeBot: this.activeBotCached,
                           sessionAgent: this.store.currentSession?.agent ?? '',
                           breakpoint: this.currentBreakpoint(),
                           isFirstUnread: entry.isFirstUnread,
@@ -3603,8 +3658,8 @@ export struct SessionScreen {
                           compactWidth: this.paneCompact,
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
-                          canRewind: this.canRewindChat(),
-                          canForkChat: this.canForkCurrentChat(),
+                          canRewind: this.canRewindCached,
+                          canForkChat: this.canForkCached,
                           isSearchMatch: Boolean(
                             this.searchBarOpen &&
                             this.searchResult?.match?.itemId &&
@@ -3632,6 +3687,14 @@ export struct SessionScreen {
                     if (entry.kind === 'turnSummary') {
                       return `${timelineEntryKey(entry, idx)}:${entry.expanded ? 1 : 0}:${entry.durationMs}:${entry.toolCount}:${entry.intermediateStepCount}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}`;
                     }
+                    if (entry.kind === 'toolRun') {
+                      const tools = entry.tools ?? [];
+                      const lastTool = tools.length > 0 ? tools[tools.length - 1] : null;
+                      const lastSig = lastTool
+                        ? `${lastTool.callId}:${lastTool.state}:${lastTool.isError ? 1 : 0}:${lastTool.summary.length}:${lastTool.output.length}`
+                        : '';
+                      return `${timelineEntryKey(entry, idx)}:${tools.length}:${entry.toolRunLive ? 1 : 0}:${lastSig}:${entry.isFirstUnread ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${this.paneCompact ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}`;
+                    }
                     const replyActionBit =
                       entry.row && this.replyActionRowIds.has(entry.row.id)
                         ? 1
@@ -3641,7 +3704,7 @@ export struct SessionScreen {
                         ? 1
                         : 0;
                     const contentSig = entry.row ? this.chatRowContentSignature(entry.row) : '';
-                    return `${timelineEntryKey(entry, idx)}:${contentSig}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.paneCompact ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${searchMatchBit}:${this.canRewindChat() ? 1 : 0}:${this.canForkCurrentChat() ? 1 : 0}:${this.store.settingsState.chatTextSize}:${this.store.settingsState.chatFontStyle}:${this.store.settingsState.chatLineSpacing}`;
+                    return `${timelineEntryKey(entry, idx)}:${contentSig}:${entry.hideInlineWorkParts ? 1 : 0}:${entry.suppressInlineWorkSummary ? 1 : 0}:${entry.isFirstUnread ? 1 : 0}:${this.store.demoModeEnabled ? 1 : 0}:${replyActionBit}:${this.paneCompact ? 1 : 0}:${entry.showSenderHeader ? 1 : 0}:${entry.isContinuation ? 1 : 0}:${searchMatchBit}:${this.canRewindCached ? 1 : 0}:${this.canForkCached ? 1 : 0}:${this.store.settingsState.chatTextSize}:${this.store.settingsState.chatFontStyle}:${this.store.settingsState.chatLineSpacing}`;
                   })
                 }
                 .width('100%')
@@ -3649,10 +3712,11 @@ export struct SessionScreen {
                 .cachedCount(8)
                 .scrollBar(orcaScrollBarState(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
                 .scrollBarWidth(orcaScrollBarWidth(getWindowMetrics().windowBreakpoint, getWindowMetrics().is2in1))
-                .fadingEdge(true)
+                .fadingEdge(false)
                 .contentStartOffset(this.chatListTopInsetVp())
-                .contentEndOffset(16)
+                .contentEndOffset(this.chatBottomOverlayHeightVp + 14)
                 .edgeEffect(EdgeEffect.Spring)
+                .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
                 .onAppear(() => {
                   if (this.chatSource.totalCount() === 0 && this.store.chat.length > 0) {
                     this.syncChatSource();
@@ -3708,7 +3772,7 @@ export struct SessionScreen {
                   }
                   .height(36)
                   .padding({ left: 14, right: 14 })
-                  .margin({ right: OrcaSpacing.LG, bottom: OrcaSpacing.MD })
+                  .margin({ right: OrcaSpacing.LG, bottom: this.chatBottomOverlayHeightVp + OrcaSpacing.SM })
                   .attributeModifier(orcaImmersiveSurface('pill', true, 'pill'))
                   .responseRegion({ x: -4, y: -6, width: '115%', height: OrcaTouch.MIN_TARGET })
                   .stateEffect(false)
@@ -3728,10 +3792,11 @@ export struct SessionScreen {
                 }
               }
               .width('100%')
-              .layoutWeight(1)
+              .height('100%')
               .backgroundColor($r('app.color.orca_chat_canvas'))
             }
 
+            Column() {
             if (this.isStreamingBannerVisible()) {
               Row({ space: OrcaSpacing.XSM }) {
                 OrcaActivityGlyph({
@@ -4080,16 +4145,26 @@ export struct SessionScreen {
             .width('100%')
             .alignItems(HorizontalAlign.Center)
             .padding({ bottom: this.keyboardHeightVp > 0 ? 0 : getWindowMetrics().navIndicatorHeightVp })
-            .backgroundColor($r('app.color.orca_chat_canvas'))
+            .backgroundColor(Color.Transparent)
             .bindSheet(
               this.filePreviewOpen!!,
               this.chatFilePreviewSheetBuilder(),
               orcaSheetOptions(getWindowMetrics().windowBreakpoint, SheetSize.LARGE)
             )
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+              .onAreaChange((_old: Area, nextArea: Area) => {
+                const measured = Math.round(Number(nextArea.height) / 4) * 4;
+                if (measured > 40 && measured !== this.chatBottomOverlayHeightVp) {
+                  this.chatBottomOverlayHeightVp = measured;
+                }
+              })
             }
             .width('100%')
             .height('100%')
             .backgroundColor($r('app.color.orca_chat_canvas'))
+            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           }
         }
         .layoutWeight(1)

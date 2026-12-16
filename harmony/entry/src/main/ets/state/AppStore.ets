@@ -2779,14 +2779,15 @@ export class AppStore {
     hostId: string,
     workspaceId: string,
     pane: string = '',
-    executionHost?: string
+    executionHost?: string,
+    onEmpty?: (workspace: Workspace) => void
   ): Promise<boolean> {
     const host = this.hosts.find((h: PairedHost) => h.id === hostId);
     if (!host) {
       return false;
     }
     await this.openHost(host);
-    return await this.openCardPane(workspaceId, pane, executionHost);
+    return this.currentHost?.id === hostId && await this.openCardPane(workspaceId, pane, executionHost, onEmpty);
   }
 
   async setWorkspacePinned(
@@ -2849,8 +2850,13 @@ export class AppStore {
   // -------------------------------------------------------------------------
   // Session & Chat delegation
   // -------------------------------------------------------------------------
-  async openCardPane(workspaceId: string, pane: string, executionHost?: string): Promise<boolean> {
-    return await this.sessionStore.openCardPane(workspaceId, pane, executionHost);
+  async openCardPane(
+    workspaceId: string,
+    pane: string,
+    executionHost?: string,
+    onEmpty?: (workspace: Workspace) => void
+  ): Promise<boolean> {
+    return await this.sessionStore.openCardPane(workspaceId, pane, executionHost, onEmpty);
   }
 
   async openCatalogRow(row: HomeRow): Promise<boolean> {
