@@ -517,11 +517,25 @@ export struct SessionScreen {
     }
     const rawIsTool = raw['lastAssistantMessageIsToolOutput'] ?? statusObj?.['lastAssistantMessageIsToolOutput'];
     const previewIsToolOutput = rawIsTool === true;
+    const working = this.activeLiveState() === 'working';
+    if (!working || previewIsToolOutput) {
+      return '';
+    }
+    const chat = this.store.chat;
+    let startIdx = 0;
+    for (let i = chat.length - 1; i >= 0; i--) {
+      const r = chat[i];
+      if (!r || r.pending) {
+        continue;
+      }
+      if (r.role === 'user' || (r.role === 'assistant' && r.text.trim().length > 0)) {
+        startIdx = i;
+        break;
+      }
+    }
     const summaries: ChatStreamingRowSummary[] = [];
-    const total = this.store.chat.length;
-    const startIdx = Math.max(0, total - 12);
-    for (let i = startIdx; i < total; i++) {
-      const r = this.store.chat[i];
+    for (let i = startIdx; i < chat.length; i++) {
+      const r = chat[i];
       summaries.push({
         role: r.role,
         text: r.text,
@@ -532,7 +546,7 @@ export struct SessionScreen {
     return deriveChatStreamingPreview(
       summaries,
       previewText,
-      this.activeLiveState() === 'working',
+      working,
       previewIsToolOutput
     );
   }
