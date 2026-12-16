@@ -118,6 +118,33 @@ export interface ChatBackgroundTaskItem {
   summary: string;
   error: string;
   outputFile: string;
+  startedAt?: number;
+  settledAt?: number;
+}
+
+export function isBackgroundTaskActive(state: string): boolean {
+  const normalized = state.trim().toLowerCase();
+  return (
+    normalized === 'working' ||
+    normalized === 'running' ||
+    normalized === 'starting' ||
+    normalized === 'pending' ||
+    normalized === 'in_progress' ||
+    normalized === 'queued'
+  );
+}
+
+export function isBackgroundTaskFailed(state: string): boolean {
+  const normalized = state.trim().toLowerCase();
+  return (
+    normalized === 'failed' ||
+    normalized === 'error' ||
+    normalized === 'blocked' ||
+    normalized === 'cancelled' ||
+    normalized === 'canceled' ||
+    normalized === 'terminated' ||
+    normalized === 'killed'
+  );
 }
 
 export interface ChatAgentSenderInfo {
@@ -344,6 +371,14 @@ function parseSubagentEntry(entry: Record<string, Object>): ChatSubagentEntry {
 }
 
 function parseBackgroundTaskBlock(block: Record<string, Object>): ChatBackgroundTaskItem {
+  const rawStartedAt = block['startedAt'];
+  const rawSettledAt = block['settledAt'];
+  const startedAt = typeof rawStartedAt === 'number' && Number.isFinite(rawStartedAt) && rawStartedAt > 0
+    ? rawStartedAt
+    : undefined;
+  const settledAt = typeof rawSettledAt === 'number' && Number.isFinite(rawSettledAt) && rawSettledAt > 0
+    ? rawSettledAt
+    : undefined;
   return {
     taskId: typeof block['taskId'] === 'string' ? (block['taskId'] as string) : '',
     kind: typeof block['kind'] === 'string' ? (block['kind'] as string) : 'task',
@@ -351,7 +386,9 @@ function parseBackgroundTaskBlock(block: Record<string, Object>): ChatBackground
     state: typeof block['state'] === 'string' ? (block['state'] as string) : 'completed',
     summary: typeof block['summary'] === 'string' ? (block['summary'] as string) : '',
     error: typeof block['error'] === 'string' ? (block['error'] as string) : '',
-    outputFile: typeof block['outputFile'] === 'string' ? (block['outputFile'] as string) : ''
+    outputFile: typeof block['outputFile'] === 'string' ? (block['outputFile'] as string) : '',
+    startedAt: startedAt,
+    settledAt: settledAt
   };
 }
 

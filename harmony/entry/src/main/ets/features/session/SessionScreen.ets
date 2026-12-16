@@ -3,6 +3,7 @@ import { ConfigurationConstant } from '@kit.AbilityKit';
 import { loadSessions, SessionTab, Workspace } from '../../application/agent-catalog-service';
 import { DesktopSpeechService } from '../../application/desktop-speech-service';
 import {
+  ChatBackgroundTaskItem,
   ChatRow,
   clearCachedSessionQuestions,
   getCachedSessionQuestions
@@ -126,6 +127,10 @@ import {
   timelineEntryKey,
   toggleExpandedTurnKey
 } from './chat-turn-collapse';
+import {
+  DockedBackgroundTasksView,
+  resolveDockedBackgroundTasks
+} from './DockedBackgroundTasksView';
 import {
   DockedChatTaskListView,
   resolveDockedChatTaskList
@@ -265,6 +270,11 @@ export struct SessionScreen {
   @Computed
   private get dockedTaskList(): NormalizedChatTaskList | null {
     return resolveDockedChatTaskList(this.store.chat);
+  }
+
+  @Computed
+  private get dockedBackgroundTasks(): ChatBackgroundTaskItem[] {
+    return resolveDockedBackgroundTasks(this.store.chat);
   }
 
   @Computed
@@ -4142,6 +4152,20 @@ export struct SessionScreen {
               .constraintSize({ maxWidth: contentMaxWidth(this.currentBreakpoint()) })
               .padding({ left: OrcaSpacing.LG, right: OrcaSpacing.LG, top: 2, bottom: 4 })
               .alignItems(VerticalAlign.Center)
+            }
+
+            if (this.dockedBackgroundTasks.length > 0 && !this.store.sessionOpening) {
+              Column() {
+                DockedBackgroundTasksView({
+                  tasks: this.dockedBackgroundTasks,
+                  conversationKey: this.currentChatKey(),
+                  isZh: this.isZhLanguage(),
+                  maskText: (raw: string) => this.store.maskText(raw)
+                })
+              }
+              .width('100%')
+              .constraintSize({ maxWidth: contentMaxWidth(this.currentBreakpoint()) })
+              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.XS, bottom: OrcaSpacing.XS })
             }
 
             if (this.dockedTaskList !== null && !this.store.sessionOpening) {

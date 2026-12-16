@@ -9,7 +9,9 @@ import {
   ChatRow,
   ChatSubagentEntry,
   ChatToolCategory,
-  ChatToolItem
+  ChatToolItem,
+  isBackgroundTaskActive,
+  isBackgroundTaskFailed
 } from '../../application/chat-transcript';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { resolveAgentIcon } from '../../mobile/agent-icons';
@@ -51,6 +53,108 @@ import {
 } from './chat-turn-collapse';
 
 const TRANSCRIPT_CHEVRON_SIZE: number = 14;
+
+function collapseBgTaskSingleLine(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+function formatBgTaskKindLabel(kind: string, isZh: boolean): string {
+  const normalized = kind.trim().toLowerCase();
+  if (normalized === 'command' || normalized === 'shell' || normalized === 'bash') {
+    return isZh ? '后台命令' : 'Background command';
+  }
+  if (normalized === 'schedule' || normalized === 'timer' || normalized === 'cron') {
+    return isZh ? '定时任务' : 'Schedule';
+  }
+  return isZh ? '后台任务' : 'Background task';
+}
+
+function formatBgTaskStateLabel(state: string, isZh: boolean): string {
+  const normalized = state.trim().toLowerCase();
+  if (isBackgroundTaskActive(normalized)) {
+    return isZh ? '运行中' : 'Running';
+  }
+  if (
+    normalized === 'blocked' ||
+    normalized === 'terminated' ||
+    normalized === 'killed' ||
+    normalized === 'cancelled' ||
+    normalized === 'canceled'
+  ) {
+    return isZh ? '已中止' : 'Stopped';
+  }
+  if (isBackgroundTaskFailed(normalized)) {
+    return isZh ? '失败' : 'Failed';
+  }
+  return isZh ? '已完成' : 'Done';
+}
+
+function isRedundantBgStartText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return true;
+  }
+  return /^Started background (?:command|task)\b/i.test(trimmed);
+}
+
+function resolveBgTaskExtraDetail(task: ChatBackgroundTaskItem, fallbackText: string): string {
+  if (task.error.trim().length > 0) {
+    return task.error.trim();
+  }
+  if (task.summary.trim().length > 0) {
+    return task.summary.trim();
+  }
+  const trimmedFallback = fallbackText.trim();
+  if (
+    trimmedFallback.length > 0 &&
+    !isRedundantBgStartText(trimmedFallback) &&
+    trimmedFallback !== task.label.trim()
+  ) {
+    return trimmedFallback;
+  }
+  return '';
+}
+
+function isBgTaskExpandable(task: ChatBackgroundTaskItem, fallbackText: string): boolean {
+  const label = task.label.trim();
+  if (label.indexOf('\n') >= 0 || label.length > 42) {
+    return true;
+  }
+  if (task.outputFile.trim().length > 0) {
+    return true;
+  }
+  return resolveBgTaskExtraDetail(task, fallbackText).length > 0;
+}
+
+function extractFallbackBackgroundTasks(row: ChatRow): ChatBackgroundTaskItem[] {
+  if (row.backgroundTasks && row.backgroundTasks.length > 0) {
+    return row.backgroundTasks;
+  }
+  const trimmed = row.text.trim();
+  const match = /^Started background (command|task)\s+([\s\S]+)$/i.exec(trimmed);
+  if (!match) {
+    return [];
+  }
+  const kind = match[1].toLowerCase() === 'command' ? 'command' : 'task';
+  let label = match[2].trim();
+  if (
+    (label.startsWith('"') && label.endsWith('"')) ||
+    (label.startsWith("'") && label.endsWith("'"))
+  ) {
+    label = label.slice(1, -1).trim();
+  }
+  return [
+    {
+      taskId: row.id,
+      kind: kind,
+      label: label || trimmed,
+      state: 'completed',
+      summary: '',
+      error: '',
+      outputFile: ''
+    }
+  ];
+}
 
 function rowSpeaksAsAssistantReply(row: ChatRow): boolean {
   if (row.role !== 'assistant' || row.isQuietNothingToReport) {
@@ -1103,6 +1207,7 @@ export struct ChatTimelineRowView {
   @Local private expandedWorkTools: boolean = false;
   @Local private expandedToolKeys: string[] = [];
   @Local private expandedSubagentKeys: string[] = [];
+  @Local private expandedBgTaskKeys: string[] = [];
   private lastRowId: string = '';
 
   aboutToAppear(): void {
@@ -1118,6 +1223,7 @@ export struct ChatTimelineRowView {
       this.expandedWorkTools = false;
       this.expandedToolKeys = [];
       this.expandedSubagentKeys = [];
+      this.expandedBgTaskKeys = [];
     }
   }
 
@@ -1230,6 +1336,21 @@ export struct ChatTimelineRowView {
         this.expandedSubagentKeys = this.expandedSubagentKeys.filter((item: string) => item !== key);
       } else {
         this.expandedSubagentKeys = this.expandedSubagentKeys.concat(key);
+      }
+    });
+  }
+
+  private isBgTaskExpanded(key: string): boolean {
+    return this.expandedBgTaskKeys.includes(key);
+  }
+
+  private toggleBgTaskExpanded(key: string): void {
+    systemKits.haptics.impact('selection');
+    this.getUIContext().animateTo({ curve: curves.springMotion() }, () => {
+      if (this.expandedBgTaskKeys.includes(key)) {
+        this.expandedBgTaskKeys = this.expandedBgTaskKeys.filter((item: string) => item !== key);
+      } else {
+        this.expandedBgTaskKeys = this.expandedBgTaskKeys.concat(key);
       }
     });
   }
@@ -1856,55 +1977,126 @@ export struct ChatTimelineRowView {
   }
 
   @Builder
-  private backgroundTaskListView(tasks: ChatBackgroundTaskItem[]) {
+  private backgroundTaskListView(tasks: ChatBackgroundTaskItem[], rowId: string, fallbackText: string = '') {
     Column({ space: OrcaSpacing.XSM }) {
       ForEach(tasks, (task: ChatBackgroundTaskItem, idx: number) => {
-        Column({ space: OrcaSpacing.XS }) {
+        Column({ space: 0 }) {
           Row({ space: OrcaSpacing.SM }) {
-            if (task.state === 'running') {
+            if (isBackgroundTaskActive(task.state)) {
               OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
+            } else if (isBackgroundTaskFailed(task.state)) {
+              SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
+                .fontSize(OrcaIconSize.SM)
+                .fontColor([$r('app.color.orca_destructive')])
             } else {
               SymbolGlyph($r('sys.symbol.bolt_circle'))
                 .fontSize(OrcaIconSize.MD)
-                .fontColor([
-                  task.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_blue')
-                ])
+                .fontColor([$r('app.color.orca_blue')])
             }
-            Text(task.label)
-              .layoutWeight(1)
-              .fontSize($r('app.float.orca_footnote_size'))
+
+            Text(formatBgTaskKindLabel(task.kind, this.isZh))
+              .fontSize($r('app.float.orca_meta_size'))
               .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.orca_muted'))
+              .maxLines(1)
+
+            Text(this.masked(collapseBgTaskSingleLine(task.label)))
+              .layoutWeight(1)
+              .fontFamily(OrcaTypography.MONO_FAMILY)
+              .fontSize($r('app.float.orca_meta_size'))
               .fontColor($r('app.color.orca_foreground'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(task.state)
+
+            Text(formatBgTaskStateLabel(task.state, this.isZh))
               .fontSize($r('app.float.orca_badge_size'))
-              .fontColor(task.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_muted'))
+              .fontColor(
+                isBackgroundTaskFailed(task.state)
+                  ? $r('app.color.orca_destructive')
+                  : (isBackgroundTaskActive(task.state) ? $r('app.color.orca_blue') : $r('app.color.orca_muted'))
+              )
               .backgroundColor($r('app.color.orca_accent'))
               .borderRadius(OrcaRadius.PILL)
               .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+
+            if (isBgTaskExpandable(task, fallbackText)) {
+              SymbolGlyph(
+                $r(
+                  this.isBgTaskExpanded(`${rowId}:bg:${task.taskId || idx}`)
+                    ? 'sys.symbol.chevron_down'
+                    : 'sys.symbol.chevron_right'
+                )
+              )
+                .fontSize(TRANSCRIPT_CHEVRON_SIZE)
+                .fontColor([$r('app.color.orca_muted')])
+            }
           }
           .width('100%')
+          .constraintSize({ minHeight: 36 })
+          .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 6, bottom: 6 })
           .alignItems(VerticalAlign.Center)
 
-          if (task.error || task.summary) {
-            Text(this.masked(task.error || task.summary))
+          if (this.isBgTaskExpanded(`${rowId}:bg:${task.taskId || idx}`)) {
+            Divider()
+              .color($r('app.color.orca_border'))
+              .strokeWidth(0.5)
+              .margin({ left: OrcaSpacing.MD, right: OrcaSpacing.MD })
+
+            Scroll() {
+              Column({ space: OrcaSpacing.XS }) {
+                Text(this.masked(task.label))
+                  .width('100%')
+                  .fontFamily(OrcaTypography.MONO_FAMILY)
+                  .fontSize($r('app.float.orca_meta_size'))
+                  .lineHeight($r('app.float.orca_meta_line'))
+                  .fontColor($r('app.color.orca_foreground'))
+                  .copyOption(CopyOptions.LocalDevice)
+
+                if (resolveBgTaskExtraDetail(task, fallbackText).length > 0) {
+                  Text(this.masked(resolveBgTaskExtraDetail(task, fallbackText)))
+                    .width('100%')
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .lineHeight($r('app.float.orca_meta_line'))
+                    .fontColor(
+                      task.error || isBackgroundTaskFailed(task.state)
+                        ? $r('app.color.orca_destructive')
+                        : $r('app.color.orca_muted')
+                    )
+                    .copyOption(CopyOptions.LocalDevice)
+                }
+
+                if (task.outputFile.trim().length > 0) {
+                  Text(this.masked(task.outputFile.trim()))
+                    .width('100%')
+                    .fontFamily(OrcaTypography.MONO_FAMILY)
+                    .fontSize($r('app.float.orca_badge_size'))
+                    .fontColor($r('app.color.orca_muted'))
+                    .copyOption(CopyOptions.LocalDevice)
+                }
+              }
               .width('100%')
-              .fontSize($r('app.float.orca_meta_size'))
-              .fontColor(task.error ? $r('app.color.orca_destructive') : $r('app.color.orca_muted'))
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+              .alignItems(HorizontalAlign.Start)
+            }
+            .constraintSize({ maxHeight: 200 })
+            .scrollBar(BarState.Auto)
+            .width('100%')
           }
         }
         .width('100%')
-        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
         .backgroundColor($r('app.color.orca_panel'))
         .borderRadius(OrcaRadius.SURFACE)
         .border({
           width: 0.5,
-          color: task.state === 'failed' ? $r('app.color.orca_destructive') : $r('app.color.orca_border')
+          color: isBackgroundTaskFailed(task.state) ? $r('app.color.orca_destructive') : $r('app.color.orca_border')
         })
-      }, (task: ChatBackgroundTaskItem, idx: number) => `${task.taskId || idx}:${task.state}:${task.summary.length}`)
+        .clip(true)
+        .onClick(() => {
+          if (isBgTaskExpandable(task, fallbackText)) {
+            this.toggleBgTaskExpanded(`${rowId}:bg:${task.taskId || idx}`);
+          }
+        })
+      }, (task: ChatBackgroundTaskItem, idx: number) => `${rowId}:bg:${task.taskId || idx}:${task.state}:${task.summary.length}:${task.error.length}`)
     }
     .width('100%')
   }
@@ -2360,6 +2552,12 @@ export struct ChatTimelineRowView {
       .borderRadius(OrcaRadius.CARD)
       .border({ width: 0.5, color: $r('app.color.orca_blue') })
       .alignItems(HorizontalAlign.Start)
+    } else if (extractFallbackBackgroundTasks(row).length > 0) {
+      this.backgroundTaskListView(
+        extractFallbackBackgroundTasks(row),
+        row.id,
+        row.backgroundTasks && row.backgroundTasks.length > 0 ? row.text : ''
+      )
     } else {
       Row({ space: OrcaSpacing.SM }) {
         SymbolGlyph(systemCategorySymbol(row))
@@ -2449,7 +2647,7 @@ export struct ChatTimelineRowView {
         }
 
         if (!this.hideInlineWorkParts && row.backgroundTasks && row.backgroundTasks.length > 0) {
-          this.backgroundTaskListView(row.backgroundTasks)
+          this.backgroundTaskListView(row.backgroundTasks, row.id, '')
         }
 
         if (row.isQuietNothingToReport) {

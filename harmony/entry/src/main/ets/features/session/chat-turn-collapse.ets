@@ -232,13 +232,6 @@ function isRowRunning(row: ChatRow): boolean {
       }
     }
   }
-  if (row.backgroundTasks) {
-    for (let i = 0; i < row.backgroundTasks.length; i++) {
-      if (row.backgroundTasks[i].state === 'running') {
-        return true;
-      }
-    }
-  }
   return false;
 }
 
@@ -254,7 +247,12 @@ function findFinalConclusionIndex(groupRows: ChatRow[], isBotSession: boolean): 
     return -1;
   }
   for (let j = candidateIdx + 1; j < groupRows.length; j++) {
-    if (rowHasRenderableWork(groupRows[j], isBotSession)) {
+    const trailing = groupRows[j];
+    // Background task lifecycle notices arriving after the final reply don't invalidate the conclusion.
+    if (trailing.role === 'system' && trailing.backgroundTasks && trailing.backgroundTasks.length > 0) {
+      continue;
+    }
+    if (rowHasRenderableWork(trailing, isBotSession)) {
       return -1;
     }
   }
