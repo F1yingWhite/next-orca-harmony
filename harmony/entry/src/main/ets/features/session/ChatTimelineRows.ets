@@ -730,31 +730,22 @@ function toolRunClause(category: ChatToolCategory, count: number, live: boolean,
 }
 
 function formatToolRunSentence(tools: readonly ChatToolItem[], live: boolean, isZh: boolean): string {
-  const order: ChatToolCategory[] = [
-    'terminal',
-    'fileChange',
-    'read',
-    'search',
-    'listFiles',
-    'webSearch',
-    'browser',
-    'mcpToolCall',
-    'subAgentActivity',
-    'todoList',
-    'other'
-  ];
+  const seenOrder: ChatToolCategory[] = [];
   const counts: Map<ChatToolCategory, number> = new Map();
   for (let i = 0; i < tools.length; i++) {
     const cat = tools[i].category;
+    if (!counts.has(cat)) {
+      seenOrder.push(cat);
+    }
     counts.set(cat, (counts.get(cat) ?? 0) + 1);
   }
   const clauses: string[] = [];
-  for (let i = 0; i < order.length; i++) {
-    const cat = order[i];
+  for (let i = 0; i < seenOrder.length; i++) {
+    const cat = seenOrder[i];
     const count = counts.get(cat) ?? 0;
     if (count > 0) {
       clauses.push(toolRunClause(cat, count, live && clauses.length === 0, isZh));
-      if (clauses.length >= 2) {
+      if (clauses.length >= 4) {
         break;
       }
     }
@@ -765,7 +756,14 @@ function formatToolRunSentence(tools: readonly ChatToolItem[], live: boolean, is
   if (clauses.length === 1) {
     return clauses[0];
   }
-  return isZh ? `${clauses[0]}，${clauses[1]}` : `${clauses[0]} and ${clauses[1]}`;
+  if (isZh) {
+    return clauses.join('、');
+  }
+  if (clauses.length === 2) {
+    return `${clauses[0]} and ${clauses[1]}`;
+  }
+  const head = clauses.slice(0, clauses.length - 1).join(', ');
+  return `${head}, and ${clauses[clauses.length - 1]}`;
 }
 
 function primaryToolRunCategory(tools: readonly ChatToolItem[]): ChatToolCategory {
@@ -812,12 +810,14 @@ function latestToolPreview(tools: readonly ChatToolItem[]): string {
 export struct ChatToolRunCardView {
   @Param runKey: string = '';
   @Param tools: ChatToolItem[] = [];
+  @Param thoughts: string[] = [];
   @Param live: boolean = false;
   @Param isZh: boolean = false;
   @Param maskText: (text: string) => string = (text: string) => text;
   @Event onQuoteReply: (quote: ComposerQuote) => void = () => {};
 
   @Local private expanded: boolean = false;
+  @Local private expandedThoughts: boolean = false;
   @Local private expandedToolKeys: string[] = [];
 
   aboutToAppear(): void {
@@ -862,6 +862,24 @@ export struct ChatToolRunCardView {
     return this.maskText(latestToolPreview(this.tools));
   }
 
+  private memberSummaryText(tool: ChatToolItem): string {
+    const compact = compactToolSummaryText(tool);
+    if (compact.length > 0) {
+      return compact;
+    }
+    if (tool.taskList && tool.taskList.tasks.length > 0) {
+      return `${tool.taskList.completedCount}/${tool.taskList.tasks.length}`;
+    }
+    return '';
+  }
+
+  private memberHasDetail(tool: ChatToolItem): boolean {
+    if (tool.inputDetail || tool.output) {
+      return true;
+    }
+    return Boolean(tool.taskList && tool.taskList.tasks.length > 0);
+  }
+
   @Builder
   private memberToolLine(tool: ChatToolItem, idx: number) {
     Column({ space: OrcaSpacing.XSM }) {
@@ -886,8 +904,8 @@ export struct ChatToolRunCardView {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-        if (compactToolSummaryText(tool).length > 0) {
-          Text(this.maskText(compactToolSummaryText(tool)))
+        if (this.memberSummaryText(tool).length > 0) {
+          Text(this.maskText(this.memberSummaryText(tool)))
             .layoutWeight(1)
             .fontFamily(OrcaTypography.MONO_FAMILY)
             .fontSize($r('app.float.orca_meta_size'))
@@ -910,7 +928,7 @@ export struct ChatToolRunCardView {
             .fontColor($r('app.color.orca_muted'))
         }
 
-        if (tool.inputDetail || tool.output) {
+        if (this.memberHasDetail(tool)) {
           SymbolGlyph(
             $r(
               this.isItemExpanded(this.itemKey(tool, idx))
@@ -926,8 +944,47 @@ export struct ChatToolRunCardView {
       .constraintSize({ minHeight: 30 })
       .alignItems(VerticalAlign.Center)
 
-      if (this.isItemExpanded(this.itemKey(tool, idx)) && (tool.inputDetail || tool.output)) {
+      if (this.isItemExpanded(this.itemKey(tool, idx)) && this.memberHasDetail(tool)) {
         Column({ space: OrcaSpacing.SM }) {
+          if (tool.taskList && tool.taskList.tasks.length > 0) {
+            Column({ space: OrcaSpacing.XS }) {
+              ForEach(tool.taskList.tasks, (taskItem: NormalizedChatTask, taskIdx: number) => {
+                Row({ space: OrcaSpacing.XS }) {
+                  SymbolGlyph(
+                    $r(
+                      taskItem.status === 'completed'
+                        ? 'sys.symbol.checkmark_circle_fill'
+                        : (taskItem.status === 'failed'
+                          ? 'sys.symbol.xmark_circle_fill'
+                          : 'sys.symbol.circle')
+                    )
+                  )
+                    .fontSize(OrcaIconSize.XS)
+                    .fontColor([
+                      taskItem.status === 'completed'
+                        ? $r('app.color.orca_green')
+                        : (taskItem.status === 'failed'
+                          ? $r('app.color.orca_destructive')
+                          : $r('app.color.orca_muted'))
+                    ])
+                  Text(this.maskText(taskItem.label))
+                    .layoutWeight(1)
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .lineHeight($r('app.float.orca_meta_line'))
+                    .fontColor(
+                      taskItem.status === 'completed'
+                        ? $r('app.color.orca_muted')
+                        : $r('app.color.orca_foreground')
+                    )
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Top)
+              }, (taskItem: NormalizedChatTask, taskIdx: number) => `${this.itemKey(tool, idx)}:tl:${taskIdx}:${taskItem.status}`)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+
           if (tool.inputDetail) {
             Column({ space: 3 }) {
               Text(t('session.screen.toolInput'))
@@ -1015,7 +1072,7 @@ export struct ChatToolRunCardView {
     })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
     .onClick(() => {
-      if (tool.inputDetail || tool.output) {
+      if (this.memberHasDetail(tool)) {
         this.toggleItemExpanded(this.itemKey(tool, idx));
       }
     })
@@ -1023,48 +1080,52 @@ export struct ChatToolRunCardView {
 
   build() {
     Column({ space: OrcaSpacing.XSM }) {
-      Row({ space: OrcaSpacing.SM }) {
-        if (this.isRunLive()) {
-          OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
-        } else {
-          SymbolGlyph(toolCategorySymbol(primaryToolRunCategory(this.tools)))
-            .fontSize(OrcaIconSize.SM)
-            .fontColor([this.failedCount() > 0 ? $r('app.color.orca_destructive') : $r('app.color.orca_muted')])
-        }
+      Column({ space: 2 }) {
+        Row({ space: OrcaSpacing.SM }) {
+          if (this.isRunLive()) {
+            OrcaActivityGlyph({ state: 'working', glyphSize: OrcaIconSize.SM })
+          } else {
+            SymbolGlyph(toolCategorySymbol(primaryToolRunCategory(this.tools)))
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([this.failedCount() > 0 ? $r('app.color.orca_destructive') : $r('app.color.orca_muted')])
+          }
 
-        Text(this.headerSentence())
-          .fontSize($r('app.float.orca_footnote_size'))
-          .lineHeight($r('app.float.orca_footnote_line'))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.isRunLive() ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
-          .flexShrink(0)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.headerSentence())
+            .layoutWeight(1)
+            .constraintSize({ minWidth: 0 })
+            .fontSize($r('app.float.orca_footnote_size'))
+            .lineHeight($r('app.float.orca_footnote_line'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.isRunLive() ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-        if (this.failedCount() > 0) {
-          Text(this.isZh ? `· ${this.failedCount()} 项失败` : `· ${this.failedCount()} failed`)
-            .fontSize($r('app.float.orca_meta_size'))
-            .fontColor($r('app.color.orca_destructive'))
-            .flexShrink(0)
-            .maxLines(1)
+          if (this.failedCount() > 0) {
+            Text(this.isZh ? `${this.failedCount()} 失败` : `${this.failedCount()} failed`)
+              .fontSize($r('app.float.orca_badge_size'))
+              .fontColor($r('app.color.orca_destructive'))
+              .flexShrink(0)
+              .maxLines(1)
+          }
+
+          SymbolGlyph(this.expanded ? OrcaIcons.CHEVRON_DOWN : OrcaIcons.CHEVRON_RIGHT)
+            .fontSize(TRANSCRIPT_CHEVRON_SIZE)
+            .fontColor([$r('app.color.orca_muted')])
         }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
 
         if (!this.expanded && this.latestPreview().length > 0) {
           Text(this.latestPreview())
-            .layoutWeight(1)
-            .constraintSize({ minWidth: 0 })
+            .width('100%')
+            .padding({ left: 22 })
             .fontFamily(OrcaTypography.MONO_FAMILY)
-            .fontSize($r('app.float.orca_meta_size'))
+            .fontSize($r('app.float.orca_badge_size'))
+            .lineHeight(16)
             .fontColor($r('app.color.orca_text_tertiary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-        } else {
-          Blank()
         }
-
-        SymbolGlyph(this.expanded ? OrcaIcons.CHEVRON_DOWN : OrcaIcons.CHEVRON_RIGHT)
-          .fontSize(TRANSCRIPT_CHEVRON_SIZE)
-          .fontColor([$r('app.color.orca_muted')])
       }
       .width('100%')
       .constraintSize({ minHeight: 34 })
@@ -1077,7 +1138,7 @@ export struct ChatToolRunCardView {
           ? $r('app.color.orca_destructive')
           : (this.expanded ? $r('app.color.orca_blue') : $r('app.color.orca_border'))
       })
-      .alignItems(VerticalAlign.Center)
+      .alignItems(HorizontalAlign.Start)
       .stateStyles({
         normal: { .backgroundColor($r('app.color.orca_panel')) },
         pressed: { .backgroundColor($r('app.color.orca_pressed')) }
@@ -1098,6 +1159,67 @@ export struct ChatToolRunCardView {
       if (this.expanded) {
         Scroll() {
           Column({ space: OrcaSpacing.XSM }) {
+            if (this.thoughts.length > 0) {
+              Column({ space: OrcaSpacing.XS }) {
+                Row({ space: OrcaSpacing.SM }) {
+                  SymbolGlyph($r('sys.symbol.lightbulb'))
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([this.expandedThoughts ? $r('app.color.orca_blue') : $r('app.color.orca_muted')])
+                  Text(
+                    this.isZh
+                      ? `思考过程 (${this.thoughts.length})`
+                      : `Thinking (${this.thoughts.length})`
+                  )
+                    .fontSize($r('app.float.orca_meta_size'))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.orca_muted'))
+                  if (!this.expandedThoughts) {
+                    Text(this.maskText(this.thoughts[this.thoughts.length - 1]).replace(/\s+/g, ' ').trim())
+                      .layoutWeight(1)
+                      .fontSize($r('app.float.orca_badge_size'))
+                      .fontColor($r('app.color.orca_text_tertiary'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  } else {
+                    Blank()
+                  }
+                  SymbolGlyph($r(this.expandedThoughts ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_right'))
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([$r('app.color.orca_muted')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 30 })
+                .alignItems(VerticalAlign.Center)
+
+                if (this.expandedThoughts) {
+                  Column({ space: OrcaSpacing.SM }) {
+                    ForEach(this.thoughts, (thought: string, tIdx: number) => {
+                      Text(this.maskText(thought))
+                        .width('100%')
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .lineHeight($r('app.float.orca_meta_line'))
+                        .fontColor($r('app.color.orca_muted'))
+                        .copyOption(CopyOptions.LocalDevice)
+                    }, (thought: string, tIdx: number) => `${this.runKey}:th:${tIdx}:${thought.length}`)
+                  }
+                  .width('100%')
+                  .padding({ top: OrcaSpacing.XS })
+                  .border({ width: { top: 0.5 }, color: $r('app.color.orca_border') })
+                }
+              }
+              .width('100%')
+              .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: 5, bottom: 5 })
+              .backgroundColor($r('app.color.orca_panel'))
+              .borderRadius(OrcaRadius.SURFACE)
+              .border({ width: 0.5, color: $r('app.color.orca_border') })
+              .onClick(() => {
+                systemKits.haptics.impact('selection');
+                this.getUIContext().animateTo({ curve: curves.springMotion() }, () => {
+                  this.expandedThoughts = !this.expandedThoughts;
+                });
+              })
+            }
+
             ForEach(this.tools, (tool: ChatToolItem, idx: number) => {
               this.memberToolLine(tool, idx)
             }, (tool: ChatToolItem, idx: number) => `${this.runKey}:${tool.callId || idx}:${tool.state}:${tool.isError ? 1 : 0}:${tool.output.length}:${tool.summary.length}`)
@@ -1108,7 +1230,7 @@ export struct ChatToolRunCardView {
         }
         .align(Alignment.TopStart)
         .width('100%')
-        .constraintSize({ maxHeight: this.expandedToolKeys.length > 0 ? 400 : 288 })
+        .constraintSize({ maxHeight: this.expandedToolKeys.length > 0 || this.expandedThoughts ? 400 : 288 })
         .scrollBar(BarState.Auto)
         .edgeEffect(EdgeEffect.Spring)
         .nestedScroll({
@@ -1126,6 +1248,7 @@ export struct ChatToolRunCardView {
 export struct ChatToolRunRowView {
   @Param runKey: string = '';
   @Param tools: ChatToolItem[] = [];
+  @Param thoughts: string[] = [];
   @Param live: boolean = false;
   @Param breakpoint: BreakpointType = 'sm';
   @Param compactWidth: boolean = false;
@@ -1150,6 +1273,7 @@ export struct ChatToolRunRowView {
         ChatToolRunCardView({
           runKey: this.runKey,
           tools: this.tools,
+          thoughts: this.thoughts,
           live: this.live,
           isZh: this.isZh,
           maskText: this.maskText,
@@ -2620,26 +2744,15 @@ export struct ChatTimelineRowView {
         }
 
         if (!this.hideInlineWorkParts && row.tools && row.tools.length > 0) {
-          if (this.inlineTaskListTools(row.tools).length > 0) {
-            Column({ space: OrcaSpacing.XSM }) {
-              ForEach(this.inlineTaskListTools(row.tools), (tool: ChatToolItem, toolIdx: number) => {
-                this.toolCallCardView(row.id, tool, toolIdx)
-              }, (tool: ChatToolItem, toolIdx: number) => this.toolRenderKey(row.id, tool, toolIdx))
-            }
-            .width('100%')
-          }
-
-          if (this.inlineRegularTools(row.tools).length > 0) {
-            ChatToolRunCardView({
-              runKey: `row:${row.id}`,
-              tools: this.inlineRegularTools(row.tools),
-              live: this.hasRunningTool(this.inlineRegularTools(row.tools)),
-              isZh: this.isZh,
-              maskText: (text: string) => this.masked(text),
-              onQuoteReply: (quote: ComposerQuote) => this.onQuoteReply(quote)
-            })
-              .margin({ top: OrcaSpacing.XS })
-          }
+          ChatToolRunCardView({
+            runKey: `row:${row.id}`,
+            tools: row.tools,
+            live: this.hasRunningTool(row.tools),
+            isZh: this.isZh,
+            maskText: (text: string) => this.masked(text),
+            onQuoteReply: (quote: ComposerQuote) => this.onQuoteReply(quote)
+          })
+            .margin({ top: OrcaSpacing.XS })
         }
 
         if (!this.hideInlineWorkParts && row.subagents && row.subagents.length > 0) {

@@ -3964,6 +3964,7 @@ export struct SessionScreen {
                         ChatToolRunRowView({
                           runKey: entry.entryKey,
                           tools: entry.tools,
+                          thoughts: entry.thoughts ?? [],
                           live: entry.toolRunLive === true,
                           breakpoint: this.currentBreakpoint(),
                           compactWidth: this.paneCompact,
