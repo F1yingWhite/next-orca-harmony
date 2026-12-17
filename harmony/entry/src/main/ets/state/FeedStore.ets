@@ -1263,8 +1263,10 @@ export class FeedStore {
               return;
             }
             try {
-              const client = this.service.clientForExecutionHost(item.hostId, item.row.executionHostId);
-              const workspaces = this.catalogStore.mergedHostWorkspaces(item.hostId);
+              const execHost = item.row.executionHostId ||
+                this.catalogStore.resolveExecutionHostForWorkspace(item.hostId, item.workspace);
+              const client = this.service.scopedClient(item.hostId, execHost);
+              const workspaces = this.catalogStore.mergedWorkspacesForHost(item.hostId);
               const hydrated = item.sourceKind === 'bot'
                 ? await hydrateBotFeedActionStrip(client, item, this.settingsState.language)
                 : await hydrateAgentFeedActionStrip(client, item, workspaces);
@@ -1374,7 +1376,9 @@ export class FeedStore {
     };
 
     try {
-      const client = this.service.clientForExecutionHost(item.hostId, item.row.executionHostId);
+      const execHost = item.row.executionHostId ||
+        this.catalogStore.resolveExecutionHostForWorkspace(item.hostId, item.workspace);
+      const client = this.service.scopedClient(item.hostId, execHost);
       const outcome = await executeFeedQuickActionOnClient(
         client,
         item,
@@ -1407,6 +1411,8 @@ export class FeedStore {
         if (host) {
           await this.hooks.openHost(host);
           this.catalogStore.selectedWorkspace = item.workspace;
+          this.catalogStore.selectedExecutionHost = item.row.executionHostId ||
+            this.catalogStore.resolveExecutionHostForWorkspace(host.id, item.workspace);
           this.bridge.openRoute({ kind: 'host', hostId: host.id });
           return true;
         }
@@ -1488,6 +1494,8 @@ export class FeedStore {
             botId: row.botId,
             hostId: row.hostId,
             desktopName: row.desktopName,
+            executionHost: row.executionHost,
+            executionHostId: row.executionHostId,
             title: row.title,
             detail: row.detail,
             workspace: row.workspace,

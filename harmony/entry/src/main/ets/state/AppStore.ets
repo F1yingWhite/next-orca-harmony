@@ -1046,6 +1046,12 @@ export class AppStore {
   set selectedWorkspace(value: string) {
     this.catalogStore.selectedWorkspace = value;
   }
+  get selectedExecutionHost(): string {
+    return this.catalogStore.selectedExecutionHost;
+  }
+  set selectedExecutionHost(value: string) {
+    this.catalogStore.selectedExecutionHost = value;
+  }
 
   get selectedExecutionHost(): string {
     return this.catalogStore.selectedExecutionHost;
@@ -1862,6 +1868,8 @@ export class AppStore {
           botId: row.botId,
           hostId: row.hostId,
           desktopName: row.desktopName,
+          executionHost: row.executionHost,
+          executionHostId: row.executionHostId,
           title: row.title,
           detail: row.detail,
           workspace: row.workspace,
@@ -1912,6 +1920,8 @@ export class AppStore {
           botId: row.botId,
           hostId: row.hostId,
           desktopName: row.desktopName,
+          executionHost: row.executionHost,
+          executionHostId: row.executionHostId,
           title: row.title,
           detail: row.detail,
           workspace: row.workspace,
@@ -3337,7 +3347,8 @@ export class AppStore {
       if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(cleanHostId)) {
         cancelled = true;
       } else if (this.service) {
-        const client = this.service.client(cleanHostId);
+        const execHost = this.catalogStore.resolveExecutionHostForWorkspace(cleanHostId, cleanWorktreeId);
+        const client = this.service.scopedClient(cleanHostId, execHost);
         if (client.isAuthenticated()) {
           const tabs = await loadSessions(client, cleanWorktreeId);
           const matched = tabs.find((tab: SessionTab) => tab.paneKey === cleanPaneKey);

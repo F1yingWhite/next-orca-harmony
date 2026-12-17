@@ -19,6 +19,7 @@ import {
   buildMergedWorkspaceHostInputs,
   HostDedupSource
 } from '../application/remote-host-dedup';
+import { pickWorkspaceExecutionHost } from '../application/relayed-route-extract';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
 import {
   createWorkspaceOnHost,
@@ -290,6 +291,67 @@ export class CatalogStore {
     return this.visibleCatalogs.get(hostId) ?? [];
   }
 
+  workspaceExecutionHost(workspace: Workspace | undefined): string {
+    if (!workspace) {
+      return '';
+    }
+    const execId = workspace.raw['executionHostId'];
+    if (typeof execId === 'string' && execId.startsWith('runtime:')) {
+      return execId;
+    }
+    const hostId = workspace.raw['hostId'];
+    if (typeof hostId === 'string' && hostId.startsWith('runtime:')) {
+      return hostId;
+    }
+    return '';
+  }
+
+  resolveExecutionHostForWorkspace(hostId: string, workspaceId: string): string {
+    if (!hostId || !workspaceId) {
+      return '';
+    }
+    const relayed = this.relayedWorkspacesByHost.get(hostId) ?? [];
+    for (let i = 0; i < relayed.length; i++) {
+      if (relayed[i].id === workspaceId) {
+        const execHost = this.workspaceExecutionHost(relayed[i]);
+        if (execHost) {
+          return execHost;
+        }
+      }
+    }
+    const local = this.hostCatalogs.get(hostId) ?? [];
+    for (let i = 0; i < local.length; i++) {
+      if (local[i].id === workspaceId) {
+        const execHost = this.workspaceExecutionHost(local[i]);
+        if (execHost) {
+          return execHost;
+        }
+      }
+    }
+    return this.service?.executionHostForWorkspace(hostId, workspaceId) ?? '';
+  }
+
+  effectiveExecutionHostForWorkspace(hostId: string, workspaceId: string): string {
+    const resolved = this.resolveExecutionHostForWorkspace(hostId, workspaceId);
+    let isKnownLocal = false;
+    if (!resolved && hostId && workspaceId) {
+      const local = this.hostCatalogs.get(hostId) ?? [];
+      for (let i = 0; i < local.length; i++) {
+        if (local[i].id === workspaceId && !this.workspaceExecutionHost(local[i])) {
+          isKnownLocal = true;
+          break;
+        }
+      }
+    }
+    return pickWorkspaceExecutionHost(
+      resolved,
+      isKnownLocal,
+      workspaceId,
+      this.selectedWorkspace,
+      this.selectedExecutionHost
+    );
+  }
+
   refreshCurrentCatalog(): void {
     if (this.currentHost) {
       const next = this.mergedWorkspacesForHost(this.currentHost.id);
@@ -325,43 +387,6 @@ export class CatalogStore {
 
   mergedHostWorkspaces(hostId: string): Workspace[] {
     return this.mergedWorkspacesForHost(hostId);
-  }
-
-  workspaceExecutionHost(workspace: Workspace | undefined): string {
-    if (!workspace) {
-      return '';
-    }
-    const execId = workspace.raw['executionHostId'];
-    if (typeof execId === 'string' && execId.startsWith('runtime:')) {
-      return execId;
-    }
-    const hostId = workspace.raw['hostId'];
-    if (typeof hostId === 'string' && hostId.startsWith('runtime:')) {
-      return hostId;
-    }
-    return '';
-  }
-
-  resolveExecutionHostForWorkspace(hostId: string, workspaceId: string): string {
-    if (!hostId || !workspaceId) {
-      return '';
-    }
-    const relayed = this.relayedWorkspacesByHost.get(hostId) ?? [];
-    for (let i = 0; i < relayed.length; i++) {
-      if (relayed[i].id === workspaceId) {
-        const execHost = this.workspaceExecutionHost(relayed[i]);
-        if (execHost) {
-          return execHost;
-        }
-      }
-    }
-    const local = this.hostCatalogs.get(hostId) ?? [];
-    for (let i = 0; i < local.length; i++) {
-      if (local[i].id === workspaceId) {
-        return this.workspaceExecutionHost(local[i]);
-      }
-    }
-    return '';
   }
 
   findWorkspace(hostId: string, workspaceId: string, executionHost?: string): Workspace | undefined {
@@ -586,6 +611,7 @@ export class CatalogStore {
     this.currentHost = null;
     this.workspaces = [];
     this.selectedWorkspace = '';
+    this.selectedExecutionHost = '';
     this.computerGroups = [];
     this.setCurrentHostConnectionState('disconnected');
   }
@@ -654,6 +680,7 @@ export class CatalogStore {
     this.currentHost = null;
     this.workspaces = [];
     this.selectedWorkspace = '';
+    this.selectedExecutionHost = '';
     this.computerGroups = [];
     this.recomputeConnectionLabel(this.settingsState.language);
   }

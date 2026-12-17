@@ -1,4 +1,5 @@
 import { DirectTransport } from '../transport/direct-transport';
+import { extractSessionIdFromPaneKey } from '../application/relayed-route-extract';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { loadSessions, SessionTab, Workspace } from '../application/agent-catalog-service';
@@ -357,16 +358,22 @@ export class SessionStore {
   }
 
   private extractSessionIdFromPane(pane: string): string {
-    if (!pane) {
-      return '';
+    return extractSessionIdFromPaneKey(pane);
+  }
+
+  private sessionClient(hostId: string, executionHost?: string): DirectTransport {
+    const resolved = executionHost !== undefined ? executionHost : this.catalogStore.selectedExecutionHost;
+    return this.service!.scopedClient(hostId, resolved);
+  }
+
+  private resolveBotExecutionHost(hostId: string, botId: string): string {
+    const hostBots = this.catalogStore.hostBotsByHost.get(hostId) ?? [];
+    const match = hostBots.find((row: HomeRow) => row.botId === botId);
+    if (match?.executionHostId) {
+      return match.executionHostId;
     }
-    if (pane.startsWith('structured-agent-session-')) {
-      const rest = pane.slice('structured-agent-session-'.length);
-      const colonIdx = rest.indexOf(':');
-      return colonIdx >= 0 ? rest.slice(0, colonIdx) : rest;
-    }
-    if (pane.startsWith('chat:')) {
-      return pane.slice('chat:'.length);
+    if (this.botDetailStore.activeBotHostId === hostId && this.botDetailStore.activeBotId === botId) {
+      return this.botDetailStore.activeBotExecutionHost;
     }
     return '';
   }
@@ -380,23 +387,6 @@ export class SessionStore {
         (pane && (b.pane === pane || b.botSession === pane || ('chat:' + (b.botSession ?? '')) === pane))
       )
     );
-  }
-
-  private sessionClient(hostId: string, executionHost?: string): DirectTransport {
-    const resolved = executionHost !== undefined ? executionHost : this.catalogStore.selectedExecutionHost;
-    return this.service!.clientForExecutionHost(hostId, resolved);
-  }
-
-  private resolveBotExecutionHost(hostId: string, botId: string): string {
-    const hostBots = this.catalogStore.hostBotsByHost.get(hostId) ?? [];
-    const match = hostBots.find((row: HomeRow) => row.botId === botId);
-    if (match?.executionHostId) {
-      return match.executionHostId;
-    }
-    if (this.botDetailStore.activeBotHostId === hostId && this.botDetailStore.activeBotId === botId) {
-      return this.botDetailStore.activeBotExecutionHost;
-    }
-    return '';
   }
 
   async openCardPane(
@@ -433,7 +423,11 @@ export class SessionStore {
     if (!workspace && !botMatch && !extractedId) {
       return false;
     }
-    const effectiveExecutionHost = resolvedExecutionHost || botMatch?.executionHostId || '';
+    const effectiveExecutionHost =
+      resolvedExecutionHost ||
+      this.catalogStore.workspaceExecutionHost(workspace) ||
+      botMatch?.executionHostId ||
+      '';
     this.catalogStore.selectedExecutionHost = effectiveExecutionHost;
     const matchedBotId = botMatch?.botId ?? '';
     if (!botMatch || !matchedBotId) {
@@ -449,7 +443,7 @@ export class SessionStore {
     try {
       let tabs: SessionTab[] = [];
       try {
-        tabs = await loadSessions(this.sessionClient(hostId, effectiveExecutionHost), workspaceId);
+        tabs = await loadSessions(this.sessionClient(hostId, effectiveExecutionHost), workspaceId, effectiveExecutionHost);
       } catch (error) {
         if (!extractedId && !botMatch?.botSession) {
           if (this.catalogStore.currentHost?.id === hostId) {
@@ -611,11 +605,14 @@ export class SessionStore {
         }
         this.catalogStore.currentHost = host;
         this.catalogStore.selectedWorkspace = row.workspace || '';
-        this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
+        this.catalogStore.selectedExecutionHost = resolvedExecutionHost ||
+          this.catalogStore.resolveExecutionHostForWorkspace(host.id, row.workspace || '');
       }
+      const effectiveExecutionHost = this.catalogStore.selectedExecutionHost || resolvedExecutionHost ||
+        this.catalogStore.resolveExecutionHostForWorkspace(host.id, row.workspace || '');
       if (row.botId && this.service && this.catalogStore.currentHost?.id === host.id) {
         this.bindBotRow(host.id, row);
-        const client = this.sessionClient(host.id, resolvedExecutionHost);
+        const client = this.sessionClient(host.id, effectiveExecutionHost);
         const opened = await openBotHomeChat(client, row.botId);
         if (token !== this.sessionOpenToken) {
           return false;
@@ -645,7 +642,7 @@ export class SessionStore {
       }
       if (resolvedBotSession && this.catalogStore.currentHost?.id === host.id && (row.botSession || row.botId || this.extractSessionIdFromPane(row.pane))) {
         this.catalogStore.selectedWorkspace = row.workspace || '';
-        this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
+        this.catalogStore.selectedExecutionHost = effectiveExecutionHost;
         const paneKey = (row.botId && resolvedBotSession !== row.botSession)
           ? ('chat:' + resolvedBotSession)
           : (row.pane || ('chat:' + resolvedBotSession));
@@ -736,8 +733,7 @@ export class SessionStore {
     this.catalogStore.selectedWorkspace = workspaceId;
     this.bridge.clearBanner();
     this.bridge.notify();
-    const resolvedExecutionHost = this.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId) ||
-      this.catalogStore.selectedExecutionHost;
+    const resolvedExecutionHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
     this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
     const agent = (agentId || '').trim() || this.catalogStore.defaultAgentForHost(host.id);
     const id = util.generateRandomUUID();
@@ -785,7 +781,8 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const client = this.sessionClient(host.id);
+    const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
+    const client = this.sessionClient(host.id, execHost);
     try {
       const params: Record<string, Object> = { 'worktree': workspaceId };
       try {
@@ -815,7 +812,8 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const client = this.sessionClient(host.id);
+    const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
+    const client = this.sessionClient(host.id, execHost);
     try {
       const params: Record<string, Object> = {
         'worktree': workspaceId,
@@ -837,7 +835,8 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const client = this.sessionClient(host.id);
+    const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
+    const client = this.sessionClient(host.id, execHost);
     const cleaned = (title ?? '').trim().replace(/[^a-zA-Z0-9_\u4e00-\u9fa5-]+/g, '-');
     const stamp = Date.now().toString(36);
     const fileName = cleaned ? `${cleaned}.md` : `note-${stamp}.md`;
@@ -890,10 +889,10 @@ export class SessionStore {
       return false;
     }
     try {
+      const botExecHost = this.resolveBotExecutionHost(host.id, botId);
       if (this.catalogStore.currentHost?.id !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
         await this.openHostFn(host);
       }
-      const botExecHost = this.resolveBotExecutionHost(host.id, botId);
       this.catalogStore.selectedExecutionHost = botExecHost;
       const client = this.sessionClient(host.id, botExecHost);
       const sessionId = await resetBotHomeChatOnHost(client, botId);
@@ -927,11 +926,11 @@ export class SessionStore {
       return false;
     }
     try {
+      const targetBotId = peerBotId || botId;
+      const botExecHost = this.resolveBotExecutionHost(host.id, targetBotId);
       if (this.catalogStore.currentHost?.id !== host.id || !this.catalogStore.connectedIds.includes(host.id)) {
         await this.openHostFn(host);
       }
-      const targetBotId = peerBotId || botId;
-      const botExecHost = this.resolveBotExecutionHost(host.id, targetBotId);
       this.catalogStore.selectedExecutionHost = botExecHost;
       const client = this.sessionClient(host.id, botExecHost);
       const sessionId = await startBotSession(client, targetBotId);
@@ -979,7 +978,8 @@ export class SessionStore {
     this.bridge.notifyImmediate('all');
 
     if (this.service && this.catalogStore.connectedIds.includes(targetHostId)) {
-      const client = this.sessionClient(targetHostId);
+      const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(targetHostId, targetWorktreeId);
+      const client = this.sessionClient(targetHostId, execHost);
       await closeWorkspaceTabWithFallback(client, targetWorktreeId, tab);
       if (targetWorktreeId) {
         try {
@@ -1037,7 +1037,10 @@ export class SessionStore {
     this.bridge.notifyImmediate('all');
 
     if (this.service && this.catalogStore.connectedIds.includes(targetHostId)) {
-      const client = this.sessionClient(targetHostId);
+      const client = this.sessionClient(
+        targetHostId,
+        this.resolveBotExecutionHost(targetHostId, targetBotId) || this.catalogStore.selectedExecutionHost
+      );
       const rawBotWorkspace = this.botDetailStore.activeBotRow?.workspace || this.catalogStore.selectedWorkspace || '';
       const validBotWorkspace = rawBotWorkspace && !rawBotWorkspace.startsWith('bot:') ? rawBotWorkspace : '';
       await closeBotSessionOnClient(client, targetBotId, chatId, validBotWorkspace);

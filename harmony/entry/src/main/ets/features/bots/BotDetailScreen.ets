@@ -356,7 +356,8 @@ export struct BotDetailScreen {
         this.store.currentHost = host;
         this.store.workspaces = this.store.catalogStore.mergedHostWorkspaces(host.id);
         this.store.selectedWorkspace = targetRow.workspace;
-        this.store.selectedExecutionHost = targetRow.executionHostId ?? '';
+        this.store.selectedExecutionHost = targetRow.executionHostId ||
+          this.store.catalogStore.resolveExecutionHostForWorkspace(host.id, targetRow.workspace);
         this.store.sessions = [];
         const paneKey = targetRow.pane || sessionId;
         const botTab = new SessionTab(

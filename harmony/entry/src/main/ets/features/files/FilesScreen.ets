@@ -163,7 +163,9 @@ export struct FilesScreen {
     }
     const loadRev = append ? this.dirLoadRevision : ++this.dirLoadRevision;
     this.errorText = '';
-    const client = this.store.service.clientForExecutionHost(hId, this.store.selectedExecutionHost);
+    const rawWorkspaceId = selector.startsWith('id:') ? selector.slice(3) : selector;
+    const execHost = this.store.catalogStore.effectiveExecutionHostForWorkspace(hId, rawWorkspaceId);
+    const client = this.store.service.scopedClient(hId, execHost);
     try {
       const page = await readWorkspaceDirectoryPage(
         client,

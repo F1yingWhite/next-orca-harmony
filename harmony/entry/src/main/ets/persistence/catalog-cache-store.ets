@@ -29,6 +29,8 @@ function compactHomeRow(row: HomeRow): HomeRow {
     botId: row.botId,
     hostId: row.hostId,
     desktopName: row.desktopName,
+    executionHost: row.executionHost,
+    executionHostId: row.executionHostId,
     title: row.title,
     detail: row.detail,
     workspace: row.workspace,

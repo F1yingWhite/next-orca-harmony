@@ -102,7 +102,7 @@ export class BotDetailStore {
   }
 
   private botClient(hostId: string, botId?: string): DirectTransport {
-    return this.service!.clientForExecutionHost(hostId, this.resolveBotExecutionHost(hostId, botId));
+    return this.service!.scopedClient(hostId, this.resolveBotExecutionHost(hostId, botId));
   }
 
   async openBotDetail(hostId: string, botId: string): Promise<void> {
