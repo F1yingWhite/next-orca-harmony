@@ -80,8 +80,7 @@ export struct SourceControlScreen {
   }
 
   private gitClient(hId: string, wId: string): DirectTransport {
-    const execHost = this.store.selectedExecutionHost ||
-      this.store.catalogStore.resolveExecutionHostForWorkspace(hId, wId);
+    const execHost = this.store.catalogStore.effectiveExecutionHostForWorkspace(hId, wId);
     return this.store.service!.scopedClient(hId, execHost);
   }
 

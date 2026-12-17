@@ -1395,6 +1395,8 @@ export class FeedStore {
         if (host) {
           await this.hooks.openHost(host);
           this.catalogStore.selectedWorkspace = item.workspace;
+          this.catalogStore.selectedExecutionHost = item.row.executionHostId ||
+            this.catalogStore.resolveExecutionHostForWorkspace(host.id, item.workspace);
           this.bridge.openRoute({ kind: 'host', hostId: host.id });
           return true;
         }

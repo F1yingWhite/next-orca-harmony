@@ -96,9 +96,11 @@ assert.deepEqual(tones.sort((a, b) => widgetPriority(a) - widgetPriority(b)).sli
   'done'
 ])
 
-const { extractSessionIdFromPaneKey, collectRelayedResourcesFromRecord } = await loadArkTS(
-  'application/relayed-route-extract'
-)
+const {
+  extractSessionIdFromPaneKey,
+  collectRelayedResourcesFromRecord,
+  pickWorkspaceExecutionHost
+} = await loadArkTS('application/relayed-route-extract')
 assert.equal(extractSessionIdFromPaneKey('structured-agent-session-abc-123'), 'abc-123')
 assert.equal(extractSessionIdFromPaneKey('structured-agent-session-abc-123:main'), 'abc-123')
 assert.equal(extractSessionIdFromPaneKey('agent-session:sess-9'), 'sess-9')
@@ -122,3 +124,15 @@ collectRelayedResourcesFromRecord(
 assert.deepEqual(terminals, ['term-7'])
 assert.deepEqual(panes, ['structured-agent-session-ssh-sess-1'])
 assert.deepEqual(sessions, ['orca-root-1', 'ssh-sess-1', 'addr-2'])
+
+assert.equal(
+  pickWorkspaceExecutionHost('runtime:ssh-2', false, 'ws-2', 'ws-1', 'runtime:ssh-1'),
+  'runtime:ssh-2'
+)
+assert.equal(pickWorkspaceExecutionHost('', true, 'ws-1', 'ws-1', 'runtime:ssh-1'), '')
+assert.equal(
+  pickWorkspaceExecutionHost('', false, 'ws-1', 'ws-1', 'runtime:ssh-1'),
+  'runtime:ssh-1'
+)
+assert.equal(pickWorkspaceExecutionHost('', false, 'ws-local', 'ws-1', 'runtime:ssh-1'), '')
+assert.equal(pickWorkspaceExecutionHost('', false, '', 'ws-1', 'runtime:ssh-1'), 'runtime:ssh-1')

@@ -556,8 +556,7 @@ export class SessionStore {
     this.catalogStore.selectedWorkspace = workspaceId;
     this.bridge.clearBanner();
     this.bridge.notify();
-    const resolvedExecutionHost = this.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId) ||
-      this.catalogStore.selectedExecutionHost;
+    const resolvedExecutionHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
     this.catalogStore.selectedExecutionHost = resolvedExecutionHost;
     const agent = (agentId || '').trim() || this.catalogStore.defaultAgentForHost(host.id);
     const id = util.generateRandomUUID();
@@ -605,8 +604,7 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const execHost = this.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId) ||
-      this.catalogStore.selectedExecutionHost;
+    const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
     const client = this.sessionClient(host.id, execHost);
     try {
       const params: Record<string, Object> = { 'worktree': workspaceId };
@@ -637,8 +635,7 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const execHost = this.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId) ||
-      this.catalogStore.selectedExecutionHost;
+    const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
     const client = this.sessionClient(host.id, execHost);
     try {
       const params: Record<string, Object> = {
@@ -661,8 +658,7 @@ export class SessionStore {
     if (!host || !this.service || !workspaceId) {
       return false;
     }
-    const execHost = this.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId) ||
-      this.catalogStore.selectedExecutionHost;
+    const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(host.id, workspaceId);
     const client = this.sessionClient(host.id, execHost);
     const cleaned = (title ?? '').trim().replace(/[^a-zA-Z0-9_\u4e00-\u9fa5-]+/g, '-');
     const stamp = Date.now().toString(36);
@@ -805,8 +801,7 @@ export class SessionStore {
     this.bridge.notifyImmediate('all');
 
     if (this.service && this.catalogStore.connectedIds.includes(targetHostId)) {
-      const execHost = this.catalogStore.resolveExecutionHostForWorkspace(targetHostId, targetWorktreeId) ||
-        this.catalogStore.selectedExecutionHost;
+      const execHost = this.catalogStore.effectiveExecutionHostForWorkspace(targetHostId, targetWorktreeId);
       const client = this.sessionClient(targetHostId, execHost);
       let closedRemotely = false;
       try {

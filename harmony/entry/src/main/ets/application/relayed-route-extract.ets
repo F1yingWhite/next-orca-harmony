@@ -53,3 +53,22 @@ export function collectRelayedResourcesFromRecord(
     pushUnique(sessions, extractSessionIdFromPaneKey(address));
   }
 }
+
+export function pickWorkspaceExecutionHost(
+  resolvedForWorkspace: string,
+  isKnownLocalWorkspace: boolean,
+  workspaceId: string,
+  selectedWorkspace: string,
+  selectedExecutionHost: string
+): string {
+  if (resolvedForWorkspace) {
+    return resolvedForWorkspace;
+  }
+  if (isKnownLocalWorkspace) {
+    return '';
+  }
+  if (!workspaceId || workspaceId === selectedWorkspace) {
+    return selectedExecutionHost;
+  }
+  return '';
+}

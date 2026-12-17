@@ -14,6 +14,7 @@ import {
   PairedServerAskEntry
 } from '../application/host-paired-server-asks-service';
 import { RelayedServerInfo, RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
+import { pickWorkspaceExecutionHost } from '../application/relayed-route-extract';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
 import {
   createWorkspaceOnHost,
@@ -316,6 +317,27 @@ export class CatalogStore {
     return this.service?.executionHostForWorkspace(hostId, workspaceId) ?? '';
   }
 
+  effectiveExecutionHostForWorkspace(hostId: string, workspaceId: string): string {
+    const resolved = this.resolveExecutionHostForWorkspace(hostId, workspaceId);
+    let isKnownLocal = false;
+    if (!resolved && hostId && workspaceId) {
+      const local = this.hostCatalogs.get(hostId) ?? [];
+      for (let i = 0; i < local.length; i++) {
+        if (local[i].id === workspaceId && !this.workspaceExecutionHost(local[i])) {
+          isKnownLocal = true;
+          break;
+        }
+      }
+    }
+    return pickWorkspaceExecutionHost(
+      resolved,
+      isKnownLocal,
+      workspaceId,
+      this.selectedWorkspace,
+      this.selectedExecutionHost
+    );
+  }
+
   refreshCurrentCatalog(): void {
     if (this.currentHost) {
       const next = this.mergedWorkspacesForHost(this.currentHost.id);
@@ -544,6 +566,7 @@ export class CatalogStore {
     this.currentHost = null;
     this.workspaces = [];
     this.selectedWorkspace = '';
+    this.selectedExecutionHost = '';
     this.computerGroups = [];
     this.setCurrentHostConnectionState('disconnected');
   }
@@ -612,6 +635,7 @@ export class CatalogStore {
     this.currentHost = null;
     this.workspaces = [];
     this.selectedWorkspace = '';
+    this.selectedExecutionHost = '';
     this.computerGroups = [];
     this.recomputeConnectionLabel(this.settingsState.language);
   }
@@ -1759,6 +1783,7 @@ export class CatalogStore {
         this.setCurrentHostConnectionState(this.connectedIds.includes(host.id) ? 'connected' : this.connectionState);
         this.workspaces = this.mergedWorkspacesForHost(host.id);
         this.selectedWorkspace = outcome.worktreeId;
+        this.selectedExecutionHost = this.resolveExecutionHostForWorkspace(host.id, outcome.worktreeId);
       }
       this.refreshWorkspacesTab();
       this.bridge.notify();

@@ -784,6 +784,8 @@ export struct HostScreen {
                     if (bot.botSession) {
                       this.store.sessions = [];
                       this.store.selectedWorkspace = bot.workspace;
+                      this.store.selectedExecutionHost = bot.executionHostId ||
+                        this.store.catalogStore.resolveExecutionHostForWorkspace(this.store.currentHost?.id ?? '', bot.workspace);
                       this.store.prepareSession(new SessionTab(bot.pane, bot.title, '', '', bot.botAgent ?? '', bot.botSession, '', bot.pane));
                       this.onOpenSession();
                     } else {

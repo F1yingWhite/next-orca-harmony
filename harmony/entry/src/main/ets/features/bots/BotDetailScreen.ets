@@ -301,6 +301,7 @@ export struct BotDetailScreen {
       workspace: row.workspace || (bId ? `bot:${bId}` : ''),
       pane: sessionId || row.pane || '',
       hostId: hId,
+      executionHostId: row.executionHostId ?? this.store.botDetailStore.activeBotExecutionHost,
       botId: bId,
       botSession: sessionId,
       botAgent: row.botAgent || this.store.botDetailSettings?.agent || '',
@@ -327,6 +328,8 @@ export struct BotDetailScreen {
         this.store.currentHost = host;
         this.store.workspaces = this.store.hostCatalogs.get(host.id) ?? [];
         this.store.selectedWorkspace = targetRow.workspace;
+        this.store.selectedExecutionHost = targetRow.executionHostId ||
+          this.store.catalogStore.resolveExecutionHostForWorkspace(host.id, targetRow.workspace);
         this.store.sessions = [];
         const paneKey = targetRow.pane || sessionId;
         const botTab = new SessionTab(
@@ -370,6 +373,7 @@ export struct BotDetailScreen {
       workspace: bId ? `bot:${bId}` : '',
       pane: '',
       hostId: hId,
+      executionHostId: this.store.botDetailStore.activeBotExecutionHost,
       botId: bId,
       botSession: '',
       botAgent: settings?.agent ?? '',
@@ -390,6 +394,7 @@ export struct BotDetailScreen {
       workspace: base?.workspace || (bId ? `bot:${bId}` : ''),
       pane: chat.id || base?.pane || '',
       hostId: hId,
+      executionHostId: base?.executionHostId ?? this.store.botDetailStore.activeBotExecutionHost,
       botId: bId,
       botSession: chat.id || base?.botSession || '',
       botAgent: this.store.botDetailSettings?.agent || base?.botAgent || '',

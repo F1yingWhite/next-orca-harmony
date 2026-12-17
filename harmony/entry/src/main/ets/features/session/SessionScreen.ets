@@ -311,8 +311,15 @@ export struct SessionScreen {
         void this.store.openHost(target);
       }
     }
-    if (this.routeWorktreeId && this.store.selectedWorkspace !== this.routeWorktreeId) {
-      this.store.selectedWorkspace = this.routeWorktreeId;
+    if (this.routeWorktreeId) {
+      if (this.store.selectedWorkspace !== this.routeWorktreeId) {
+        this.store.selectedWorkspace = this.routeWorktreeId;
+      }
+      const routeExecHostId = this.routeHostId || this.store.currentHost?.id || '';
+      if (routeExecHostId) {
+        this.store.selectedExecutionHost =
+          this.store.catalogStore.effectiveExecutionHostForWorkspace(routeExecHostId, this.routeWorktreeId);
+      }
     }
     if (this.routeSessionKey && this.store.currentSession?.id !== this.routeSessionKey) {
       const targetTab = this.store.sessions.find((tab) => tab.id === this.routeSessionKey || tab.paneKey === this.routeSessionKey);
@@ -408,9 +415,12 @@ export struct SessionScreen {
   }
 
   private transportClient(hostId: string): DirectTransport | null {
-    return this.store.service
-      ? this.store.service.scopedClient(hostId, this.store.selectedExecutionHost)
-      : null;
+    if (!this.store.service) {
+      return null;
+    }
+    const workspaceId = this.routeWorktreeId || this.store.selectedWorkspace;
+    const execHost = this.store.catalogStore.effectiveExecutionHostForWorkspace(hostId, workspaceId);
+    return this.store.service.scopedClient(hostId, execHost);
   }
 
   private buildSessionKnockShareContext(): KnockSharePayload | null {
@@ -2567,8 +2577,10 @@ export struct SessionScreen {
     this.filePreviewLoading = true;
     this.filePreviewOpen = true;
     try {
+      const rawSelector = selector.startsWith('id:') ? selector.slice(3) : selector;
+      const execHost = this.store.catalogStore.effectiveExecutionHostForWorkspace(hostId, rawSelector);
       const content = await readWorkspaceFilePreview(
-        this.store.service.scopedClient(hostId, this.store.selectedExecutionHost),
+        this.store.service.scopedClient(hostId, execHost),
         selector,
         target.relativePath
       );
