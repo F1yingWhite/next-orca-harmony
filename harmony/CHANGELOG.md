@@ -5,6 +5,18 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.27] - 2026-12-17
+
+### 中文更新说明
+
+- 修复通过桌面中继连接 SSH/WSL 服务器时，原生对话（Antigravity、Claude、Codex、Gemini）、文件浏览与预览、Git 源码管理及 Bot 操作未按 `executionHost` 正确路由的问题（#24，感谢 @F1yingWhite）。
+- 修复在桌面中继 SSH 服务器与本地桌面工作区之间切换时，旧的 `selectedExecutionHost` 残留导致跨主机错路由的问题。
+
+### English Release Notes
+
+- Fixed routing for structured chats (Antigravity, Claude, Codex, Gemini), Files browsing and preview, Source Control, and Bot actions on desktop-relayed SSH/WSL servers via `executionHost` (#24, thanks @F1yingWhite).
+- Fixed stale `selectedExecutionHost` state overriding workspace routing when switching between relayed SSH servers and local desktop workspaces.
+
 ## [0.1.26] - 2026-12-16
 
 ### 中文更新说明
