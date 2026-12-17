@@ -1,0 +1,129 @@
+name: HarmonyOS Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v0.1.27)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: harmony-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  harmony-release:
+    name: Build & Publish HarmonyOS Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Validate release tag format
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag '$TARGET_TAG'; expected vX.Y.Z" >&2
+            exit 1
+          fi
+
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install JS dependencies for mobile-adapter codegen
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev
+
+      - name: Setup HarmonyOS CLI tools
+        uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721 # v2.0.0
+        with:
+          version: '26.0.1.450'
+          cache: true
+
+      - name: Install HarmonyOS packages
+        working-directory: harmony
+        run: ohpm install --all
+
+      - name: Build unsigned release HAP
+        working-directory: harmony
+        env:
+          ORCA_DEBUG_ADAPTER: '0'
+        run: |
+          hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=release --no-daemon
+          test -f entry/build/default/outputs/default/entry-default-unsigned.hap
+
+      - name: Prepare release notes and HAP checksum
+        id: metadata
+        run: |
+          node --input-type=module -e '
+            import { appendFileSync, writeFileSync } from "node:fs"
+            import { resolve } from "node:path"
+            import { computeFileDigest, readAppManifest } from "./harmony/scripts/deveco-toolchain.mjs"
+            import { formatGitHubReleaseNotes, resolveReleaseNotes } from "./harmony/scripts/release-notes.mjs"
+
+            const tag = process.env.TARGET_TAG
+            const manifest = readAppManifest()
+            const expectedTag = `v${manifest.versionName}`
+            if (expectedTag !== tag) {
+              throw new Error(`Tag ${tag} does not match harmony/AppScope/app.json5 version ${expectedTag}`)
+            }
+            const hapPath = resolve("harmony/entry/build/default/outputs/default/entry-default-unsigned.hap")
+            const hapDigest = await computeFileDigest(hapPath)
+            const resolved = resolveReleaseNotes({ versionName: manifest.versionName })
+            const notes = formatGitHubReleaseNotes(resolved, manifest, hapDigest)
+            writeFileSync("/tmp/release-notes.md", notes)
+            appendFileSync(process.env.GITHUB_OUTPUT, `hap_path=${hapPath}\nhap_sha256=${hapDigest.sha256}\n`)
+            console.log(`Prepared ${expectedTag} (${manifest.versionCode}) sha256=${hapDigest.sha256} size=${hapDigest.size}`)
+          '
+
+      - name: Upload HAP and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAP_PATH: ${{ steps.metadata.outputs.hap_path }}
+        run: |
+          set -euo pipefail
+          existing_id="$(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq ".[] | select(.tag_name == \"$TARGET_TAG\") | .id" | head -n 1)"
+          if [[ -n "$existing_id" ]]; then
+            echo "Updating existing release/draft $existing_id for $TARGET_TAG"
+            gh release upload "$TARGET_TAG" "$HAP_PATH" --repo "${{ github.repository }}" --clobber
+            gh release edit "$TARGET_TAG" --repo "${{ github.repository }}" --title "PodPilot $TARGET_TAG" --notes-file /tmp/release-notes.md --draft=false --latest
+          else
+            echo "Creating new release for $TARGET_TAG"
+            gh release create "$TARGET_TAG" "$HAP_PATH" --repo "${{ github.repository }}" --title "PodPilot $TARGET_TAG" --notes-file /tmp/release-notes.md --latest
+          fi
+
+      - name: Verify published GitHub Release asset digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DIGEST: sha256:${{ steps.metadata.outputs.hap_sha256 }}
+        run: |
+          set -euo pipefail
+          actual_digest="$(gh api "repos/${{ github.repository }}/releases/tags/$TARGET_TAG" --jq 'if .draft then error("Release is still a draft") else . end | (.assets[] | select(.name == "entry-default-unsigned.hap") | .digest) // error("Missing HAP asset")')"
+          echo "Verified published $TARGET_TAG asset digest: $actual_digest"
+          if [[ "$actual_digest" != "$EXPECTED_DIGEST" ]]; then
+            echo "Digest mismatch: expected $EXPECTED_DIGEST, got $actual_digest" >&2
+            exit 1
+          fi
