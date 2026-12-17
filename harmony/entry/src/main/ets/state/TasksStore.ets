@@ -461,6 +461,8 @@ export class TasksStore {
         );
         this.catalogStore.workspaces = this.catalogStore.hostCatalogs.get(host.id) ?? [];
         this.catalogStore.selectedWorkspace = outcome.worktreeId;
+        this.catalogStore.selectedExecutionHost =
+          this.catalogStore.resolveExecutionHostForWorkspace(host.id, outcome.worktreeId);
       }
       this.catalogStore.refreshWorkspacesTab();
       this.bridge.notify();

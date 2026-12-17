@@ -18,8 +18,10 @@ import {
 } from '../../mobile/src/agents/agent-list-rows'
 import {
   homeAgentEntries,
+  type HomeAgentEntry,
   type HostWorktreeInfo
 } from '../../mobile/src/worktree/catalog/home-worktree-info'
+import type { ExecutionHostId } from '../../src/shared/execution-host/execution-host'
 import { agentListTitle, agentListPreview } from '../../mobile/src/agents/agent-list-row-text'
 import { translate } from '../../mobile/src/i18n/mobile-i18n'
 
@@ -65,6 +67,46 @@ function convertPendingActivity(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+type RelayedWorkspaceInput = Parameters<typeof homeAgentEntries>[0][number] & {
+  executionHost?: unknown
+  executionHostId?: unknown
+  hostId?: unknown
+}
+
+function executionHostOfWorkspace(
+  workspace: RelayedWorkspaceInput
+): Readonly<{ id: ExecutionHostId; label: string }> | undefined {
+  const rawId =
+    typeof workspace.executionHostId === 'string' &&
+    workspace.executionHostId.startsWith('runtime:')
+      ? workspace.executionHostId
+      : typeof workspace.hostId === 'string' && workspace.hostId.startsWith('runtime:')
+        ? workspace.hostId
+        : ''
+  if (!rawId) {
+    return undefined
+  }
+  const label =
+    typeof workspace.executionHost === 'string' && workspace.executionHost.trim().length > 0
+      ? workspace.executionHost.trim()
+      : rawId
+  return { id: rawId as ExecutionHostId, label }
+}
+
+function workspaceAgentEntries(
+  workspaces: Parameters<typeof homeAgentEntries>[0]
+): HomeAgentEntry[] {
+  const out: HomeAgentEntry[] = []
+  for (const ws of workspaces) {
+    const executionHost = executionHostOfWorkspace(ws as RelayedWorkspaceInput)
+    const entries = homeAgentEntries([ws])
+    for (const entry of entries) {
+      out.push(executionHost ? { ...entry, executionHost } : entry)
+    }
+  }
+  return out
+}
+
 function agentListInput(
   catalogs: AdapterFeedCatalog[],
   pendingActivity?: PendingActivityInput
@@ -74,7 +116,7 @@ function agentListInput(
   for (const catalog of catalogs) {
     const { id, workspaces } = catalog
     const connected = catalog.connected !== false
-    const entries = homeAgentEntries(workspaces)
+    const entries = workspaceAgentEntries(workspaces)
     hostStates[id] = connected ? 'connected' : 'disconnected'
     worktreeInfo[id] = connected
       ? {
@@ -132,6 +174,7 @@ function mapAgentRow(
     hostId: row.hostId,
     desktopName: hostNames.get(row.hostId) ?? '',
     executionHost: row.entry.executionHost?.label ?? '',
+    executionHostId: row.entry.executionHost?.id ?? '',
     title: row.title,
     age: row.timeAt > 0 ? formatTimeAgo(row.timeAt, now, translate) : '',
     state: row.dotState,
