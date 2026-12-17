@@ -95,3 +95,30 @@ assert.deepEqual(tones.sort((a, b) => widgetPriority(a) - widgetPriority(b)).sli
   'running',
   'done'
 ])
+
+const { extractSessionIdFromPaneKey, collectRelayedResourcesFromRecord } = await loadArkTS(
+  'application/relayed-route-extract'
+)
+assert.equal(extractSessionIdFromPaneKey('structured-agent-session-abc-123'), 'abc-123')
+assert.equal(extractSessionIdFromPaneKey('structured-agent-session-abc-123:main'), 'abc-123')
+assert.equal(extractSessionIdFromPaneKey('agent-session:sess-9'), 'sess-9')
+assert.equal(extractSessionIdFromPaneKey('chat:bot-42'), 'bot-42')
+assert.equal(extractSessionIdFromPaneKey('tab-1:pane-1'), '')
+
+const terminals = []
+const sessions = []
+const panes = []
+collectRelayedResourcesFromRecord(
+  {
+    paneKey: 'structured-agent-session-ssh-sess-1',
+    orcaSessionId: 'orca-root-1',
+    address: 'agent-session:addr-2',
+    terminal: 'term-7'
+  },
+  terminals,
+  sessions,
+  panes
+)
+assert.deepEqual(terminals, ['term-7'])
+assert.deepEqual(panes, ['structured-agent-session-ssh-sess-1'])
+assert.deepEqual(sessions, ['orca-root-1', 'ssh-sess-1', 'addr-2'])

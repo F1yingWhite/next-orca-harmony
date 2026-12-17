@@ -9,6 +9,7 @@ import { t } from '../../i18n/harmony-i18n';
 import { BreakpointType } from '../../navigation/Routes';
 import { systemKits } from '../../platform/system-kits-facade';
 import { AppStore } from '../../state/AppStore';
+import { DirectTransport } from '../../transport/direct-transport';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import { OrcaInlineBanner } from '../../ui/OrcaFormRows';
 import {
@@ -78,6 +79,12 @@ export struct SourceControlScreen {
     return this.workspaceId || this.store.selectedWorkspace || this.store.workspaces[0]?.id || '';
   }
 
+  private gitClient(hId: string, wId: string): DirectTransport {
+    const execHost = this.store.selectedExecutionHost ||
+      this.store.catalogStore.resolveExecutionHostForWorkspace(hId, wId);
+    return this.store.service!.scopedClient(hId, execHost);
+  }
+
   private async loadStatus(): Promise<void> {
     const hId = this.effectiveHostId();
     const wId = this.effectiveWorkspaceId();
@@ -87,7 +94,7 @@ export struct SourceControlScreen {
     this.loading = true;
     this.errorText = '';
     try {
-      const snapshot = await loadGitStatus(this.store.service.client(hId), wId);
+      const snapshot = await loadGitStatus(this.gitClient(hId, wId), wId);
       this.branch = snapshot.branch;
       this.ahead = snapshot.ahead;
       this.behind = snapshot.behind;
@@ -111,7 +118,7 @@ export struct SourceControlScreen {
     this.diffLoading = true;
     this.diffSheetOpen = true;
     try {
-      const diff = await loadGitDiff(this.store.service.client(hId), wId, entry.path, entry.staged);
+      const diff = await loadGitDiff(this.gitClient(hId, wId), wId, entry.path, entry.staged);
       this.diffContent = diff.trim().length > 0 ? diff : t('sourceControl.harmony.noDiff');
     } catch (err) {
       this.diffContent = (err as Error).message;
@@ -127,7 +134,7 @@ export struct SourceControlScreen {
       return;
     }
     try {
-      await setGitFileStaged(this.store.service.client(hId), wId, entry.path, !entry.staged);
+      await setGitFileStaged(this.gitClient(hId, wId), wId, entry.path, !entry.staged);
       this.store.kits?.haptics.impact('light');
       await this.loadStatus();
     } catch (err) {
@@ -143,7 +150,7 @@ export struct SourceControlScreen {
     }
     this.committing = true;
     try {
-      await commitGitChanges(this.store.service.client(hId), wId, this.commitMessage);
+      await commitGitChanges(this.gitClient(hId, wId), wId, this.commitMessage);
       this.commitMessage = '';
       this.store.kits?.haptics.notify('success');
       this.store.setBanner(t('sourceControl.harmony.committed'), false);

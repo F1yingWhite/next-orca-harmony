@@ -8,6 +8,10 @@ import {
 } from '../transport/execution-host-router';
 import { isRuntimeExecutionHostId } from '../transport/transport-types';
 import { Workspace } from './agent-catalog-service';
+import {
+  collectRelayedResourcesFromRecord,
+  extractSessionIdFromPaneKey
+} from './relayed-route-extract';
 
 export const MOBILE_RELAY_HOSTS_LIST_METHOD = 'mobileRelay.hosts.list';
 export const MOBILE_RELAY_HOST_WORKTREES_METHOD = 'mobileRelay.hosts.worktrees';
@@ -125,26 +129,6 @@ function pushUnique(list: string[], value: string): void {
   }
 }
 
-function collectResourcesFromRecord(
-  rec: Record<string, Object>,
-  terminals: string[],
-  sessions: string[],
-  panes: string[]
-): void {
-  pushUnique(terminals, stringField(rec, 'terminal'));
-  pushUnique(terminals, stringField(rec, 'handle'));
-  pushUnique(sessions, stringField(rec, 'sessionId'));
-  pushUnique(sessions, stringField(rec, 'providerSessionId'));
-  pushUnique(panes, stringField(rec, 'paneKey'));
-  const pane = stringField(rec, 'pane');
-  if (pane) {
-    pushUnique(panes, pane);
-    if (pane.startsWith('chat:')) {
-      pushUnique(sessions, pane.slice('chat:'.length));
-    }
-  }
-}
-
 export function extractRelayedRouteEntries(workspaces: Workspace[]): RelayedWorkspaceRouteEntry[] {
   const entries: RelayedWorkspaceRouteEntry[] = [];
   for (let i = 0; i < workspaces.length; i++) {
@@ -156,14 +140,12 @@ export function extractRelayedRouteEntries(workspaces: Workspace[]): RelayedWork
     const terminals: string[] = [];
     const sessions: string[] = [];
     const panes: string[] = [];
-    collectResourcesFromRecord(ws.raw, terminals, sessions, panes);
+    collectRelayedResourcesFromRecord(ws.raw, terminals, sessions, panes);
     for (let j = 0; j < ws.agents.length; j++) {
       const agent: HomeRow = ws.agents[j];
       if (agent.pane) {
         pushUnique(panes, agent.pane);
-        if (agent.pane.startsWith('chat:')) {
-          pushUnique(sessions, agent.pane.slice('chat:'.length));
-        }
+        pushUnique(sessions, extractSessionIdFromPaneKey(agent.pane));
       }
       if (agent.botSession) {
         pushUnique(sessions, agent.botSession);
@@ -179,7 +161,7 @@ export function extractRelayedRouteEntries(workspaces: Workspace[]): RelayedWork
       for (let m = 0; m < items.length; m++) {
         const item = items[m];
         if (item && typeof item === 'object' && !Array.isArray(item)) {
-          collectResourcesFromRecord(item as Record<string, Object>, terminals, sessions, panes);
+          collectRelayedResourcesFromRecord(item as Record<string, Object>, terminals, sessions, panes);
         }
       }
     }

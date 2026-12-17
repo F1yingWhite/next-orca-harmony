@@ -408,7 +408,9 @@ export struct SessionScreen {
   }
 
   private transportClient(hostId: string): DirectTransport | null {
-    return this.store.service ? this.store.service.client(hostId) : null;
+    return this.store.service
+      ? this.store.service.scopedClient(hostId, this.store.selectedExecutionHost)
+      : null;
   }
 
   private buildSessionKnockShareContext(): KnockSharePayload | null {
@@ -2566,7 +2568,7 @@ export struct SessionScreen {
     this.filePreviewOpen = true;
     try {
       const content = await readWorkspaceFilePreview(
-        this.store.service.client(hostId),
+        this.store.service.scopedClient(hostId, this.store.selectedExecutionHost),
         selector,
         target.relativePath
       );

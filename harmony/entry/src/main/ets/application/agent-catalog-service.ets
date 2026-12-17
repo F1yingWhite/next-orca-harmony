@@ -10,6 +10,7 @@ import {
   WorktreeCatalogSnapshotClient
 } from '../mobile/orca-mobile';
 import { DirectTransport } from '../transport/direct-transport';
+import { ExecutionHostScopedTransport } from '../transport/execution-host-router';
 import { LogicalRpcTransport } from '../transport/logical-transport';
 import { toRpcClientPort } from '../transport/rpc-client-port-adapter';
 import { isRuntimeExecutionHostId, RpcEnvelopeFields } from '../transport/transport-types';
@@ -137,6 +138,9 @@ export async function loadSessions(
   executionHostId?: string
 ): Promise<SessionTab[]> {
   let resolvedExecutionHost = executionHostId;
+  if (!resolvedExecutionHost && client instanceof ExecutionHostScopedTransport) {
+    resolvedExecutionHost = client.executionHostId;
+  }
   if (!resolvedExecutionHost && client instanceof LogicalRpcTransport) {
     resolvedExecutionHost = client.getExecutionHostRouter().resolveExecutionHostForWorktree(worktreeId);
   }
@@ -189,7 +193,10 @@ export async function loadSessions(
       row['terminalTheme'] as Record<string,Object>,row, terminalKeyProfile(row, terminals)
     );
   });
-  if (envelope && envelope.executionHost && client instanceof LogicalRpcTransport) {
+  const router = client instanceof LogicalRpcTransport
+    ? client.getExecutionHostRouter()
+    : (client instanceof ExecutionHostScopedTransport ? client.getExecutionHostRouter() : null);
+  if (envelope && envelope.executionHost && router) {
     const terminalHandles: string[] = [];
     const sessionIds: string[] = [];
     const paneKeys: string[] = [];
@@ -205,7 +212,7 @@ export async function loadSessions(
         paneKeys.push(tab.paneKey);
       }
     }
-    client.getExecutionHostRouter().registerSessionTabs(
+    router.registerSessionTabs(
       worktreeId,
       envelope.executionHost,
       terminalHandles,

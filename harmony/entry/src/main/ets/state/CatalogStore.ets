@@ -198,6 +198,7 @@ export class CatalogStore {
   // Host screen state
   @Trace workspaces: Workspace[] = [];
   @Trace selectedWorkspace: string = '';
+  @Trace selectedExecutionHost: string = '';
   @Trace workspaceSearch: string = '';
   @Trace computerGroups: ComputerSection[] = [];
   @Trace foldedSections: string[] = [];
@@ -273,6 +274,46 @@ export class CatalogStore {
 
   mergedWorkspacesForHost(hostId: string): Workspace[] {
     return this.visibleCatalogs.get(hostId) ?? [];
+  }
+
+  workspaceExecutionHost(workspace: Workspace | undefined): string {
+    if (!workspace) {
+      return '';
+    }
+    const execId = workspace.raw['executionHostId'];
+    if (typeof execId === 'string' && execId.startsWith('runtime:')) {
+      return execId;
+    }
+    const hostId = workspace.raw['hostId'];
+    if (typeof hostId === 'string' && hostId.startsWith('runtime:')) {
+      return hostId;
+    }
+    return '';
+  }
+
+  resolveExecutionHostForWorkspace(hostId: string, workspaceId: string): string {
+    if (!hostId || !workspaceId) {
+      return '';
+    }
+    const relayed = this.relayedWorkspacesByHost.get(hostId) ?? [];
+    for (let i = 0; i < relayed.length; i++) {
+      if (relayed[i].id === workspaceId) {
+        const execHost = this.workspaceExecutionHost(relayed[i]);
+        if (execHost) {
+          return execHost;
+        }
+      }
+    }
+    const local = this.hostCatalogs.get(hostId) ?? [];
+    for (let i = 0; i < local.length; i++) {
+      if (local[i].id === workspaceId) {
+        const execHost = this.workspaceExecutionHost(local[i]);
+        if (execHost) {
+          return execHost;
+        }
+      }
+    }
+    return this.service?.executionHostForWorkspace(hostId, workspaceId) ?? '';
   }
 
   refreshCurrentCatalog(): void {
@@ -1415,6 +1456,7 @@ export class CatalogStore {
       this.currentHost = host;
       this.setCurrentHostConnectionState('connected');
       this.selectedWorkspace = '';
+      this.selectedExecutionHost = '';
       this.workspaceSearch = '';
       this.foldedSections = [];
       this.unfoldedAgents = [];
@@ -1436,6 +1478,7 @@ export class CatalogStore {
     this.currentHost = host;
     this.setCurrentHostConnectionState(this.connectedIds.includes(host.id) ? 'connected' : 'connecting');
     this.selectedWorkspace = '';
+    this.selectedExecutionHost = '';
     this.workspaceSearch = '';
     this.foldedSections = [];
     this.unfoldedAgents = [];

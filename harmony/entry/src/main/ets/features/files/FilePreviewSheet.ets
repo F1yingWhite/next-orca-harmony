@@ -151,7 +151,12 @@ export struct FilePreviewSheet {
       return;
     }
 
-    const client = this.store.service.client(this.hostId);
+    const rawWorkspaceId = this.worktreeSelector.startsWith('id:')
+      ? this.worktreeSelector.slice(3)
+      : this.worktreeSelector;
+    const execHost = this.store.selectedExecutionHost ||
+      this.store.catalogStore.resolveExecutionHostForWorkspace(this.hostId, rawWorkspaceId);
+    const client = this.store.service.scopedClient(this.hostId, execHost);
     const cacheDir = this.resolveCacheDir();
 
     try {

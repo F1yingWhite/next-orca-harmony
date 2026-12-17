@@ -117,6 +117,7 @@ function cloneHomeRowWithOffline(row: HomeRow, offline: boolean): HomeRow {
     workers: row.workers,
     desktopName: row.desktopName,
     executionHost: row.executionHost,
+    executionHostId: row.executionHostId,
     asking: row.asking,
     dot: row.dot,
     stale: row.stale,
@@ -1247,8 +1248,10 @@ export class FeedStore {
               return;
             }
             try {
-              const client = this.service.client(item.hostId);
-              const workspaces = this.catalogStore.hostCatalogs.get(item.hostId) ?? [];
+              const execHost = item.row.executionHostId ||
+                this.catalogStore.resolveExecutionHostForWorkspace(item.hostId, item.workspace);
+              const client = this.service.scopedClient(item.hostId, execHost);
+              const workspaces = this.catalogStore.mergedWorkspacesForHost(item.hostId);
               const hydrated = item.sourceKind === 'bot'
                 ? await hydrateBotFeedActionStrip(client, item, this.settingsState.language)
                 : await hydrateAgentFeedActionStrip(client, item, workspaces);
@@ -1358,7 +1361,9 @@ export class FeedStore {
     };
 
     try {
-      const client = this.service.client(item.hostId);
+      const execHost = item.row.executionHostId ||
+        this.catalogStore.resolveExecutionHostForWorkspace(item.hostId, item.workspace);
+      const client = this.service.scopedClient(item.hostId, execHost);
       const outcome = await executeFeedQuickActionOnClient(
         client,
         item,
@@ -1471,6 +1476,8 @@ export class FeedStore {
             botId: row.botId,
             hostId: row.hostId,
             desktopName: row.desktopName,
+            executionHost: row.executionHost,
+            executionHostId: row.executionHostId,
             title: row.title,
             detail: row.detail,
             workspace: row.workspace,
@@ -1510,6 +1517,8 @@ export class FeedStore {
           botId: row.botId,
           hostId: row.hostId,
           desktopName: row.desktopName,
+          executionHost: row.executionHost,
+          executionHostId: row.executionHostId,
           title: row.title,
           detail: row.detail,
           workspace: row.workspace,
@@ -1720,6 +1729,8 @@ export class FeedStore {
           botId: row.botId,
           hostId: row.hostId,
           desktopName: row.desktopName,
+          executionHost: row.executionHost,
+          executionHostId: row.executionHostId,
           title: row.title,
           detail: row.detail,
           workspace: row.workspace,

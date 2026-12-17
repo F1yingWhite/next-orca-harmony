@@ -109,7 +109,10 @@ export struct FilesScreen {
     }
     this.loading = true;
     this.errorText = '';
-    const client = this.store.service.client(hId);
+    const rawWorkspaceId = selector.startsWith('id:') ? selector.slice(3) : selector;
+    const execHost = this.store.selectedExecutionHost ||
+      this.store.catalogStore.resolveExecutionHostForWorkspace(hId, rawWorkspaceId);
+    const client = this.store.service.scopedClient(hId, execHost);
     try {
       this.entries = await readWorkspaceDirectory(client, selector, this.currentDir);
     } catch (err) {

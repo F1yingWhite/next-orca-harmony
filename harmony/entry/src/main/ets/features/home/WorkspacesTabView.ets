@@ -745,6 +745,8 @@ export struct WorkspacesTabView {
     this.store.currentHost = host;
     this.store.workspaces = this.store.catalogStore.mergedWorkspacesForHost(host.id);
     this.store.selectedWorkspace = workspaceId;
+    this.store.selectedExecutionHost =
+      this.store.catalogStore.resolveExecutionHostForWorkspace(host.id, workspaceId);
     return true;
   }
 

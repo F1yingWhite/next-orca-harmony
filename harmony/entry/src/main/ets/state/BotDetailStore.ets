@@ -22,6 +22,7 @@ import { BotChatEntry, BotItemEntry, HomeRow } from '../mobile/orca-mobile';
 import { PairedHost } from '../persistence/host-store';
 import { SystemKitsFacade } from '../platform/contracts';
 import { RpcRefusal } from '../protocol/reply-readers';
+import { DirectTransport } from '../transport/direct-transport';
 import { CatalogStore } from './CatalogStore';
 import { isDemoModeEffective, isDemoShowcaseHostId } from './demo-mode-mask';
 import { getDemoShowcaseBotDetail } from './demo-showcase-data';
@@ -31,6 +32,7 @@ import { SettingsState, StoreBridge } from './SettingsState';
 @ObservedV2
 export class BotDetailStore {
   @Trace activeBotHostId: string = '';
+  @Trace activeBotExecutionHost: string = '';
   @Trace activeBotId: string = '';
   @Trace activeBotRow: HomeRow | null = null;
   @Trace botDetailLoading: boolean = false;
@@ -72,6 +74,7 @@ export class BotDetailStore {
     this.botDetailRevision++;
     this.botAutomationsRevision++;
     this.activeBotHostId = '';
+    this.activeBotExecutionHost = '';
     this.activeBotId = '';
     this.activeBotRow = null;
     this.botDetailItems = [];
@@ -83,6 +86,25 @@ export class BotDetailStore {
     this.botDetailAutomationsLoading = false;
   }
 
+  private resolveBotExecutionHost(hostId: string, botId?: string): string {
+    if (botId) {
+      const bots = this.catalogStore.hostBotsByHost.get(hostId) ?? this.feedStore.feedBots;
+      const match = bots.find((row: HomeRow) => row.botId === botId && row.hostId === hostId)
+        ?? bots.find((row: HomeRow) => row.botId === botId);
+      if (match?.executionHostId) {
+        return match.executionHostId;
+      }
+    }
+    if (this.activeBotHostId === hostId && (!botId || this.activeBotId === botId)) {
+      return this.activeBotExecutionHost;
+    }
+    return '';
+  }
+
+  private botClient(hostId: string, botId?: string): DirectTransport {
+    return this.service!.scopedClient(hostId, this.resolveBotExecutionHost(hostId, botId));
+  }
+
   async openBotDetail(hostId: string, botId: string): Promise<void> {
     this.activeBotHostId = hostId;
     this.activeBotId = botId;
@@ -90,6 +112,7 @@ export class BotDetailStore {
     this.activeBotRow = bots.find((row: HomeRow) => row.botId === botId && row.hostId === hostId)
       ?? bots.find((row: HomeRow) => row.botId === botId)
       ?? null;
+    this.activeBotExecutionHost = this.activeBotRow?.executionHostId ?? '';
     this.botDetailError = '';
     this.bridge.notify();
     await this.loadBotDetail(hostId, botId);
@@ -136,8 +159,9 @@ export class BotDetailStore {
       const latestBotRow = bots.find((row: HomeRow) => row.botId === botId && row.hostId === hostId)
         ?? bots.find((row: HomeRow) => row.botId === botId)
         ?? this.activeBotRow;
+      this.activeBotExecutionHost = latestBotRow?.executionHostId ?? this.activeBotExecutionHost;
       const snapshot = await loadBotDetailSnapshot(
-        this.service.client(hostId),
+        this.botClient(hostId, botId),
         hostId,
         botId,
         latestBotRow
@@ -269,7 +293,7 @@ export class BotDetailStore {
       const botRow = bots.find((b: HomeRow) => b.botId === botId && (b.hostId === hostId || !b.hostId))
         ?? bots.find((b: HomeRow) => b.botId === botId);
       const rows = await loadBotAutomationsList(
-        this.service.client(hostId),
+        this.botClient(hostId, botId),
         botId,
         botRow?.workspace
       );
@@ -297,7 +321,7 @@ export class BotDetailStore {
       return false;
     }
     try {
-      await setBotAutomationEnabled(this.service.client(hostId), automationId, enabled);
+      await setBotAutomationEnabled(this.botClient(hostId, botId), automationId, enabled);
       this.kits?.haptics.notify('success');
       await this.loadBotAutomations(hostId, botId);
       return true;
@@ -312,7 +336,7 @@ export class BotDetailStore {
       return false;
     }
     try {
-      await triggerBotAutomationNow(this.service.client(hostId), automationId);
+      await triggerBotAutomationNow(this.botClient(hostId), automationId);
       this.kits?.haptics.notify('success');
       this.bridge.emitToast(t('platform.state.automationQueued'));
       return true;
@@ -341,7 +365,7 @@ export class BotDetailStore {
         if (host && !this.catalogStore.connectedIds.includes(host.id)) {
           await this.service.openHost(host);
         }
-        const target = await loadBotWorkspaceTarget(this.service.client(resolvedHostId), botId);
+        const target = await loadBotWorkspaceTarget(this.botClient(resolvedHostId, botId), botId);
         if (target && target.workspaceKey) {
           workspaceKey = target.workspaceKey;
           if (botRow) {
@@ -366,6 +390,7 @@ export class BotDetailStore {
       this.activeBotRow = botRow;
     }
     this.catalogStore.selectedWorkspace = workspaceKey;
+    this.catalogStore.selectedExecutionHost = botRow?.executionHostId ?? this.activeBotExecutionHost;
     this.bridge.openRoute({
       kind: 'files',
       hostId: resolvedHostId,
@@ -390,7 +415,7 @@ export class BotDetailStore {
     this.botActionBusy = true;
     this.bridge.notify();
     try {
-      await respondToBotItem(this.service.client(hostId), itemId, action, reply, extra);
+      await respondToBotItem(this.botClient(hostId, botId), itemId, action, reply, extra);
       this.kits?.haptics.notify('success');
       this.feedStore.invalidateBotFeedStrips(hostId, botId ? [botId] : undefined);
       await this.loadBotDetail(hostId, botId, true);
@@ -475,7 +500,7 @@ export class BotDetailStore {
         model: patch.model,
         clearLaunch: patch.clearLaunch
       };
-      await updateHostBot(this.service.client(hostId), botId, resolvedPatch);
+      await updateHostBot(this.botClient(hostId, botId), botId, resolvedPatch);
       this.kits?.haptics.notify('success');
       await this.feedStore.loadFeedBots(hostId, true);
       if (this.activeBotHostId === hostId && this.activeBotId === botId) {
@@ -502,7 +527,7 @@ export class BotDetailStore {
     this.botActionBusy = true;
     this.bridge.notify();
     try {
-      await deleteHostBot(this.service.client(hostId), botId);
+      await deleteHostBot(this.botClient(hostId, botId), botId);
       const current = this.catalogStore.hostBotsByHost.get(hostId) ?? [];
       this.catalogStore.hostBotsByHost.set(hostId, current.filter((row: HomeRow) => row.botId !== botId));
       this.feedStore.rebuildFeedBots();

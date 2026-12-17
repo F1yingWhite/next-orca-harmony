@@ -1,4 +1,5 @@
 import { I18nParams, t } from '../i18n/harmony-i18n';
+import { extractSessionIdFromPaneKey } from '../application/relayed-route-extract';
 import { RpcRefusal, RpcResponse } from '../protocol/reply-readers';
 import { DirectTransport } from './direct-transport';
 import {
@@ -45,7 +46,6 @@ const DESKTOP_ONLY_PREFIXES: string[] = [
   'runtime.',
   'notifications.',
   'pairing.',
-  'bots.',
   'accounts.',
   'stats.'
 ];
@@ -314,11 +314,40 @@ export class ExecutionHostRouteRegistry {
       }
     }
 
-    const paneKey = nonEmptyString(rec['paneKey']);
+    const paneKey = nonEmptyString(rec['paneKey']) || nonEmptyString(rec['pane']);
     if (paneKey) {
       const resolved = this.paneToHost.get(paneKey);
       if (resolved) {
         return resolved;
+      }
+      const extractedSession = extractSessionIdFromPaneKey(paneKey);
+      if (extractedSession) {
+        const bySession = this.sessionToHost.get(extractedSession);
+        if (bySession) {
+          return bySession;
+        }
+      }
+    }
+
+    const paneKeys = rec['paneKeys'];
+    if (Array.isArray(paneKeys)) {
+      const list = paneKeys as Object[];
+      for (let i = 0; i < list.length; i++) {
+        const entry = nonEmptyString(list[i]);
+        if (!entry) {
+          continue;
+        }
+        const byPane = this.paneToHost.get(entry);
+        if (byPane) {
+          return byPane;
+        }
+        const extracted = extractSessionIdFromPaneKey(entry);
+        if (extracted) {
+          const bySession = this.sessionToHost.get(extracted);
+          if (bySession) {
+            return bySession;
+          }
+        }
       }
     }
 
@@ -455,6 +484,10 @@ export class ExecutionHostScopedTransport extends DirectTransport {
       ? (override.executionHost as string)
       : this.executionHostId;
     return { executionHost: target };
+  }
+
+  getExecutionHostRouter(): ExecutionHostRouteRegistry | null {
+    return this.router;
   }
 
   get lastInboundAt(): number {

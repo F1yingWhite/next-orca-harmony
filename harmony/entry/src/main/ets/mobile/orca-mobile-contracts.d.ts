@@ -32,6 +32,7 @@ export type HomeRow = {
   workers?: HomeRow[]
   desktopName?: string
   executionHost?: string
+  executionHostId?: string
   asking?: boolean
   dot?: string
   stale?: boolean
