@@ -1432,14 +1432,15 @@ export class CatalogStore {
   }
 
   async confirmPair(hydrateClientIds: (hosts: PairedHost[]) => void): Promise<PairedHost | null> {
-    if (!this.pendingOffer || !this.service) {
+    const offer = this.pendingOffer;
+    if (!offer || !this.service) {
       return null;
     }
     this.busy = true;
     this.bridge.clearBanner();
     this.bridge.notify();
     try {
-      const host = await this.service.pair(this.pendingOffer);
+      const host = await this.service.pair(offer);
       this.hosts = this.service.listHosts();
       hydrateClientIds([host]);
       this.hostStates.set(host.id, 'connected');
@@ -1450,7 +1451,6 @@ export class CatalogStore {
       this.currentHost = host;
       this.setCurrentHostConnectionState('connected');
       this.pairingCode = '';
-      this.pendingOffer = null;
       this.settingsState.onboardingCompleted = true;
       void this.kits?.settings.patch({ onboardingCompleted: true });
       this.kits?.haptics.notify('success');
