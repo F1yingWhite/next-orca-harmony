@@ -122,7 +122,7 @@ function estimateCharWidthUnits(code: number, isMono: boolean): number {
     (code >= 0xffe0 && code <= 0xffe6) ||
     code >= 0x1f300
   ) {
-    return 1.05
+    return 1
   }
   if (isMono) {
     return 0.64
@@ -159,7 +159,7 @@ function estimateCellMaxLineWidth(raw: string, fontSize: number, isHeader: boole
     const isMono = span.kind === 'code'
     const isBold = isHeader || span.kind === 'bold' || span.bold === true
     const spanFontSize = isMono ? Math.max(12, fontSize - 1) : fontSize
-    const weightFactor = isBold ? 1.1 : 1
+    const weightFactor = isBold ? 1.05 : 1
     const text = span.text
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '\n') {
@@ -184,9 +184,9 @@ function estimateCellMaxLineWidth(raw: string, fontSize: number, isHeader: boole
 
 export function computeTableColumnWidths(tableData: MdTableData, fontSize: number): number[] {
   const cellFontSize = Math.max(12, fontSize - 1)
-  const minColWidth = Math.max(56, Math.round(cellFontSize * 4.5))
-  const maxColWidth = Math.max(180, Math.round(cellFontSize * 16.5))
-  const horizontalChrome = 30
+  const minColWidth = Math.max(56, Math.round(cellFontSize * 4.2))
+  const maxColWidth = Math.max(176, Math.round(cellFontSize * 15.5))
+  const horizontalChrome = 24
   const colCount = tableData.headers.length
   const widths: number[] = []
   for (let colIdx = 0; colIdx < colCount; colIdx++) {
