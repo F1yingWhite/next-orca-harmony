@@ -1,7 +1,12 @@
 import type { MdBlock, MdListItem } from './markdown-inline'
 import { hasUnescapedPipe, parseTableSeparatorRow, splitTableRow } from './markdown-table'
 
-export { computeListOrderedMarkerWidth, parseInlineMarkdown } from './markdown-inline'
+export {
+  computeListBulletMarkerWidth,
+  computeListItemStartPadding,
+  computeListOrderedMarkerWidth,
+  parseInlineMarkdown
+} from './markdown-inline'
 export type {
   MdBlock,
   MdInlineSpan,
@@ -223,7 +228,32 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
       const listItems: MdListItem[] = [firstListItem]
       const items: string[] = [firstListItem.text]
       i++
-      while (i < lines.length && !/^\s*$/.test(lines[i])) {
+      while (i < lines.length) {
+        if (/^\s*$/.test(lines[i])) {
+          let look = i + 1
+          while (look < lines.length && /^\s*$/.test(lines[look])) {
+            look++
+          }
+          if (look < lines.length && parseListLine(lines[look]) !== null) {
+            i = look
+            continue
+          }
+          if (
+            look < lines.length &&
+            /^(?: {2,}|\t)/.test(lines[look]) &&
+            !isBlockStartLine(lines, look)
+          ) {
+            const lastItemIdx = listItems.length - 1
+            const prevItem = lastItemIdx >= 0 ? listItems[lastItemIdx] : undefined
+            if (prevItem) {
+              prevItem.text = `${prevItem.text}\n\n${lines[look].trim()}`
+              items[lastItemIdx] = prevItem.text
+            }
+            i = look + 1
+            continue
+          }
+          break
+        }
         const nextItem = parseListLine(lines[i])
         if (nextItem !== null) {
           listItems.push(nextItem)

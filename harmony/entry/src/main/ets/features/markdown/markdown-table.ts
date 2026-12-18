@@ -159,7 +159,7 @@ function estimateCellMaxLineWidth(raw: string, fontSize: number, isHeader: boole
     const isMono = span.kind === 'code'
     const isBold = isHeader || span.kind === 'bold' || span.bold === true
     const spanFontSize = isMono ? Math.max(12, fontSize - 1) : fontSize
-    const weightFactor = isBold ? 1.06 : 1
+    const weightFactor = isBold ? 1.1 : 1
     const text = span.text
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '\n') {

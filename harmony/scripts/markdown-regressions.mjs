@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import {
+  computeListItemStartPadding,
   computeListOrderedMarkerWidth,
   computeTableLayoutMetrics,
   parseInlineMarkdown,
@@ -105,6 +106,21 @@ assert.deepEqual(
 assert.ok(
   computeListOrderedMarkerWidth(listBlocks[0].listItems, 15) >
     computeListOrderedMarkerWidth([listBlocks[0].listItems[0]], 15)
+)
+
+// 4b. Loose ordered list keeps one unified list block & aligns nested child to parent text column
+const looseListBlocks = parseMarkdownBlocks(
+  ['1. 第一项', '', '   续段说明', '', '   - 嵌套子项', '', '10. 第十项'].join('\n')
+)
+assert.equal(looseListBlocks.length, 1, 'loose list with blank lines stays a single list block')
+assert.equal(looseListBlocks[0].kind, 'list')
+assert.equal(looseListBlocks[0].listItems.length, 3)
+assert.equal(looseListBlocks[0].listItems[0].text, '第一项\n\n续段说明')
+const looseMarkerWidth = computeListOrderedMarkerWidth(looseListBlocks[0].listItems, 15)
+assert.equal(
+  computeListItemStartPadding(looseListBlocks[0].listItems, 1, 15, looseMarkerWidth),
+  2 + looseMarkerWidth + 8,
+  'nested bullet under ordered list aligns with parent item text start'
 )
 
 // 5. Fenced code blocks keep <br> literal
