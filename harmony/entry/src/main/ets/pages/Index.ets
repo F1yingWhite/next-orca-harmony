@@ -1041,9 +1041,13 @@ struct Index {
             this.nav.pop();
           },
           onPaired: () => {
+            const pairedHostId = this.store.currentHost?.id ?? '';
             this.showOnboarding = false;
             this.resetStackToBase();
-            this.nav.openHost(this.store.currentHost?.id ?? '');
+            this.store.pendingOffer = null;
+            if (pairedHostId) {
+              this.nav.openHost(pairedHostId);
+            }
           }
         })
       } else if (name === ROUTE_TASKS) {

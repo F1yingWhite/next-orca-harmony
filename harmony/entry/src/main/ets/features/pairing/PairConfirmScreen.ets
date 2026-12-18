@@ -2,6 +2,7 @@ import { unifiedDataChannel } from '@kit.ArkData';
 import { BreakpointType } from '../../navigation/Routes';
 import { isTailscaleEndpoint } from '../../mobile/orca-mobile';
 import { hostFingerprint } from '../../security/byte-codec';
+import { PairingOffer, PairingRelay } from '../../security/pairing-codec';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
 import {
@@ -33,8 +34,65 @@ export struct PairConfirmScreen {
   @Event onPaired: () => void = () => {};
 
   @Local private pairSubmitting: boolean = false;
+  @Local private offerSnapshot: PairingOffer | null = null;
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
+
+  aboutToAppear(): void {
+    this.offerSnapshot = this.store.pendingOffer;
+  }
+
+  aboutToDisappear(): void {
+    if (this.offerSnapshot !== null && this.store.pendingOffer === this.offerSnapshot) {
+      this.store.pendingOffer = null;
+    }
+  }
+
+  private activeOffer(): PairingOffer | null {
+    return this.store.pendingOffer ?? this.offerSnapshot;
+  }
+
+  private activeOfferHostName(): string {
+    return this.activeOffer()?.hostName ?? '';
+  }
+
+  private activeOfferEndpoint(): string {
+    return this.activeOffer()?.endpoint ?? '';
+  }
+
+  private activeOfferRelay(): PairingRelay | undefined {
+    return this.activeOffer()?.relay;
+  }
+
+  private activeOfferTransportLabel(): string {
+    if (this.activeOfferRelay()) {
+      return t('home.pairing.directRelay');
+    }
+    return isTailscaleEndpoint(this.activeOfferEndpoint())
+      ? t('home.pairing.directTailscale')
+      : t('home.pairing.directLan');
+  }
+
+  private activeOfferRelaySummary(): string {
+    const relay = this.activeOfferRelay();
+    if (!relay) {
+      return '';
+    }
+    const relayHost = this.store.demoModeEnabled ? 'demo-relay-host' : relay.relayHostId;
+    return `Relay: ${relayHost} · ${this.store.displayEndpoint(relay.cellUrl, '')}`;
+  }
+
+  private activeOfferFingerprint(): string {
+    const key = this.activeOffer()?.publicKeyB64 ?? '';
+    if (!key) {
+      return '';
+    }
+    try {
+      return hostFingerprint(key);
+    } catch {
+      return '';
+    }
+  }
 
   private effectiveBreakpoint(): BreakpointType {
     return this.windowMetrics.windowBreakpoint || this.breakpoint;
@@ -44,14 +102,12 @@ export struct PairConfirmScreen {
     return this.pairSubmitting || this.store.busy;
   }
 
-
   build() {
     Column({ space: 0 }) {
       PageHeaderBar({
         title: t('app.pairConfirm.title'),
         backA11y: t('common.back'),
         onBack: () => {
-          this.store.pendingOffer = null;
           this.onBack();
         }
       })
@@ -59,7 +115,7 @@ export struct PairConfirmScreen {
       Scroll() {
         Column() {
           Column() {
-            if (this.store.pendingOffer !== null) {
+            if (this.activeOffer() !== null) {
             OrcaGroupedCard({ cardPadding: OrcaSpacing.LGX }) {
               Column({ space: 14 }) {
                 Row({ space: OrcaSpacing.MD }) {
@@ -74,7 +130,7 @@ export struct PairConfirmScreen {
                   .backgroundColor($r('app.color.orca_skill_token_bg'))
 
                   Column({ space: OrcaSpacing.XXS }) {
-                    Text(this.store.displayHostName('', this.store.pendingOffer.hostName))
+                    Text(this.store.displayHostName('', this.activeOfferHostName()))
                       .fontSize($r('app.float.orca_chatheading1_size'))
                       .fontWeight(FontWeight.Bold)
                       .fontColor($r('app.color.orca_foreground'))
@@ -92,15 +148,11 @@ export struct PairConfirmScreen {
 
                 Row({ space: OrcaSpacing.XSM }) {
                   OrcaStatusPill({
-                    label: this.store.pendingOffer.relay
-                      ? t('home.pairing.directRelay')
-                      : (isTailscaleEndpoint(this.store.pendingOffer.endpoint)
-                        ? t('home.pairing.directTailscale')
-                        : t('home.pairing.directLan')),
+                    label: this.activeOfferTransportLabel(),
                     tone: 'accent'
                   })
 
-                  if (this.store.pendingOffer.relay && isTailscaleEndpoint(this.store.pendingOffer.endpoint)) {
+                  if (this.activeOfferRelay() && isTailscaleEndpoint(this.activeOfferEndpoint())) {
                     OrcaStatusPill({
                       label: 'Tailscale',
                       tone: 'muted'
@@ -110,15 +162,15 @@ export struct PairConfirmScreen {
                 .width('100%')
 
                 Column({ space: 4 }) {
-                  Text(this.store.displayEndpoint(this.store.pendingOffer.endpoint, ''))
+                  Text(this.store.displayEndpoint(this.activeOfferEndpoint(), ''))
                     .fontSize(OrcaTypography.CODE_DENSE)
                     .lineHeight(OrcaTypography.CODE_DENSE_LINE)
                     .fontFamily(OrcaTypography.MONO_FAMILY)
                     .fontColor($r('app.color.orca_muted'))
                     .wordBreak(WordBreak.BREAK_ALL)
 
-                  if (this.store.pendingOffer.relay) {
-                    Text(`Relay: ${this.store.demoModeEnabled ? 'demo-relay-host' : this.store.pendingOffer.relay.relayHostId} · ${this.store.displayEndpoint(this.store.pendingOffer.relay.cellUrl, '')}`)
+                  if (this.activeOfferRelay()) {
+                    Text(this.activeOfferRelaySummary())
                       .fontSize(OrcaTypography.BADGE)
                       .lineHeight(OrcaTypography.BADGE_LINE)
                       .fontFamily(OrcaTypography.MONO_FAMILY)
@@ -146,7 +198,7 @@ export struct PairConfirmScreen {
                   .width('100%')
                   .alignItems(VerticalAlign.Center)
 
-                  Text(hostFingerprint(this.store.pendingOffer.publicKeyB64))
+                  Text(this.activeOfferFingerprint())
                     .fontSize($r('app.float.orca_chatheading1_size'))
                     .lineHeight($r('app.float.orca_chatheading1_line'))
                     .fontFamily(OrcaTypography.MONO_FAMILY)
@@ -162,12 +214,13 @@ export struct PairConfirmScreen {
                     .copyOption(CopyOptions.LocalDevice)
                     .draggable(true)
                     .onDragStart((event: DragEvent) => {
-                      if (!this.store.pendingOffer) {
+                      const fingerprint = this.activeOfferFingerprint();
+                      if (!fingerprint) {
                         return {};
                       }
                       const data = new unifiedDataChannel.UnifiedData();
                       const record = new unifiedDataChannel.PlainText();
-                      record.textContent = hostFingerprint(this.store.pendingOffer.publicKeyB64);
+                      record.textContent = fingerprint;
                       data.addRecord(record);
                       event.setData(data);
                       return {};
@@ -190,12 +243,17 @@ export struct PairConfirmScreen {
                     loading: this.isBusyState(),
                     isEnabled: !this.isBusyState(),
                     onTap: () => {
+                      if (this.isBusyState()) {
+                        return;
+                      }
                       this.pairSubmitting = true;
                       void this.store.confirmPair().then((host) => {
                         this.pairSubmitting = false;
                         if (host) {
                           this.onPaired();
                         }
+                      }).catch(() => {
+                        this.pairSubmitting = false;
                       });
                     }
                   })
@@ -204,7 +262,6 @@ export struct PairConfirmScreen {
                     label: t('common.cancel'),
                     isEnabled: !this.isBusyState(),
                     onTap: () => {
-                      this.store.pendingOffer = null;
                       this.onBack();
                     }
                   })
