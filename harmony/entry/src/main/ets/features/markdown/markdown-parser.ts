@@ -1,3 +1,4 @@
+import { finalizeListItem, parseListLineRaw } from './markdown-inline'
 import type { MdBlock, MdListItem } from './markdown-inline'
 import { hasUnescapedPipe, parseTableSeparatorRow, splitTableRow } from './markdown-table'
 
@@ -32,52 +33,6 @@ function hashSignature(input: string): string {
   return `${input.length}:${(h >>> 0).toString(36)}`
 }
 
-function leadingIndentColumns(line: string): number {
-  let cols = 0
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === ' ') {
-      cols += 1
-    } else if (line[i] === '\t') {
-      cols += 2
-    } else {
-      break
-    }
-  }
-  return cols
-}
-
-function parseListLine(line: string): MdListItem | null {
-  const unorderedMatch = line.match(/^([ \t]*)[-*+]\s+(.*)$/)
-  if (unorderedMatch) {
-    const indent = Math.min(3, Math.floor(leadingIndentColumns(unorderedMatch[1]) / 2))
-    const body = unorderedMatch[2]
-    const taskMatch = body.match(/^\[([ xX])\]\s+(.*)$/)
-    if (taskMatch) {
-      return {
-        text: taskMatch[2],
-        indent,
-        marker: '',
-        ordered: false,
-        taskState: taskMatch[1].toLowerCase() === 'x' ? 'done' : 'todo'
-      }
-    }
-    const bullet = indent === 0 ? '•' : indent === 1 ? '◦' : '▪'
-    return { text: body, indent, marker: bullet, ordered: false, taskState: '' }
-  }
-  const orderedMatch = line.match(/^([ \t]*)(\d+)\.\s+(.*)$/)
-  if (orderedMatch) {
-    const indent = Math.min(3, Math.floor(leadingIndentColumns(orderedMatch[1]) / 2))
-    return {
-      text: orderedMatch[3],
-      indent,
-      marker: `${orderedMatch[2]}.`,
-      ordered: true,
-      taskState: ''
-    }
-  }
-  return null
-}
-
 function isHorizontalRuleLine(line: string): boolean {
   return /^\s*(\*{3,}|-{3,}|_{3,})\s*$/.test(line) || /^\s*<hr\s*\/?>\s*$/i.test(line)
 }
@@ -89,7 +44,7 @@ function isBlockStartLine(lines: string[], idx: number): boolean {
     /^(#{1,6})\s+/.test(line) ||
     /^>\s?/.test(line) ||
     isHorizontalRuleLine(line) ||
-    parseListLine(line) !== null
+    parseListLineRaw(line) !== null
   ) {
     return true
   }
@@ -223,8 +178,10 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
       }
     }
 
-    const firstListItem = parseListLine(line)
-    if (firstListItem !== null) {
+    const firstParsed = parseListLineRaw(line)
+    if (firstParsed !== null) {
+      const indentStack: number[] = [firstParsed.leadingCols]
+      const firstListItem = finalizeListItem(firstParsed, indentStack)
       const listItems: MdListItem[] = [firstListItem]
       const items: string[] = [firstListItem.text]
       i++
@@ -234,7 +191,7 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
           while (look < lines.length && /^\s*$/.test(lines[look])) {
             look++
           }
-          if (look < lines.length && parseListLine(lines[look]) !== null) {
+          if (look < lines.length && parseListLineRaw(lines[look]) !== null) {
             i = look
             continue
           }
@@ -254,8 +211,9 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
           }
           break
         }
-        const nextItem = parseListLine(lines[i])
-        if (nextItem !== null) {
+        const nextParsed = parseListLineRaw(lines[i])
+        if (nextParsed !== null) {
+          const nextItem = finalizeListItem(nextParsed, indentStack)
           listItems.push(nextItem)
           items.push(nextItem.text)
           i++

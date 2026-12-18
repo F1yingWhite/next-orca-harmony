@@ -142,6 +142,89 @@ export function parseInlineMarkdown(raw: string): MdInlineSpan[] {
   return spans
 }
 
+export type ParsedListLine = {
+  item: MdListItem
+  leadingCols: number
+}
+
+function leadingIndentColumns(line: string): number {
+  let cols = 0
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === ' ') {
+      cols += 1
+    } else if (line[i] === '\t') {
+      cols += 2
+    } else {
+      break
+    }
+  }
+  return cols
+}
+
+function bulletForIndent(indent: number): string {
+  return indent === 0 ? '•' : indent === 1 ? '◦' : '▪'
+}
+
+export function parseListLineRaw(line: string): ParsedListLine | null {
+  const unorderedMatch = line.match(/^([ \t]*)[-*+]\s+(.*)$/)
+  if (unorderedMatch) {
+    const leadingCols = leadingIndentColumns(unorderedMatch[1])
+    const body = unorderedMatch[2]
+    const taskMatch = body.match(/^\[([ xX])\]\s+(.*)$/)
+    if (taskMatch) {
+      return {
+        leadingCols,
+        item: {
+          text: taskMatch[2],
+          indent: 0,
+          marker: '',
+          ordered: false,
+          taskState: taskMatch[1].toLowerCase() === 'x' ? 'done' : 'todo'
+        }
+      }
+    }
+    return {
+      leadingCols,
+      item: { text: body, indent: 0, marker: '•', ordered: false, taskState: '' }
+    }
+  }
+  const orderedMatch = line.match(/^([ \t]*)(\d+)\.\s+(.*)$/)
+  if (orderedMatch) {
+    const leadingCols = leadingIndentColumns(orderedMatch[1])
+    return {
+      leadingCols,
+      item: {
+        text: orderedMatch[3],
+        indent: 0,
+        marker: `${orderedMatch[2]}.`,
+        ordered: true,
+        taskState: ''
+      }
+    }
+  }
+  return null
+}
+
+function resolveListIndentLevel(indentStack: number[], leadingCols: number): number {
+  while (indentStack.length > 1 && leadingCols < (indentStack.at(-1) ?? 0)) {
+    indentStack.pop()
+  }
+  if (leadingCols > (indentStack.at(-1) ?? 0)) {
+    indentStack.push(leadingCols)
+  }
+  return Math.min(3, indentStack.length - 1)
+}
+
+export function finalizeListItem(parsed: ParsedListLine, indentStack: number[]): MdListItem {
+  const indent = resolveListIndentLevel(indentStack, parsed.leadingCols)
+  const item = parsed.item
+  item.indent = indent
+  if (!item.ordered && item.taskState === '') {
+    item.marker = bulletForIndent(indent)
+  }
+  return item
+}
+
 export function computeListOrderedMarkerWidth(listItems: MdListItem[], fontSize: number): number {
   let maxLen = 0
   for (let i = 0; i < listItems.length; i++) {

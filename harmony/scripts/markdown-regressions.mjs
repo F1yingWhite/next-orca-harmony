@@ -108,19 +108,41 @@ assert.ok(
     computeListOrderedMarkerWidth([listBlocks[0].listItems[0]], 15)
 )
 
-// 4b. Loose ordered list keeps one unified list block & aligns nested child to parent text column
+// 4b. Loose ordered list keeps one unified list block & aligns 3-space and 4-space nested children identically
 const looseListBlocks = parseMarkdownBlocks(
-  ['1. 第一项', '', '   续段说明', '', '   - 嵌套子项', '', '10. 第十项'].join('\n')
+  [
+    '1. 第一项',
+    '',
+    '   续段说明',
+    '',
+    '   - 嵌套子项 A',
+    '',
+    '10. 第十项',
+    '    - 嵌套子项 B'
+  ].join('\n')
 )
 assert.equal(looseListBlocks.length, 1, 'loose list with blank lines stays a single list block')
 assert.equal(looseListBlocks[0].kind, 'list')
-assert.equal(looseListBlocks[0].listItems.length, 3)
+assert.equal(looseListBlocks[0].listItems.length, 4)
 assert.equal(looseListBlocks[0].listItems[0].text, '第一项\n\n续段说明')
+assert.equal(looseListBlocks[0].listItems[1].indent, 1)
+assert.equal(looseListBlocks[0].listItems[1].marker, '◦')
+assert.equal(
+  looseListBlocks[0].listItems[3].indent,
+  1,
+  '4-space child under 10. is level 1, not level 2'
+)
+assert.equal(looseListBlocks[0].listItems[3].marker, '◦')
 const looseMarkerWidth = computeListOrderedMarkerWidth(looseListBlocks[0].listItems, 15)
 assert.equal(
   computeListItemStartPadding(looseListBlocks[0].listItems, 1, 15, looseMarkerWidth),
   2 + looseMarkerWidth + 8,
-  'nested bullet under ordered list aligns with parent item text start'
+  'nested bullet under 1. aligns with parent item text start'
+)
+assert.equal(
+  computeListItemStartPadding(looseListBlocks[0].listItems, 3, 15, looseMarkerWidth),
+  2 + looseMarkerWidth + 8,
+  'nested bullet under 10. aligns identically with nested bullet under 1.'
 )
 
 // 5. Fenced code blocks keep <br> literal

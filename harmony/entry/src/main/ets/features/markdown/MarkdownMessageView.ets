@@ -369,6 +369,7 @@ export struct MarkdownMessageView {
         } else if (span.kind === 'strike') {
           Span(span.text)
             .fontWeight(span.bold ? FontWeight.Bold : (customWeight ?? FontWeight.Normal))
+            .fontColor($r('app.color.orca_muted'))
             .decoration({ type: TextDecorationType.LineThrough, color: $r('app.color.orca_muted') })
         } else if (span.kind === 'link') {
           Span(span.text)
