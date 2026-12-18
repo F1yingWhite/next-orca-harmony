@@ -299,7 +299,9 @@
     },
     "groups": {
       "allBots": "所有機器人",
+      "composerPlaceholder": "傳訊息給群組，輸入 @ 可提及機器人",
       "memberAgents_other": "{{count}} 個代理程式",
+      "newThread": "在 {{name}} 中建立討論串",
       "onlyWhenMentioned": "僅在被提及時",
       "you": "你"
     },

@@ -60,6 +60,7 @@ export interface FeedActionHooks {
   scheduleLiveSync(): void;
   syncActiveBotAvatar(hostId: string, botId: string, version: string, uri: string): void;
   refreshActiveBotDetailIfMatching(hostId: string, botId?: string): void;
+  loadHostBotGroups?(hostId: string): void;
 }
 
 const LIVE_VIEW_COALESCE_MS = 800;
@@ -1627,6 +1628,7 @@ export class FeedStore {
       this.catalogStore.refreshWorkspacesTab();
       this.catalogStore.scheduleCatalogCacheSave(this.feedAgents);
       this.hooks?.scheduleLiveSync();
+      this.hooks?.loadHostBotGroups?.(hostId);
       if (this.catalogStore.activeTab === 1) {
         this.catalogStore.catalog = this.catalogStore.botsCatalog();
       } else if (this.catalogStore.activeTab === 0 && !this.feedRefreshInFlight) {

@@ -361,9 +361,25 @@ export type HarmonyI18nKey =
   | "bots.failures.toolValueMissing"
   | "bots.failures.toolValuesUnmoved"
   | "bots.groups.allBots"
+  | "bots.groups.composerPlaceholder"
+  | "bots.groups.emptyRoom"
+  | "bots.groups.failedToLoad"
+  | "bots.groups.loadEarlier"
+  | "bots.groups.mainRoom"
   | "bots.groups.memberAgents_one"
   | "bots.groups.memberAgents_other"
+  | "bots.groups.newThread"
   | "bots.groups.onlyWhenMentioned"
+  | "bots.groups.remoteAskFailed"
+  | "bots.groups.remoteAskSending"
+  | "bots.groups.remoteAskStopped"
+  | "bots.groups.requestFailed"
+  | "bots.groups.revoked"
+  | "bots.groups.running"
+  | "bots.groups.sectionTitle"
+  | "bots.groups.send"
+  | "bots.groups.stop"
+  | "bots.groups.threadTitleFallback"
   | "bots.groups.you"
   | "bots.harmony.automationsSheet.countSubtitle"
   | "bots.harmony.automationsSheet.defaultName"
@@ -2712,9 +2728,25 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.failures.toolValueMissing": "Enter a value for each row, or remove the row.",
   "bots.failures.toolValuesUnmoved": "A tool still holds its saved values. Reopen the bot’s tools to move them.",
   "bots.groups.allBots": "All bots",
+  "bots.groups.composerPlaceholder": "Message group (use @ to mention a bot)...",
+  "bots.groups.emptyRoom": "No messages yet. Say hello or @mention a bot to start.",
+  "bots.groups.failedToLoad": "Failed to load group chat.",
+  "bots.groups.loadEarlier": "Load earlier messages",
+  "bots.groups.mainRoom": "Main room",
   "bots.groups.memberAgents_one": "{{count}} agent",
   "bots.groups.memberAgents_other": "{{count}} agents",
+  "bots.groups.newThread": "New thread",
   "bots.groups.onlyWhenMentioned": "Only when mentioned",
+  "bots.groups.remoteAskFailed": "Remote ask failed",
+  "bots.groups.remoteAskSending": "Sending to remote bot…",
+  "bots.groups.remoteAskStopped": "Stopped",
+  "bots.groups.requestFailed": "Group request failed.",
+  "bots.groups.revoked": "Revoked",
+  "bots.groups.running": "Running",
+  "bots.groups.sectionTitle": "Group Chats",
+  "bots.groups.send": "Send",
+  "bots.groups.stop": "Stop",
+  "bots.groups.threadTitleFallback": "Thread",
   "bots.groups.you": "You",
   "bots.harmony.automationsSheet.countSubtitle": "{{count}} automations",
   "bots.harmony.automationsSheet.defaultName": "Automation",

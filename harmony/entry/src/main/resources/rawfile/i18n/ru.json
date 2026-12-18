@@ -306,10 +306,12 @@
     },
     "groups": {
       "allBots": "Все боты",
+      "composerPlaceholder": "Напишите группе, @ — упомянуть бота",
       "memberAgents_few": "{{count}} агента",
       "memberAgents_many": "{{count}} агентов",
       "memberAgents_one": "{{count}} агент",
       "memberAgents_other": "{{count}} агента",
+      "newThread": "Новая ветка в {{name}}",
       "onlyWhenMentioned": "Только при упоминании",
       "you": "Вы"
     },

@@ -299,8 +299,10 @@
     },
     "groups": {
       "allBots": "Alle Bots",
+      "composerPlaceholder": "Nachricht an die Gruppe, mit @ einen Bot erwähnen",
       "memberAgents_one": "{{count}} Agent",
       "memberAgents_other": "{{count}} Agenten",
+      "newThread": "Neuer Thread in {{name}}",
       "onlyWhenMentioned": "Nur bei Erwähnung",
       "you": "Du"
     },

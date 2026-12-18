@@ -306,8 +306,10 @@
     },
     "groups": {
       "allBots": "Tüm botlar",
+      "composerPlaceholder": "Gruba mesaj yazın; bir bottan bahsetmek için @ kullanın",
       "memberAgents_one": "{{count}} ajan",
       "memberAgents_other": "{{count}} ajan",
+      "newThread": "{{name}} içinde yeni ileti dizisi",
       "onlyWhenMentioned": "Yalnızca bahsedildiğinde",
       "you": "Siz"
     },

@@ -306,6 +306,8 @@
     },
     "groups": {
       "allBots": "すべてのボット",
+      "composerPlaceholder": "グループにメッセージを送信、@ でボットをメンション",
+      "newThread": "{{name}} の新規スレッド",
       "onlyWhenMentioned": "メンションされたときのみ",
       "you": "あなた"
     },

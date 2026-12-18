@@ -7,6 +7,7 @@ export const ROUTE_PAIR: string = 'pair';
 export const ROUTE_CONFIRM: string = 'confirm';
 export const ROUTE_TASKS: string = 'tasks';
 export const ROUTE_BOT_DETAIL: string = 'bot-detail';
+export const ROUTE_BOT_GROUP: string = 'bot-group';
 export const ROUTE_SOURCE_CONTROL: string = 'source-control';
 export const ROUTE_FILES: string = 'files';
 export const ROUTE_MCP: string = 'mcp';
@@ -52,6 +53,14 @@ export interface BotDetailRouteCommand {
   botId: string;
 }
 
+export interface BotGroupRouteCommand {
+  kind: 'bot-group';
+  hostId: string;
+  groupId: string;
+  executionHostId?: string;
+  threadId?: string;
+}
+
 export interface WorkspaceToolRouteCommand {
   kind: 'files' | 'source-control';
   hostId: string;
@@ -77,6 +86,7 @@ export type AppRouteCommand =
   | SimpleRouteCommand
   | TasksRouteCommand
   | BotDetailRouteCommand
+  | BotGroupRouteCommand
   | WorkspaceToolRouteCommand
   | BrowserRouteCommand
   | SettingsRouteCommand;
@@ -125,6 +135,20 @@ export class BotDetailRouteParam {
   constructor(hostId: string, botId: string) {
     this.hostId = hostId;
     this.botId = botId;
+  }
+}
+
+export class BotGroupRouteParam {
+  hostId: string;
+  groupId: string;
+  executionHostId: string;
+  threadId: string;
+
+  constructor(hostId: string, groupId: string, executionHostId: string = '', threadId: string = '') {
+    this.hostId = hostId;
+    this.groupId = groupId;
+    this.executionHostId = executionHostId;
+    this.threadId = threadId;
   }
 }
 

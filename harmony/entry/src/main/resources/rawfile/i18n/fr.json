@@ -299,9 +299,11 @@
     },
     "groups": {
       "allBots": "Tous les bots",
+      "composerPlaceholder": "Écrivez au groupe, @ pour mentionner un bot",
       "memberAgents_many": "{{count}} agents",
       "memberAgents_one": "{{count}} agent",
       "memberAgents_other": "{{count}} agents",
+      "newThread": "Nouveau fil dans {{name}}",
       "onlyWhenMentioned": "Sur mention uniquement",
       "you": "Vous"
     },

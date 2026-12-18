@@ -299,7 +299,9 @@
     },
     "groups": {
       "allBots": "모든 봇",
+      "composerPlaceholder": "그룹에 메시지 보내기, @로 봇 멘션",
       "memberAgents_other": "에이전트 {{count}}개",
+      "newThread": "{{name}}의 새 스레드",
       "onlyWhenMentioned": "멘션될 때만",
       "you": "나"
     },
