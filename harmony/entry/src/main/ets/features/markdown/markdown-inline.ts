@@ -206,10 +206,15 @@ export function parseListLineRaw(line: string): ParsedListLine | null {
 }
 
 function resolveListIndentLevel(indentStack: number[], leadingCols: number): number {
-  while (indentStack.length > 1 && leadingCols < (indentStack.at(-1) ?? 0)) {
+  while (indentStack.length > 1) {
+    const topIdx = indentStack.length - 1
+    if (leadingCols >= indentStack[topIdx]) {
+      break
+    }
     indentStack.pop()
   }
-  if (leadingCols > (indentStack.at(-1) ?? 0)) {
+  const topIdx = indentStack.length - 1
+  if (leadingCols > indentStack[topIdx]) {
     indentStack.push(leadingCols)
   }
   return Math.min(3, indentStack.length - 1)
