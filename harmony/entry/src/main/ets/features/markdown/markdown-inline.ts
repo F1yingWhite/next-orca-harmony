@@ -150,10 +150,54 @@ export function computeListOrderedMarkerWidth(listItems: MdListItem[], fontSize:
     }
   }
   if (maxLen >= 4) {
-    return Math.ceil(fontSize * 2.6)
+    return Math.ceil(fontSize * 2.75)
   }
   if (maxLen === 3) {
-    return Math.ceil(fontSize * 2)
+    return Math.ceil(fontSize * 2.15)
   }
-  return Math.ceil(fontSize * 1.45)
+  return Math.ceil(fontSize * 1.5)
+}
+
+export function computeListBulletMarkerWidth(fontSize: number): number {
+  return Math.max(16, Math.ceil(fontSize * 0.95))
+}
+
+export function computeListItemStartPadding(
+  listItems: MdListItem[],
+  itemIndex: number,
+  fontSize: number,
+  orderedMarkerWidth: number
+): number {
+  const item = listItems[itemIndex]
+  if (!item || item.indent <= 0) {
+    return 2
+  }
+  const bulletWidth = computeListBulletMarkerWidth(fontSize)
+  const markerGap = 8
+  const maxIndentPadding = Math.round(fontSize * 5.2)
+  const paddings: number[] = []
+  for (let idx = 0; idx <= itemIndex; idx++) {
+    const cur = listItems[idx]
+    if (!cur || cur.indent <= 0) {
+      paddings.push(2)
+      continue
+    }
+    let ancestorIdx = -1
+    for (let prev = idx - 1; prev >= 0; prev--) {
+      if (listItems[prev].indent < cur.indent) {
+        ancestorIdx = prev
+        break
+      }
+    }
+    if (ancestorIdx >= 0) {
+      const anc = listItems[ancestorIdx]
+      const ancMarkerWidth = anc.ordered ? orderedMarkerWidth : bulletWidth
+      const levelDiff = Math.max(1, cur.indent - anc.indent)
+      const step = ancMarkerWidth + markerGap + (levelDiff - 1) * (bulletWidth + markerGap)
+      paddings.push(Math.min(maxIndentPadding, paddings[ancestorIdx] + step))
+    } else {
+      paddings.push(Math.min(maxIndentPadding, 2 + cur.indent * (bulletWidth + markerGap)))
+    }
+  }
+  return paddings[itemIndex] ?? 2
 }

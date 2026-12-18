@@ -15,6 +15,8 @@ import {
 import { createQuoteEditMenuOptions } from '../composer/quote-reply';
 import { CodeBlockCard } from './CodeBlockCard';
 import {
+  computeListBulletMarkerWidth,
+  computeListItemStartPadding,
   computeListOrderedMarkerWidth,
   computeTableLayoutMetrics,
   MdBlock,
@@ -299,6 +301,19 @@ export struct MarkdownMessageView {
     return { left: 0, right: 0, top: 0, bottom: 0 };
   }
 
+  private shouldFillBubbleWidth(blocks: MdBlock[]): boolean {
+    if (this.role !== 'user') {
+      return true;
+    }
+    for (let i = 0; i < blocks.length; i++) {
+      const kind = blocks[i].kind;
+      if (kind === 'quote' || kind === 'list' || kind === 'table' || kind === 'code' || kind === 'hr') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private inlinePlainText(raw: string): string {
     return getCachedInlineMarkdown(raw).plainText;
   }
@@ -372,7 +387,7 @@ export struct MarkdownMessageView {
     }
     .width(expandInRow ? undefined : (fillWidth ? '100%' : undefined))
     .layoutWeight(expandInRow ? 1 : 0)
-    .constraintSize(expandInRow ? { minWidth: 0 } : {})
+    .constraintSize(expandInRow ? { minWidth: 0, maxWidth: '100%' } : { maxWidth: '100%' })
     .textAlign(textAlign)
     .wordBreak(breakLongRuns ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
     .fontSize(customSize ?? this.fontSize)
@@ -390,24 +405,28 @@ export struct MarkdownMessageView {
   }
 
   @Builder
-  private listItemView(item: MdListItem, orderedMarkerWidth: number) {
+  private listItemView(item: MdListItem, orderedMarkerWidth: number, startPadding: number) {
     Row({ space: 8 }) {
       if (item.taskState !== '') {
-        SymbolGlyph(
-          $r(
-            item.taskState === 'done'
-              ? 'sys.symbol.checkmark_square_fill'
-              : 'sys.symbol.checkmark_square'
+        Row() {
+          SymbolGlyph(
+            $r(
+              item.taskState === 'done'
+                ? 'sys.symbol.checkmark_square_fill'
+                : 'sys.symbol.checkmark_square'
+            )
           )
-        )
-          .fontSize(15)
-          .fontColor([
-            item.taskState === 'done'
-              ? $r('app.color.orca_blue')
-              : $r('app.color.orca_muted')
-          ])
-          .flexShrink(0)
-          .margin({ top: Math.max(1, Math.round((Math.round(this.fontSize * 1.48) - 15) / 2)) })
+            .fontSize(15)
+            .fontColor([
+              item.taskState === 'done'
+                ? $r('app.color.orca_blue')
+                : $r('app.color.orca_muted')
+            ])
+        }
+        .width(computeListBulletMarkerWidth(this.fontSize))
+        .justifyContent(FlexAlign.Center)
+        .flexShrink(0)
+        .margin({ top: Math.max(1, Math.round((Math.round(this.fontSize * 1.48) - 15) / 2)) })
         this.inlineTextView(item.text, undefined, undefined, undefined, false, false, TextAlign.Start, true)
       } else {
         Text(item.marker)
@@ -415,7 +434,10 @@ export struct MarkdownMessageView {
           .lineHeight(Math.round(this.fontSize * 1.48))
           .fontWeight(item.ordered ? FontWeight.Medium : FontWeight.Bold)
           .fontColor($r('app.color.orca_muted'))
-          .width(item.ordered ? orderedMarkerWidth : Math.ceil(this.fontSize * 0.8))
+          .constraintSize({
+            minWidth: item.ordered ? orderedMarkerWidth : computeListBulletMarkerWidth(this.fontSize)
+          })
+          .maxLines(1)
           .textAlign(item.ordered ? TextAlign.End : TextAlign.Center)
           .flexShrink(0)
         this.inlineTextView(item.text, undefined, undefined, undefined, false, false, TextAlign.Start, true)
@@ -423,15 +445,19 @@ export struct MarkdownMessageView {
     }
     .width('100%')
     .alignItems(VerticalAlign.Top)
-    .padding({ left: 2 + item.indent * 14 })
+    .padding({ left: startPadding })
   }
 
   @Builder
   private listBlockView(listItems: MdListItem[], orderedMarkerWidth: number) {
     Column({ space: 5 }) {
-      ForEach(listItems, (item: MdListItem) => {
-        this.listItemView(item, orderedMarkerWidth)
-      }, (item: MdListItem, itemIdx: number) => `li:${itemIdx}:${item.indent}:${item.marker}:${item.taskState}:${item.text}`)
+      ForEach(listItems, (item: MdListItem, itemIdx: number) => {
+        this.listItemView(
+          item,
+          orderedMarkerWidth,
+          computeListItemStartPadding(listItems, itemIdx, this.fontSize, orderedMarkerWidth)
+        )
+      }, (item: MdListItem, itemIdx: number) => `li:${itemIdx}:${orderedMarkerWidth}:${item.indent}:${item.marker}:${item.taskState}:${item.text}`)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -456,7 +482,6 @@ export struct MarkdownMessageView {
             }
             .width(metrics.colWidths[colIdx])
             .flexShrink(0)
-            .clip(true)
             .padding({ left: 10, right: 10, top: 8, bottom: 8 })
             .border({
               width: { right: colIdx < tableData.headers.length - 1 ? 0.5 : 0 },
@@ -487,7 +512,6 @@ export struct MarkdownMessageView {
               }
               .width(metrics.colWidths[colIdx])
               .flexShrink(0)
-              .clip(true)
               .padding({ left: 10, right: 10, top: 7, bottom: 7 })
               .border({
                 width: { right: colIdx < tableData.headers.length - 1 ? 0.5 : 0 },
@@ -634,7 +658,7 @@ export struct MarkdownMessageView {
         }
       }, (block: MdBlock, idx: number) => `${idx}:${block.kind}:${block.signature}`)
     }
-    .width(this.role === 'user' && !this.content.trimStart().startsWith('>') ? undefined : '100%')
+    .width(this.shouldFillBubbleWidth(getCachedMarkdownBlocks(this.content)) ? '100%' : undefined)
     .constraintSize({ maxWidth: '100%' })
     .alignItems(HorizontalAlign.Start)
     .padding(this.bubblePadding())
