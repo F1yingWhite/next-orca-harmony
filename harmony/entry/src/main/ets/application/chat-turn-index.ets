@@ -1,6 +1,9 @@
 interface TurnRecordMeta {
   isRunning: boolean;
   durationMs: number;
+  startedAtMs: number;
+  completedAtMs: number;
+  hasExplicitDuration: boolean;
 }
 
 export class ChatTurnIndex {
@@ -11,7 +14,8 @@ export class ChatTurnIndex {
   private userTurns: Map<string, string> = new Map();
 
   keyFor(id: string, baseId: string): string {
-    return this.scopes.get(id) ?? this.scopes.get(baseId) ?? this.userTurns.get(id) ?? '';
+    // Prefer the turn opened by this user message over any stale turnScope stamped before the previous turn closed.
+    return this.userTurns.get(id) ?? this.userTurns.get(baseId) ?? this.scopes.get(id) ?? this.scopes.get(baseId) ?? '';
   }
 
   record(itemId: string, rawEntry: Record<string, Object>, body: Record<string, Object>): void {
@@ -34,22 +38,29 @@ export class ChatTurnIndex {
       const turnId = typeof turnBody['turnId'] === 'string' ? (turnBody['turnId'] as string) : '';
       this.runningTurnId = turnState === 'running' ? turnId : '';
       let turnDuration = 0;
+      let hasExplicitDuration = false;
+      const startedAtMs = typeof turnBody['startedAt'] === 'number' && Number.isFinite(turnBody['startedAt'])
+        ? (turnBody['startedAt'] as number)
+        : 0;
+      const completedAtMs = typeof turnBody['completedAt'] === 'number' && Number.isFinite(turnBody['completedAt'])
+        ? (turnBody['completedAt'] as number)
+        : 0;
       if (
         typeof turnBody['durationMs'] === 'number' &&
         Number.isFinite(turnBody['durationMs']) &&
         (turnBody['durationMs'] as number) > 0
       ) {
         turnDuration = turnBody['durationMs'] as number;
-      } else if (
-        typeof turnBody['completedAt'] === 'number' &&
-        typeof turnBody['startedAt'] === 'number' &&
-        (turnBody['completedAt'] as number) > (turnBody['startedAt'] as number)
-      ) {
-        turnDuration = (turnBody['completedAt'] as number) - (turnBody['startedAt'] as number);
+        hasExplicitDuration = true;
+      } else if (startedAtMs > 0 && completedAtMs > startedAtMs) {
+        turnDuration = completedAtMs - startedAtMs;
       }
       this.metadata.set(itemId, {
         isRunning: turnState === 'running',
-        durationMs: turnDuration
+        durationMs: turnDuration,
+        startedAtMs: startedAtMs,
+        completedAtMs: completedAtMs,
+        hasExplicitDuration: hasExplicitDuration
       });
       const userItemId = turnBody['userItemId'];
       if (typeof userItemId === 'string' && userItemId.length > 0) {

@@ -91,3 +91,4 @@ console.log('Agent prompt routing and quote receipt invariants passed')
 
 await import('./multihost-regressions.mjs')
 await import('./markdown-regressions.mjs')
+await import('./turn-collapse-regressions.mjs')
