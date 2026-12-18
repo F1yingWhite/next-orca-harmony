@@ -658,7 +658,7 @@ export struct HostScreen {
 
                 if (this.store.currentHost) {
                   Row({ space: OrcaSpacing.XS }) {
-                    Text(connectionPathLabel(this.store.hostPath(this.store.currentHost.id), this.store.language))
+                    Text(connectionPathLabel(this.store.hostPath(this.store.currentHost?.id ?? ''), this.store.language))
                       .fontSize($r('app.float.orca_badge_size'))
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.orca_blue'))
