@@ -249,6 +249,8 @@
         border: 1px solid var(--border);
         padding: 6px 10px;
         text-align: left;
+        vertical-align: top;
+        overflow-wrap: break-word;
       }
       th {
         background: var(--surface);
@@ -882,7 +884,12 @@
           })
           // Links [text](url)
           s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_m, label, url) {
-            return stash('<a href="' + esc(url) + '">' + esc(label) + '</a>')
+            var safeLabel = esc(label).replace(/[ \t]*&lt;br\s*\/?&gt;[ \t]*/gi, '<br/>')
+            return stash('<a href="' + esc(url) + '">' + safeLabel + '</a>')
+          })
+          // HTML <br> line breaks (outside inline code/math/images/links)
+          s = s.replace(/[ \t]*<br\s*\/?>[ \t]*/gi, function () {
+            return stash('<br/>')
           })
           s = esc(s)
           s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -892,6 +899,89 @@
           return s.replace(/\u0001INL(\d+)\u0001/g, function (_m, n) {
             return tokens[Number(n)]
           })
+        }
+
+        function hasUnescapedPipe(line) {
+          for (var i = 0; i < line.length; i++) {
+            if (line[i] === '\\') {
+              i++
+              continue
+            }
+            if (line[i] === '|') return true
+          }
+          return false
+        }
+
+        function hasUnescapedTrailingPipe(trimmed) {
+          if (!trimmed.endsWith('|')) return false
+          var backslashes = 0
+          for (var i = trimmed.length - 2; i >= 0 && trimmed[i] === '\\'; i--) {
+            backslashes++
+          }
+          return backslashes % 2 === 0
+        }
+
+        function splitTableRow(line) {
+          var trimmed = line.trim()
+          if (!trimmed) return []
+          var cells = []
+          var current = ''
+          var i = trimmed[0] === '|' ? 1 : 0
+          var inCode = false
+          var codeTicks = 0
+          while (i < trimmed.length) {
+            var ch = trimmed[i]
+            if (ch === '\\' && i + 1 < trimmed.length && trimmed[i + 1] === '|') {
+              current += '|'
+              i += 2
+              continue
+            }
+            if (ch === '`') {
+              var tickRun = 1
+              while (i + tickRun < trimmed.length && trimmed[i + tickRun] === '`') tickRun++
+              if (!inCode) {
+                var closeNeedle = new Array(tickRun + 1).join('`')
+                if (trimmed.indexOf(closeNeedle, i + tickRun) !== -1) {
+                  inCode = true
+                  codeTicks = tickRun
+                }
+              } else if (tickRun === codeTicks) {
+                inCode = false
+                codeTicks = 0
+              }
+              current += trimmed.slice(i, i + tickRun)
+              i += tickRun
+              continue
+            }
+            if (ch === '|' && !inCode) {
+              cells.push(current.trim())
+              current = ''
+              i++
+              continue
+            }
+            current += ch
+            i++
+          }
+          if (!hasUnescapedTrailingPipe(trimmed) || current.trim().length > 0) {
+            cells.push(current.trim())
+          }
+          return cells
+        }
+
+        function parseTableAlignments(line, expectedCols) {
+          if (!hasUnescapedPipe(line) || expectedCols <= 0) return null
+          var cells = splitTableRow(line)
+          if (!cells.length) return null
+          var aligns = []
+          for (var i = 0; i < cells.length; i++) {
+            var c = cells[i]
+            if (!/^:?-+:?$/.test(c)) return null
+            var left = c.startsWith(':')
+            var right = c.endsWith(':')
+            aligns.push(left && right ? 'center' : right ? 'right' : 'left')
+          }
+          while (aligns.length < expectedCols) aligns.push('left')
+          return aligns.slice(0, expectedCols)
         }
 
         // --- Block markdown parser ---
@@ -913,12 +1003,14 @@
             }
 
             // Fenced code block ```
-            var fence = line.match(/^```([A-Za-z0-9_+-]*)\s*$/)
+            var fence = line.match(/^\s*(`{3,})([A-Za-z0-9_+.-]*).*$/)
             if (fence) {
-              var lang = fence[1] || ''
+              var fenceTicks = fence[1]
+              var lang = fence[2] || ''
+              var closeFenceRe = new RegExp('^\\s*`{' + fenceTicks.length + ',}\\s*$')
               var buf = []
               i++
-              while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+              while (i < lines.length && !closeFenceRe.test(lines[i])) {
                 buf.push(lines[i])
                 i++
               }
@@ -985,7 +1077,7 @@
             }
 
             // Horizontal rule
-            if (/^(\*{3,}|-{3,}|_{3,})\s*$/.test(line)) {
+            if (/^\s*(\*{3,}|-{3,}|_{3,})\s*$/.test(line) || /^\s*<hr\s*\/?>\s*$/i.test(line)) {
               out.push('<hr/>')
               i++
               continue
@@ -1003,54 +1095,47 @@
             }
 
             // GFM Table
-            if (
-              line.indexOf('|') !== -1 &&
-              i + 1 < lines.length &&
-              /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-            ) {
-              var splitRow = function (r) {
-                return r
-                  .trim()
-                  .replace(/^\|/, '')
-                  .replace(/\|$/, '')
-                  .split('|')
-                  .map(function (c) {
-                    return c.trim()
-                  })
+            if (hasUnescapedPipe(line) && i + 1 < lines.length) {
+              var headers = splitTableRow(line)
+              var alignments = parseTableAlignments(lines[i + 1], headers.length)
+              if (headers.length > 0 && alignments) {
+                i += 2
+                var tbody = []
+                while (i < lines.length && hasUnescapedPipe(lines[i]) && !/^\s*$/.test(lines[i])) {
+                  tbody.push(splitTableRow(lines[i]))
+                  i++
+                }
+                var alignAttr = function (colIdx) {
+                  var a = alignments[colIdx] || 'left'
+                  return a === 'left' ? '' : ' style="text-align:' + a + '"'
+                }
+                var thHtml =
+                  '<thead><tr>' +
+                  headers
+                    .map(function (h, c) {
+                      return '<th' + alignAttr(c) + '>' + renderInline(h) + '</th>'
+                    })
+                    .join('') +
+                  '</tr></thead>'
+                var tbHtml =
+                  '<tbody>' +
+                  tbody
+                    .map(function (r) {
+                      return (
+                        '<tr>' +
+                        headers
+                          .map(function (_h, c) {
+                            return '<td' + alignAttr(c) + '>' + renderInline(r[c] || '') + '</td>'
+                          })
+                          .join('') +
+                        '</tr>'
+                      )
+                    })
+                    .join('') +
+                  '</tbody>'
+                out.push('<div class="table-wrap"><table>' + thHtml + tbHtml + '</table></div>')
+                continue
               }
-              var headers = splitRow(line)
-              i += 2
-              var tbody = []
-              while (i < lines.length && lines[i].indexOf('|') !== -1 && !/^\s*$/.test(lines[i])) {
-                tbody.push(splitRow(lines[i]))
-                i++
-              }
-              var thHtml =
-                '<thead><tr>' +
-                headers
-                  .map(function (h) {
-                    return '<th>' + renderInline(h) + '</th>'
-                  })
-                  .join('') +
-                '</tr></thead>'
-              var tbHtml =
-                '<tbody>' +
-                tbody
-                  .map(function (r) {
-                    return (
-                      '<tr>' +
-                      headers
-                        .map(function (_h, c) {
-                          return '<td>' + renderInline(r[c] || '') + '</td>'
-                        })
-                        .join('') +
-                      '</tr>'
-                    )
-                  })
-                  .join('') +
-                '</tbody>'
-              out.push('<div class="table-wrap"><table>' + thHtml + tbHtml + '</table></div>')
-              continue
             }
 
             // Unordered / task list
@@ -1079,12 +1164,15 @@
 
             // Ordered list
             if (/^\s*\d+\.\s+/.test(line)) {
+              var startMatch = line.match(/^\s*(\d+)\.\s+/)
+              var startNum = startMatch ? Number(startMatch[1]) : 1
               var oitems = []
               while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
                 oitems.push('<li>' + renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')) + '</li>')
                 i++
               }
-              out.push('<ol>' + oitems.join('') + '</ol>')
+              var olOpen = startNum > 1 ? '<ol start="' + startNum + '">' : '<ol>'
+              out.push(olOpen + oitems.join('') + '</ol>')
               continue
             }
 
@@ -1094,8 +1182,16 @@
             while (
               i < lines.length &&
               !/^\s*$/.test(lines[i]) &&
-              !/^(```|\$\$|#{1,6}\s|>\s?|\s*[-*+]\s+|\s*\d+\.\s+)/.test(lines[i])
+              !/^\s*(`{3,}|\$\$|#{1,6}\s|>\s?|[-*+]\s+|\d+\.\s+|(\*{3,}|-{3,}|_{3,})\s*$|<hr\s*\/?>\s*$)/i.test(
+                lines[i]
+              )
             ) {
+              if (hasUnescapedPipe(lines[i]) && i + 1 < lines.length) {
+                var nextHeaders = splitTableRow(lines[i])
+                if (parseTableAlignments(lines[i + 1], nextHeaders.length)) {
+                  break
+                }
+              }
               pbuf.push(lines[i])
               i++
             }
