@@ -5,6 +5,24 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.28] - 2026-12-18
+
+### 中文更新说明
+
+- 新增 Bot 群组对话（MVP），可在“Bot”标签页进入已配置群聊，支持主群聊与多话题（Thread）切换及新建、消息列表分页加载、多 Bot 回复卡片与状态展示，以及 `@` 提及成员快捷选择（#25）。
+- 修复扫码配对成功跳转设备页时 `PairConfirmScreen` 偶发空指针崩溃的问题（#28）。
+- 修复 Markdown 表格与列表换行对齐、`<br>` 标签渲染以及普通消息避免预初始化 ArkWeb 导致的兼容与性能问题（#26）。
+- 修复多轮对话中跨 turn 孤立消息行折叠异常与耗时统计偏高的问题（#27）。
+- 使用提示：Bot 群聊依赖桌面端或中继服务器已启用 `bots.groups.v1`，首期支持浏览群聊、发送消息与管理 Thread，创建/编辑群聊与图片附件仍需在桌面端操作。
+
+### English Release Notes
+
+- Added Bot Group Chat (MVP). Open configured group chats from the Bots tab to switch or create threads, load earlier messages, view multi-bot reply cards and status pills, and insert `@` member mentions (#25).
+- Fixed a null-dereference crash in `PairConfirmScreen` when navigating to the paired host after a successful pairing (#28).
+- Fixed Markdown table and list wrapping alignment, `<br>` rendering, and lazy ArkWeb controller initialization for plain-text messages (#26).
+- Fixed cross-turn orphan timeline row folding and inflated turn duration calculations (#27).
+- Note for users: Bot Group Chat requires `bots.groups.v1` support on the connected desktop or relayed host. Phase 1 supports reading, sending, and thread management; creating or editing groups and sending attachments remain desktop-only.
+
 ## [0.1.27] - 2026-12-17
 
 ### 中文更新说明
