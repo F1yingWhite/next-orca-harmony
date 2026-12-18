@@ -1046,12 +1046,6 @@ export class AppStore {
   set selectedWorkspace(value: string) {
     this.catalogStore.selectedWorkspace = value;
   }
-  get selectedExecutionHost(): string {
-    return this.catalogStore.selectedExecutionHost;
-  }
-  set selectedExecutionHost(value: string) {
-    this.catalogStore.selectedExecutionHost = value;
-  }
 
   get selectedExecutionHost(): string {
     return this.catalogStore.selectedExecutionHost;

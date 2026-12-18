@@ -1,4 +1,3 @@
-import { DirectTransport } from '../transport/direct-transport';
 import { extractSessionIdFromPaneKey } from '../application/relayed-route-extract';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
