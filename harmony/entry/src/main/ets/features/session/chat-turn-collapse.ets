@@ -350,8 +350,10 @@ function computeTurnDurationMs(groupRows: ChatRow[], nextUserTimestampMs: number
     if ((row.turnCompletedAtMs ?? 0) > completedAtMs) {
       completedAtMs = row.turnCompletedAtMs ?? 0;
     }
-    if (row.role !== 'system' && row.role !== 'user' && (row.timestampMs ?? 0) > lastAgentRowTs) {
-      lastAgentRowTs = row.timestampMs ?? 0;
+    const rowTs = row.timestampMs ?? 0;
+    const beforeNextUser = nextUserTimestampMs <= 0 || rowTs < nextUserTimestampMs;
+    if (row.role !== 'system' && row.role !== 'user' && beforeNextUser && rowTs > lastAgentRowTs) {
+      lastAgentRowTs = rowTs;
     }
     if ((row.turnDurationMs ?? 0) > rowMax) {
       rowMax = row.turnDurationMs ?? 0;
@@ -376,7 +378,7 @@ function computeTurnDurationMs(groupRows: ChatRow[], nextUserTimestampMs: number
       completedAtMs >= nextUserTimestampMs - 5000 &&
       completedAtMs - lastAgentRowTs > 10000
     ) {
-      return Math.max(1000, lastAgentRowTs - startedAtMs);
+      return Math.min(recordMax, Math.max(1000, lastAgentRowTs - startedAtMs, rowMax, toolSum));
     }
     return recordMax;
   }
@@ -728,7 +730,9 @@ function segmentRowsIntoTurns(rows: ChatRow[]): TurnSegment[] {
         // Fold late rows (e.g. background-task notices) back into their original earlier turn
         // before its final assistant reply so they never spawn a stale duration bar under a newer prompt.
         let insertIdx = earlier.rows.length;
-        if (row.role === 'system' && insertIdx > 0 && isFinalConclusionCandidate(earlier.rows[insertIdx - 1])) {
+        const foldBeforeConclusion =
+          row.role === 'system' || (!isFinalConclusionCandidate(row) && !isAlwaysVisibleAttentionRow(row));
+        if (foldBeforeConclusion && insertIdx > 0 && isFinalConclusionCandidate(earlier.rows[insertIdx - 1])) {
           insertIdx -= 1;
         }
         earlier.rows.splice(insertIdx, 0, row);
