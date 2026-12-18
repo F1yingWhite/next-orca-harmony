@@ -383,6 +383,7 @@
     },
     "groups": {
       "allBots": "모든 봇",
+      "composerPlaceholder": "그룹에 메시지 보내기, @로 봇 멘션",
       "create": "생성",
       "memberAgents_one": "에이전트 {{count}}개",
       "memberAgents_other": "에이전트 {{count}}개",

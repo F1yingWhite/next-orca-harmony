@@ -383,6 +383,7 @@
     },
     "groups": {
       "allBots": "Tüm botlar",
+      "composerPlaceholder": "Gruba mesaj yazın; bir bottan bahsetmek için @ kullanın",
       "create": "Oluştur",
       "memberAgents_one": "{{count}} ajan",
       "memberAgents_other": "{{count}} ajan",

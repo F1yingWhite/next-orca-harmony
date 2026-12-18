@@ -383,6 +383,7 @@
     },
     "groups": {
       "allBots": "Все боты",
+      "composerPlaceholder": "Напишите группе, @ — упомянуть бота",
       "create": "Создать",
       "memberAgents_few": "{{count}} агента",
       "memberAgents_many": "{{count}} агентов",

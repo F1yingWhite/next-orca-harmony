@@ -6,6 +6,24 @@
     "chat": {
       "home": "Home Chat"
     },
+    "groups": {
+      "sectionTitle": "Group Chats",
+      "mainRoom": "Main room",
+      "newThread": "New thread",
+      "loadEarlier": "Load earlier messages",
+      "composerPlaceholder": "Message group (use @ to mention a bot)...",
+      "send": "Send",
+      "stop": "Stop",
+      "running": "Running",
+      "revoked": "Revoked",
+      "emptyRoom": "No messages yet. Say hello or @mention a bot to start.",
+      "failedToLoad": "Failed to load group chat.",
+      "requestFailed": "Group request failed.",
+      "threadTitleFallback": "Thread",
+      "remoteAskSending": "Sending to remote bot…",
+      "remoteAskFailed": "Remote ask failed",
+      "remoteAskStopped": "Stopped"
+    },
     "detail": {
       "tabItems": "Items",
       "tabChats": "Chats",

@@ -12,7 +12,23 @@
     "groups": {
       "allBots": "全部 Bot",
       "memberAgents_one": "{{count}} 个 Agent",
-      "memberAgents_other": "{{count}} 个 Agent"
+      "memberAgents_other": "{{count}} 个 Agent",
+      "sectionTitle": "群聊",
+      "mainRoom": "主群聊",
+      "newThread": "新话题",
+      "loadEarlier": "加载更早消息",
+      "composerPlaceholder": "发送群消息（使用 @ 提及 Bot）...",
+      "send": "发送",
+      "stop": "停止",
+      "running": "运行中",
+      "revoked": "已撤回",
+      "emptyRoom": "暂无消息。发送消息或 @ 提及 Bot 开始对话。",
+      "failedToLoad": "加载群聊失败。",
+      "requestFailed": "群聊请求失败。",
+      "threadTitleFallback": "话题",
+      "remoteAskSending": "正在发送至远程 Bot…",
+      "remoteAskFailed": "远程请求失败",
+      "remoteAskStopped": "已停止"
     },
     "panel": {
       "needYou_one": "{{count}} 项待你处理",

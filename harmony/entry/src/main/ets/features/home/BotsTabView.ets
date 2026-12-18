@@ -14,7 +14,11 @@ import {
   matchesBotSearchText,
   normalizeBotSearchQuery
 } from '../../application/bot-management-service';
-import { t } from '../../i18n/harmony-i18n';
+import {
+  BotGroupRecord,
+  formatGroupLatestPreview
+} from '../../application/bot-group-service';
+import { I18nParams, t } from '../../i18n/harmony-i18n';
 import { HomeRow } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { PairedHost } from '../../persistence/host-store';
@@ -136,6 +140,23 @@ function filterBotsForHost(rawBots: HomeRow[], displayHost: string, store: AppSt
   });
 }
 
+function filterBotGroupsForHost(rawGroups: BotGroupRecord[], displayHost: string, store: AppStore): BotGroupRecord[] {
+  const words = normalizeBotSearchQuery(store.catalogStore.botQuery);
+  const filter = store.catalogStore.botsFilter;
+  if (filter === 'needs-you' || filter === 'paused') {
+    return [];
+  }
+  if (!words) {
+    return rawGroups.slice();
+  }
+  return rawGroups.filter((group: BotGroupRecord) => {
+    const preview = group.latest?.text ?? '';
+    return matchesBotSearchText(group.name, words) ||
+      matchesBotSearchText(displayHost, words) ||
+      matchesBotSearchText(preview, words);
+  });
+}
+
 @ComponentV2
 struct BotGroupSectionHeader {
   @Param store: AppStore = new AppStore();
@@ -172,6 +193,16 @@ struct BotGroupSectionHeader {
     return this.store.displayHostName(this.hostId, this.fallbackHostName);
   }
 
+  @Computed
+  get totalCount(): number {
+    if (this.isRemoteGroup) {
+      return this.botCount;
+    }
+    const rawGroups = this.store.botGroupStore.groupsForHost(this.hostId);
+    const groupRowsCount = filterBotGroupsForHost(rawGroups, this.resolvedHostName, this.store).length;
+    return this.botCount + groupRowsCount;
+  }
+
   build() {
     if (this.store.catalogStore.catalogHost === '' || !this.isConnected) {
       Column() {
@@ -180,7 +211,7 @@ struct BotGroupSectionHeader {
             title: this.isConnected
               ? this.resolvedHostName
               : `${this.resolvedHostName} · ${t('home.harmony.offline')}`,
-            countText: formatBotCountBadge(this.botCount)
+            countText: formatBotCountBadge(this.totalCount)
           })
         }
         .width('100%')
@@ -207,6 +238,7 @@ struct BotHostCardList {
   @Param orderRevision: number = 0;
   @Event onOpenBotRow: (row: HomeRow) => void = () => {};
   @Event onOpenBotDetail: (hostId: string, botId: string) => void = () => {};
+  @Event onOpenBotGroup: (group: BotGroupRecord) => void = () => {};
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
 
@@ -234,6 +266,21 @@ struct BotHostCardList {
     return this.store.displayHostName(this.hostId, this.fallbackHostName);
   }
 
+  @Computed
+  get groups(): BotGroupRecord[] {
+    if (this.isRemoteGroup) {
+      return [];
+    }
+    const rawGroups = this.store.botGroupStore.groupsForHost(this.hostId);
+    return filterBotGroupsForHost(rawGroups, this.resolvedHostName, this.store);
+  }
+
+  private groupMemberCountText(group: BotGroupRecord): string {
+    const count = group.members.length + group.remoteMembers.length;
+    const p: I18nParams = {};
+    p['count'] = count;
+    return t(count === 1 ? 'bots.groups.memberAgents_one' : 'bots.groups.memberAgents_other', p);
+  }
   private activeBotId(): string {
     return this.store.activeBotRow?.botId ?? this.store.activeBotId ?? '';
   }
@@ -311,15 +358,73 @@ struct BotHostCardList {
   }
 
   build() {
-    Column() {
-      Column() {
-        ForEach(
-          this.bots,
-          (row: HomeRow, idx: number) => {
-            Column() {
-              if (idx > 0) {
-                Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 56 })
+    Column({ space: OrcaSpacing.MD }) {
+      if (this.groups.length > 0) {
+        Column() {
+          ForEach(
+            this.groups,
+            (group: BotGroupRecord, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 56 })
+                }
+                Row({ space: OrcaSpacing.MD }) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    SymbolGlyph(OrcaIcons.CHAT)
+                      .fontSize(OrcaIconSize.MD)
+                      .fontColor([$r('app.color.orca_blue')])
+                  }
+                  .width(32)
+                  .height(32)
+                  .borderRadius(OrcaRadius.PILL)
+                  .backgroundColor($r('app.color.orca_composer_control'))
+
+                  Column({ space: 3 }) {
+                    Row({ space: OrcaSpacing.XS }) {
+                      Text(group.name)
+                        .layoutWeight(1)
+                        .fontSize($r('app.float.orca_rowtitle_size'))
+                        .lineHeight($r('app.float.orca_rowtitle_line'))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.isConnected ? $r('app.color.orca_foreground') : $r('app.color.orca_muted'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Text(this.groupMemberCountText(group))
+                        .fontSize($r('app.float.orca_meta_size'))
+                        .lineHeight($r('app.float.orca_meta_line'))
+                        .fontColor($r('app.color.orca_text_tertiary'))
+                        .maxLines(1)
+                    }
+                    .width('100%')
+
+                    if (formatGroupLatestPreview(group, t('bots.groups.you')).length > 0) {
+                      Text(formatGroupLatestPreview(group, t('bots.groups.you')))
+                        .width('100%')
+                        .fontSize($r('app.float.orca_rowsubtitle_size'))
+                        .lineHeight($r('app.float.orca_rowsubtitle_line'))
+                        .fontColor($r('app.color.orca_muted'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  SymbolGlyph(OrcaIcons.CHEVRON_RIGHT)
+                    .fontSize(OrcaIconSize.SM)
+                    .fontColor([$r('app.color.orca_text_tertiary')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 54 })
+                .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+                .alignItems(VerticalAlign.Center)
+                .stateStyles({
+                  normal: { .backgroundColor(Color.Transparent) },
+                  pressed: { .backgroundColor($r('app.color.orca_pressed')) }
+                })
+                .onClick(() => this.onOpenBotGroup(group))
               }
+<<<<<<< HEAD
               BotRowCard({
                 row: row,
                 showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().normalize('NFC').toLowerCase()),
@@ -347,6 +452,56 @@ struct BotHostCardList {
       .border({ width: 0.5, color: $r('app.color.orca_border') })
       .clip(true)
       .attributeModifier(this.hasNeedsYouBot() ? orcaStatusGlow('needs_you') : orcaPointLight('card'))
+=======
+              .width('100%')
+            },
+            (group: BotGroupRecord, idx: number) => `bot-group-row:${this.hostId}:${group.executionHostId}:${group.id}:${idx}:${group.latest?.at ?? 0}`
+          )
+        }
+        .width('100%')
+        .backgroundColor($r('app.color.orca_card'))
+        .borderRadius(OrcaRadius.CARD)
+        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .clip(true)
+      }
+
+      if (this.bots.length > 0) {
+        Column() {
+          ForEach(
+            this.bots,
+            (row: HomeRow, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 56 })
+                }
+                BotRowCard({
+                  row: row,
+                  showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().normalize('NFC').toLowerCase()),
+                  computerSubtitleOverride: this.resolvedHostName,
+                  first: idx === 0,
+                  last: idx === this.bots.length - 1,
+                  embedded: true,
+                  dimmed: !this.isConnected,
+                  useHostOffline: true,
+                  hostOffline: !this.isConnected,
+                  isSelected: this.isBotRowSelected(row) || this.isBotRowFocused(row),
+                  breakpoint: this.effectiveBreakpoint(),
+                  onSelect: () => this.onOpenBotRow(row)
+                })
+                  .bindContextMenu(this.botRowContextMenu(row), ResponseType.LongPress, orcaContextMenuOptions())
+              }
+              .width('100%')
+            },
+            (row: HomeRow, idx: number) => botRowRenderKey(this.hostId, this.isConnected, row, idx)
+          )
+        }
+        .width('100%')
+        .backgroundColor($r('app.color.orca_card'))
+        .borderRadius(OrcaRadius.CARD)
+        .border({ width: 0.5, color: $r('app.color.orca_border') })
+        .clip(true)
+      }
+>>>>>>> 4f4258018 (feat(harmony): support Bot Group Chat MVP (#25) (#30))
     }
     .width('100%')
     .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
@@ -740,7 +895,10 @@ export struct BotsTabView {
     for (let i = 0; i < merged.length; i++) {
       const g = merged[i];
       const filtered = filterBotsForHost(g.bots, g.hostName, this.store);
-      if (filtered.length > 0) {
+      const filteredGroups = g.isRemoteGroup
+        ? []
+        : filterBotGroupsForHost(this.store.botGroupStore.groupsForHost(g.hostId), g.hostName, this.store);
+      if (filtered.length > 0 || filteredGroups.length > 0) {
         const ordered = sortBotsByOrder(
           filtered,
           g.isRemoteGroup ? [] : this.orderKeysForHost(g.hostId)
@@ -848,6 +1006,16 @@ export struct BotsTabView {
     this.store.kits?.haptics.impact('selection');
     void this.store.openBotDetail(hostId, botId);
     this.store.openRoute({ kind: 'bot-detail', hostId: hostId, botId: botId });
+  }
+
+  private openBotGroup(group: BotGroupRecord): void {
+    this.store.kits?.haptics.impact('selection');
+    this.store.openRoute({
+      kind: 'bot-group',
+      hostId: group.hostId,
+      groupId: group.id,
+      executionHostId: group.executionHostId
+    });
   }
 
   @Builder
@@ -1333,7 +1501,8 @@ export struct BotsTabView {
                         duplicateBotTitleSet: this.duplicateBotTitleSet,
                         orderRevision: this.orderRevision,
                         onOpenBotRow: (row: HomeRow) => this.openBotRow(row),
-                        onOpenBotDetail: (hostId: string, botId: string) => this.openBotDetail(hostId, botId)
+                        onOpenBotDetail: (hostId: string, botId: string) => this.openBotDetail(hostId, botId),
+                        onOpenBotGroup: (group: BotGroupRecord) => this.openBotGroup(group)
                       })
                     }
                     .width('100%')

@@ -1,10 +1,12 @@
 import {
   AppRouteCommand,
   BotDetailRouteParam,
+  BotGroupRouteParam,
   BrowserRouteParam,
   HostRouteParam,
   ROUTE_AUTOMATIONS,
   ROUTE_BOT_DETAIL,
+  ROUTE_BOT_GROUP,
   ROUTE_BROWSER,
   ROUTE_HOME,
   ROUTE_HOST,
@@ -41,6 +43,7 @@ const SINGLETON_TOP_ROUTES: ReadonlyArray<string> = [
   ROUTE_TASKS,
   ROUTE_AUTOMATIONS,
   ROUTE_BOT_DETAIL,
+  ROUTE_BOT_GROUP,
   ROUTE_MCP,
   ROUTE_ONBOARDING
 ];
@@ -66,6 +69,8 @@ export class AppNavigator implements AppRouteDispatcher {
       this.openTasks(command.hostId);
     } else if (command.kind === 'bot-detail') {
       this.openBotDetail(command.hostId, command.botId);
+    } else if (command.kind === 'bot-group') {
+      this.openBotGroup(command.hostId, command.groupId, command.executionHostId ?? '', command.threadId ?? '');
     } else if (command.kind === 'files') {
       this.push(
         ROUTE_FILES,
@@ -127,6 +132,10 @@ export class AppNavigator implements AppRouteDispatcher {
 
   openBotDetail(hostId: string, botId: string): void {
     this.push(ROUTE_BOT_DETAIL, new BotDetailRouteParam(hostId, botId));
+  }
+
+  openBotGroup(hostId: string, groupId: string, executionHostId: string = '', threadId: string = ''): void {
+    this.push(ROUTE_BOT_GROUP, new BotGroupRouteParam(hostId, groupId, executionHostId, threadId));
   }
 
   replace(name: string, param?: Object, animated: boolean = true): void {

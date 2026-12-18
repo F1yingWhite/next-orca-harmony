@@ -76,6 +76,7 @@ import { ConnectionState } from '../transport/direct-transport';
 import { appLifecycleBus } from '../transport/network-monitor';
 import { ConnectionPath, ConnectionPreference } from '../transport/transport-types';
 import { BotDetailStore } from './BotDetailStore';
+import { BotGroupStore } from './BotGroupStore';
 import {
   BotComputerGroup,
   CatalogProjectionHooks,
@@ -214,6 +215,7 @@ class AppCatalogHooks implements CatalogProjectionHooks {
     this.owner.usageStore.onHostRemoved(hostId);
     this.owner.drafts?.removeHost(hostId);
     this.owner.removeCalmConnectionHost(hostId);
+    this.owner.botGroupStore.clearHost(hostId);
   }
 
   onHostOpened(): void {
@@ -277,6 +279,10 @@ class AppFeedHooks implements FeedActionHooks {
   refreshActiveBotDetailIfMatching(hostId: string, botId?: string): void {
     this.owner.botDetailStore.refreshActiveBotDetailIfMatching(hostId, botId ? [botId] : undefined);
   }
+
+  loadHostBotGroups(hostId: string): void {
+    void this.owner.botGroupStore.loadGroupsForHost(hostId);
+  }
 }
 
 @ObservedV2
@@ -311,6 +317,11 @@ export class AppStore {
     this.settingsState,
     this.catalogStore,
     this.feedStore,
+    this.bridge
+  );
+  readonly botGroupStore: BotGroupStore = new BotGroupStore(
+    this.settingsState,
+    this.catalogStore,
     this.bridge
   );
   readonly tasksStore: TasksStore = new TasksStore(this.settingsState, this.catalogStore, this.bridge);
@@ -1563,6 +1574,7 @@ export class AppStore {
     this.feedStore.attachRuntime(this.service, kits, new AppFeedHooks(this));
 
     this.botDetailStore.attachRuntime(this.service, kits);
+    this.botGroupStore.attachRuntime(this.service);
     this.tasksStore.attachRuntime(this.service, kits);
     this.usageStore.attachRuntime(this.service);
     this.sessionStore.attachRuntime(this.service, this.drafts, kits, (host: PairedHost) => this.openHost(host));

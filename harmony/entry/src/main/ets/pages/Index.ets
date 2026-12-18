@@ -8,7 +8,7 @@ import {
   WINDOW_STORAGE_KEYS
 } from '../state/WindowStorageKeys';
 import { AppNavigator } from '../navigation/AppNavigator';
-import { AppRouteCommand, BotDetailRouteParam, BreakpointType, BrowserRouteParam, HostRouteParam, ROUTE_AUTOMATIONS, ROUTE_BOT_DETAIL, ROUTE_BROWSER, ROUTE_CONFIRM, ROUTE_DETAIL_HOME, ROUTE_FILES, ROUTE_HOST, ROUTE_MCP, ROUTE_ONBOARDING, ROUTE_PAIR, ROUTE_SESSION, ROUTE_SETTINGS, ROUTE_SETTINGS_ABOUT, ROUTE_SETTINGS_APPEARANCE, ROUTE_SETTINGS_BROWSER, ROUTE_SETTINGS_CHAT, ROUTE_SETTINGS_DEFAULT_AGENT_VIEW, ROUTE_SETTINGS_DEMO_MODE, ROUTE_SETTINGS_DEVICES, ROUTE_SETTINGS_DIAGNOSTICS, ROUTE_SETTINGS_NOTIFICATIONS, ROUTE_SETTINGS_SECURITY, ROUTE_SETTINGS_TAILSCALE, ROUTE_SETTINGS_TERMINAL, ROUTE_SETTINGS_VOICE, ROUTE_SETTINGS_WORKSPACES, ROUTE_SOURCE_CONTROL, ROUTE_TASKS, SessionRouteParam, TasksRouteParam, WorkspaceToolParam } from '../navigation/Routes';
+import { AppRouteCommand, BotDetailRouteParam, BotGroupRouteParam, BreakpointType, BrowserRouteParam, HostRouteParam, ROUTE_AUTOMATIONS, ROUTE_BOT_DETAIL, ROUTE_BOT_GROUP, ROUTE_BROWSER, ROUTE_CONFIRM, ROUTE_DETAIL_HOME, ROUTE_FILES, ROUTE_HOST, ROUTE_MCP, ROUTE_ONBOARDING, ROUTE_PAIR, ROUTE_SESSION, ROUTE_SETTINGS, ROUTE_SETTINGS_ABOUT, ROUTE_SETTINGS_APPEARANCE, ROUTE_SETTINGS_BROWSER, ROUTE_SETTINGS_CHAT, ROUTE_SETTINGS_DEFAULT_AGENT_VIEW, ROUTE_SETTINGS_DEMO_MODE, ROUTE_SETTINGS_DEVICES, ROUTE_SETTINGS_DIAGNOSTICS, ROUTE_SETTINGS_NOTIFICATIONS, ROUTE_SETTINGS_SECURITY, ROUTE_SETTINGS_TAILSCALE, ROUTE_SETTINGS_TERMINAL, ROUTE_SETTINGS_VOICE, ROUTE_SETTINGS_WORKSPACES, ROUTE_SOURCE_CONTROL, ROUTE_TASKS, SessionRouteParam, TasksRouteParam, WorkspaceToolParam } from '../navigation/Routes';
 import { t } from '../i18n/harmony-i18n';
 import { buildI18nParams } from '../state/SettingsState';
 import { PairedHost } from '../persistence/host-store';
@@ -43,6 +43,7 @@ import { PairConfirmScreen } from '../features/pairing/PairConfirmScreen';
 import { TasksScreen } from '../features/tasks/TasksScreen';
 import { AutomationsScreen } from '../features/automations/AutomationsScreen';
 import { BotDetailScreen } from '../features/bots/BotDetailScreen';
+import { BotGroupRoomScreen } from '../features/bots/BotGroupRoomScreen';
 import { SourceControlScreen } from '../features/source-control/SourceControlScreen';
 import { FilesScreen } from '../features/files/FilesScreen';
 import { McpServersScreen } from '../features/mcp/McpServersScreen';
@@ -1074,6 +1075,17 @@ struct Index {
               this.store.selectedWorkspace,
               this.store.currentSession?.id ?? ''
             );
+          }
+        })
+      } else if (name === ROUTE_BOT_GROUP) {
+        BotGroupRoomScreen({
+          store: this.store,
+          hostId: (param as BotGroupRouteParam | null)?.hostId ?? '',
+          groupId: (param as BotGroupRouteParam | null)?.groupId ?? '',
+          executionHostId: (param as BotGroupRouteParam | null)?.executionHostId ?? '',
+          threadId: (param as BotGroupRouteParam | null)?.threadId ?? '',
+          onBack: () => {
+            this.nav.pop();
           }
         })
       } else if (name === ROUTE_SOURCE_CONTROL) {

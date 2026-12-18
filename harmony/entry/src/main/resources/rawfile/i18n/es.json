@@ -383,6 +383,7 @@
     },
     "groups": {
       "allBots": "Todos los bots",
+      "composerPlaceholder": "Escribe al grupo; usa @ para mencionar a un bot",
       "create": "Crear",
       "memberAgents_many": "{{count}} agentes",
       "memberAgents_one": "{{count}} agente",
