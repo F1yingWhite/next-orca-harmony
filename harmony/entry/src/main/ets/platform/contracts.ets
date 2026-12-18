@@ -274,6 +274,7 @@ export interface LiveViewAgentPayload {
   progress?: number;
   startedAtMs?: number;
   sound?: boolean;
+  forceProbe?: boolean;
   sessions?: LiveViewSessionItem[];
   totalSessionCount?: number;
 }

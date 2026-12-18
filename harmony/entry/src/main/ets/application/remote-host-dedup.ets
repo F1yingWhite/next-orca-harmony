@@ -593,7 +593,326 @@ export function buildMergedWorkspaceHostInputs(sources: HostDedupSource[]): Work
 export interface BotDedupHostContext {
   directInstallationIdByHost: Map<string, string>;
   relayedHostsByHost: Map<string, RelayedServerInfo[]>;
+  sshTargetLabelsByHost?: Map<string, Map<string, string>>;
   connectedHostIds: Set<string>;
+}
+
+export interface MergedBotGroup {
+  groupKey: string;
+  isRemoteGroup: boolean;
+  hostId: string;
+  hostName: string;
+  connected: boolean;
+  offlineSince: number;
+  bots: HomeRow[];
+}
+
+interface RankedRemoteBotCandidate {
+  source: HostDedupSource;
+  row: HomeRow;
+  identity: RemoteServerIdentity;
+  dedupKeys: string[];
+  carrierRank: number;
+  activityScore: number;
+  activityTimestamp: number;
+}
+
+interface RemoteBotServerBucket {
+  serverKey: string;
+  serverLabel: string;
+  primarySource: HostDedupSource;
+  primaryRank: number;
+  connected: boolean;
+  offlineSince: number;
+  bots: HomeRow[];
+}
+
+function botRowActivityScore(row: HomeRow): number {
+  let score = 0;
+  if ((row.needsYou ?? 0) > 0) {
+    score += 100;
+  }
+  if (
+    row.state === 'working' ||
+    row.state === 'monitoring' ||
+    row.dot === 'working' ||
+    row.dot === 'monitoring'
+  ) {
+    score += 60;
+  }
+  if (row.unread) {
+    score += 40;
+  }
+  if (!row.paused) {
+    score += 10;
+  }
+  return score;
+}
+
+function botRelayCarrierRank(
+  connected: boolean,
+  executionHostId: string,
+  relayedHosts: RelayedServerInfo[]
+): number {
+  if (!connected) {
+    return 0;
+  }
+  if (executionHostId.startsWith('runtime:')) {
+    const info = findRelayedServerInfo(relayedHosts, executionHostId);
+    if (info && info.relay === 'ready' && !info.stoppedOnDesktop && !info.unavailableOnDesktop) {
+      return 3;
+    }
+    return 2;
+  }
+  return 2;
+}
+
+function botRemoteDedupKeys(identity: RemoteServerIdentity, botIdentity: string): string[] {
+  const keys: string[] = [];
+  if (!botIdentity) {
+    return keys;
+  }
+  if (identity.serverKey) {
+    keys.push(`${identity.serverKey}|bot:${botIdentity}`);
+  }
+  if (identity.installationId && !identity.isWsl && identity.serverLabel) {
+    const normLabel = normalizeServerLabel(identity.serverLabel);
+    if (normLabel) {
+      keys.push(`relay:${normLabel}|bot:${botIdentity}`);
+    }
+  }
+  return keys;
+}
+
+function compareRemoteBotCandidates(a: RankedRemoteBotCandidate, b: RankedRemoteBotCandidate): number {
+  if (a.carrierRank !== b.carrierRank) {
+    return a.carrierRank - b.carrierRank;
+  }
+  if (a.activityScore !== b.activityScore) {
+    return a.activityScore - b.activityScore;
+  }
+  if (a.activityTimestamp !== b.activityTimestamp) {
+    return a.activityTimestamp - b.activityTimestamp;
+  }
+  return b.source.hostOrder - a.source.hostOrder;
+}
+
+function selectWinningRemoteBotCandidates(
+  sources: HostDedupSource[],
+  directInstallationIds: Set<string>,
+  liveDirectBotIds: Set<string>
+): RankedRemoteBotCandidate[] {
+  const candidates: RankedRemoteBotCandidate[] = [];
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i];
+    for (let j = 0; j < src.bots.length; j++) {
+      const row = src.bots[j];
+      const execId = row.executionHostId ?? '';
+      if (!execId.startsWith('runtime:') && !execId.startsWith('ssh:')) {
+        continue;
+      }
+      const identity = resolveRelayedServerIdentity(
+        src.hostId,
+        execId,
+        src.relayedHosts,
+        src.sshTargetLabels,
+        row.executionHost ?? ''
+      );
+      if (!identity.isRemote || identity.isWsl) {
+        continue;
+      }
+      if (identity.installationId && directInstallationIds.has(identity.installationId)) {
+        continue;
+      }
+      if (row.botId && liveDirectBotIds.has(row.botId)) {
+        continue;
+      }
+      const botIdentity = row.botId || row.workspace || row.key || '';
+      const dedupKeys = botRemoteDedupKeys(identity, botIdentity);
+      const effectiveConnected = src.connected && !row.offline;
+      candidates.push({
+        source: src,
+        row,
+        identity,
+        dedupKeys,
+        carrierRank: botRelayCarrierRank(effectiveConnected, execId, src.relayedHosts),
+        activityScore: botRowActivityScore(row),
+        activityTimestamp: row.activityAt ?? 0
+      });
+    }
+  }
+
+  const winners: RankedRemoteBotCandidate[] = [];
+  const keyToWinnerIndex = new Map<string, number>();
+
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i];
+    let existingIdx = -1;
+    for (let k = 0; k < cand.dedupKeys.length; k++) {
+      const found = keyToWinnerIndex.get(cand.dedupKeys[k]);
+      if (found !== undefined) {
+        existingIdx = found;
+        break;
+      }
+    }
+    if (existingIdx < 0) {
+      const idx = winners.length;
+      winners.push(cand);
+      for (let k = 0; k < cand.dedupKeys.length; k++) {
+        keyToWinnerIndex.set(cand.dedupKeys[k], idx);
+      }
+    } else if (compareRemoteBotCandidates(cand, winners[existingIdx]) > 0) {
+      winners[existingIdx] = cand;
+      for (let k = 0; k < cand.dedupKeys.length; k++) {
+        keyToWinnerIndex.set(cand.dedupKeys[k], existingIdx);
+      }
+    } else {
+      for (let k = 0; k < cand.dedupKeys.length; k++) {
+        if (!keyToWinnerIndex.has(cand.dedupKeys[k])) {
+          keyToWinnerIndex.set(cand.dedupKeys[k], existingIdx);
+        }
+      }
+    }
+  }
+
+  return winners;
+}
+
+/**
+ * Builds merged `MergedBotGroup[]` for the Bots tab (1:1 mirror of `buildMergedWorkspaceHostInputs`):
+ * - Each paired desktop keeps its own local + WSL bots.
+ * - Non-WSL remote (`runtime:` / `ssh:`) bots are deduplicated across carrier desktops
+ *   (and omitted when that server is directly paired & connected), then grouped into one group per remote server.
+ */
+export function buildMergedBotGroups(sources: HostDedupSource[]): MergedBotGroup[] {
+  const directInstallationIds = collectDirectInstallationIds(sources);
+  const liveDirectBotIds = new Set<string>();
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i];
+    if (!src.connected) {
+      continue;
+    }
+    for (let j = 0; j < src.bots.length; j++) {
+      const row = src.bots[j];
+      if (!row.executionHostId && !row.offline && row.botId) {
+        liveDirectBotIds.add(row.botId);
+      }
+    }
+  }
+  const winningRemote = selectWinningRemoteBotCandidates(sources, directInstallationIds, liveDirectBotIds);
+  const liveRelayedInstallIds = new Set<string>();
+  const liveConnectedBotIds = new Set<string>(liveDirectBotIds);
+  for (let i = 0; i < winningRemote.length; i++) {
+    const win = winningRemote[i];
+    if (win.carrierRank > 0) {
+      if (win.identity.installationId) {
+        liveRelayedInstallIds.add(win.identity.installationId);
+      }
+      if (win.row.botId) {
+        liveConnectedBotIds.add(win.row.botId);
+      }
+    }
+  }
+
+  const groups: MergedBotGroup[] = [];
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i];
+    const kept: HomeRow[] = [];
+    const seenBotKeys = new Set<string>();
+    for (let j = 0; j < src.bots.length; j++) {
+      const row = src.bots[j];
+      const execId = row.executionHostId ?? '';
+      if (execId.startsWith('runtime:') || execId.startsWith('ssh:')) {
+        const identity = resolveRelayedServerIdentity(
+          src.hostId,
+          execId,
+          src.relayedHosts,
+          src.sshTargetLabels,
+          row.executionHost ?? ''
+        );
+        if (!identity.isWsl) {
+          continue;
+        }
+        if (identity.installationId && directInstallationIds.has(identity.installationId)) {
+          continue;
+        }
+        if (row.botId && liveDirectBotIds.has(row.botId)) {
+          continue;
+        }
+      } else if (
+        !src.connected &&
+        ((src.directInstallationId && liveRelayedInstallIds.has(src.directInstallationId)) ||
+          (row.botId && liveConnectedBotIds.has(row.botId)))
+      ) {
+        continue;
+      }
+      const botKey = `${execId}|${row.botId || row.workspace || row.key}`;
+      if (!seenBotKeys.has(botKey)) {
+        seenBotKeys.add(botKey);
+        kept.push(row);
+      }
+    }
+    if (kept.length > 0) {
+      groups.push({
+        groupKey: `host:${src.hostId}`,
+        isRemoteGroup: false,
+        hostId: src.hostId,
+        hostName: src.hostName,
+        connected: src.connected,
+        offlineSince: src.offlineSince,
+        bots: kept
+      });
+    }
+  }
+
+  const buckets = new Map<string, RemoteBotServerBucket>();
+  const bucketOrder: string[] = [];
+  for (let i = 0; i < winningRemote.length; i++) {
+    const win = winningRemote[i];
+    const key = win.identity.serverKey;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        serverKey: key,
+        serverLabel: win.identity.serverLabel || key,
+        primarySource: win.source,
+        primaryRank: win.carrierRank,
+        connected: win.source.connected && !win.row.offline,
+        offlineSince: win.source.connected ? 0 : win.source.offlineSince,
+        bots: []
+      };
+      buckets.set(key, bucket);
+      bucketOrder.push(key);
+    } else {
+      if (win.source.connected && !win.row.offline) {
+        bucket.connected = true;
+        bucket.offlineSince = 0;
+      }
+      if (win.carrierRank > bucket.primaryRank) {
+        bucket.primarySource = win.source;
+        bucket.primaryRank = win.carrierRank;
+      }
+    }
+    bucket.bots.push(win.row);
+  }
+
+  for (let i = 0; i < bucketOrder.length; i++) {
+    const bucket = buckets.get(bucketOrder[i]);
+    if (!bucket || bucket.bots.length === 0) {
+      continue;
+    }
+    groups.push({
+      groupKey: `remote:${bucket.serverKey}`,
+      isRemoteGroup: true,
+      hostId: bucket.primarySource.hostId,
+      hostName: bucket.serverLabel,
+      connected: bucket.connected,
+      offlineSince: bucket.offlineSince,
+      bots: bucket.bots
+    });
+  }
+
+  return groups;
 }
 
 /**
@@ -610,64 +929,126 @@ export function deduplicateBotRowsAcrossHosts(
       directConnectedInstallIds.add(installId);
     }
   });
+  const liveDirectBotIds = new Set<string>();
+  const liveConnectedBotIds = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const hostId = row.hostId ?? '';
+    const execId = row.executionHostId ?? '';
+    if (row.botId && ctx.connectedHostIds.has(hostId) && !row.offline) {
+      liveConnectedBotIds.add(row.botId);
+      if (!execId) {
+        liveDirectBotIds.add(row.botId);
+      }
+    }
+  }
 
-  const bestIndexByKey = new Map<string, number>();
-  const bestRankByKey = new Map<string, number>();
-  const rowKeys: string[] = [];
+  const keyToWinnerRowIdx = new Map<string, number>();
+  const rowScoreByIdx: number[] = [];
+  const rowTimestampByIdx: number[] = [];
+  const rowDedupKeys: string[][] = [];
+  const skippedIndices = new Set<number>();
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const hostId = row.hostId ?? '';
     const execId = row.executionHostId ?? '';
-    const botIdentity = row.botId || row.workspace || row.key;
+    const botIdentity = row.botId || row.workspace || row.key || '';
     const connected = ctx.connectedHostIds.has(hostId) && !row.offline;
+    const activityScore = botRowActivityScore(row);
+    const activityTimestamp = row.activityAt ?? 0;
 
-    let dedupKey = '';
-    let rank = connected ? 2 : 0;
+    let dedupKeys: string[] = [];
+    let carrierRank = connected ? 2 : 0;
 
     if (!execId) {
+      if (!connected && row.botId && liveConnectedBotIds.has(row.botId)) {
+        skippedIndices.add(i);
+        rowDedupKeys.push([]);
+        rowScoreByIdx.push(0);
+        rowTimestampByIdx.push(0);
+        continue;
+      }
       const directInstall = ctx.directInstallationIdByHost.get(hostId) ?? '';
       if (directInstall && botIdentity) {
-        dedupKey = `install:${directInstall}|bot:${botIdentity}`;
-        rank = connected ? 4 : 1;
+        dedupKeys = [`install:${directInstall}|bot:${botIdentity}`];
+        carrierRank = connected ? 4 : 1;
       }
-    } else if (execId.startsWith('runtime:')) {
+    } else if (execId.startsWith('runtime:') || execId.startsWith('ssh:')) {
       const relayedHosts = ctx.relayedHostsByHost.get(hostId) ?? [];
+      const sshLabels = ctx.sshTargetLabelsByHost ? ctx.sshTargetLabelsByHost.get(hostId) : undefined;
       const identity = resolveRelayedServerIdentity(
         hostId,
         execId,
         relayedHosts,
-        undefined,
+        sshLabels,
         row.executionHost ?? ''
       );
       if (!identity.isWsl && botIdentity) {
-        if (identity.installationId && directConnectedInstallIds.has(identity.installationId)) {
-          rowKeys.push('__skip__');
+        if (
+          (identity.installationId && directConnectedInstallIds.has(identity.installationId)) ||
+          (row.botId && liveDirectBotIds.has(row.botId))
+        ) {
+          skippedIndices.add(i);
+          rowDedupKeys.push([]);
+          rowScoreByIdx.push(0);
+          rowTimestampByIdx.push(0);
           continue;
         }
-        dedupKey = `${identity.serverKey}|bot:${botIdentity}`;
-        rank = connected ? 3 : 0;
+        dedupKeys = botRemoteDedupKeys(identity, botIdentity);
+        carrierRank = botRelayCarrierRank(connected, execId, relayedHosts);
       }
     }
 
-    rowKeys.push(dedupKey);
-    if (!dedupKey) {
+    const totalScore = carrierRank * 1000 + activityScore;
+    rowDedupKeys.push(dedupKeys);
+    rowScoreByIdx.push(totalScore);
+    rowTimestampByIdx.push(activityTimestamp);
+
+    if (dedupKeys.length === 0) {
       continue;
     }
-    const prevRank = bestRankByKey.get(dedupKey);
-    if (prevRank === undefined || rank > prevRank) {
-      bestRankByKey.set(dedupKey, rank);
-      bestIndexByKey.set(dedupKey, i);
+
+    let existingIdx = -1;
+    for (let k = 0; k < dedupKeys.length; k++) {
+      const found = keyToWinnerRowIdx.get(dedupKeys[k]);
+      if (found !== undefined) {
+        existingIdx = found;
+        break;
+      }
+    }
+
+    if (existingIdx < 0) {
+      for (let k = 0; k < dedupKeys.length; k++) {
+        keyToWinnerRowIdx.set(dedupKeys[k], i);
+      }
+    } else {
+      const prevScore = rowScoreByIdx[existingIdx];
+      const prevTs = rowTimestampByIdx[existingIdx];
+      const beatsExisting = totalScore > prevScore || (totalScore === prevScore && activityTimestamp > prevTs);
+      if (beatsExisting) {
+        skippedIndices.add(existingIdx);
+        const oldKeys = rowDedupKeys[existingIdx];
+        for (let k = 0; k < oldKeys.length; k++) {
+          keyToWinnerRowIdx.set(oldKeys[k], i);
+        }
+        for (let k = 0; k < dedupKeys.length; k++) {
+          keyToWinnerRowIdx.set(dedupKeys[k], i);
+        }
+      } else {
+        skippedIndices.add(i);
+        for (let k = 0; k < dedupKeys.length; k++) {
+          if (!keyToWinnerRowIdx.has(dedupKeys[k])) {
+            keyToWinnerRowIdx.set(dedupKeys[k], existingIdx);
+          }
+        }
+      }
     }
   }
 
   const out: HomeRow[] = [];
   for (let i = 0; i < rows.length; i++) {
-    const key = rowKeys[i];
-    if (key === '__skip__') {
-      continue;
-    }
-    if (!key || bestIndexByKey.get(key) === i) {
+    if (!skippedIndices.has(i)) {
       out.push(rows[i]);
     }
   }

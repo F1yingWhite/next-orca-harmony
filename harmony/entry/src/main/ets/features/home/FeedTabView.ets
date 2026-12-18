@@ -24,6 +24,7 @@ import {
   EmptyStateView,
   OfflineBanner,
   OrcaPullRefreshIndicator,
+  OrcaPullRefreshState,
   SectionHeaderView,
   orcaEmptyRefreshBuilder
 } from '../../ui/StatusViews';
@@ -87,7 +88,7 @@ export struct FeedTabView {
   @Param topHeaderInsetVp: number = 0;
 
   @Local private refreshing: boolean = false;
-  @Local private pullOffsetVp: number = 0;
+  private readonly pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   private refreshInFlight: boolean = false;
   @Local private customReplyOpen: boolean = false;
   @Local private customReplyItem: FeedItemModel | null = null;
@@ -242,7 +243,7 @@ export struct FeedTabView {
     } finally {
       this.refreshInFlight = false;
       this.refreshing = false;
-      this.pullOffsetVp = 0;
+      this.pullState.reset();
     }
   }
 
@@ -564,7 +565,7 @@ export struct FeedTabView {
         .height('100%')
         .refreshOffset(64)
         .onOffsetChange((offset: number) => {
-          this.pullOffsetVp = offset;
+          this.pullState.update(offset, this.refreshing);
         })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .onRefreshing(() => {
@@ -573,7 +574,7 @@ export struct FeedTabView {
 
           OrcaPullRefreshIndicator({
             topInsetVp: this.topHeaderInsetVp,
-            pullOffsetVp: this.pullOffsetVp,
+            pullState: this.pullState,
             refreshing: this.refreshing
           })
         }

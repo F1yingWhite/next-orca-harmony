@@ -50,6 +50,7 @@ import {
   BotAvatarView,
   EmptyStateView,
   OrcaPullRefreshIndicator,
+  OrcaPullRefreshState,
   SectionHeaderView,
   orcaEmptyRefreshBuilder
 } from '../../ui/StatusViews';
@@ -76,7 +77,7 @@ interface BotReorderEntry {
 
 function botRowRenderKey(hostId: string, connected: boolean, row: HomeRow, idx: number, orderRev: number): string {
   const idPart = row.botId || `${row.workspace}:${row.pane}`;
-  return `bot:${hostId}:${idPart}:${idx}:${orderRev}:${connected ? 1 : 0}:${row.paused ? 1 : 0}:${row.state ?? ''}:${row.dot ?? ''}:${row.unread ? 1 : 0}:${row.needsYou ?? 0}:${row.mascot ?? ''}:${row.avatarVersion ?? ''}:${row.avatarUri ? 1 : 0}:${row.detail.length}:${row.title}`;
+  return `bot:${hostId}:${row.executionHostId ?? ''}:${idPart}:${idx}:${orderRev}:${connected ? 1 : 0}:${row.paused ? 1 : 0}:${row.state ?? ''}:${row.dot ?? ''}:${row.unread ? 1 : 0}:${row.needsYou ?? 0}:${row.mascot ?? ''}:${row.avatarVersion ?? ''}:${row.avatarUri ? 1 : 0}:${row.detail.length}:${row.title}`;
 }
 
 function sortBotsByOrder(rows: HomeRow[], savedKeys: string[]): HomeRow[] {
@@ -140,6 +141,9 @@ struct BotGroupSectionHeader {
   @Param store: AppStore = new AppStore();
   @Param hostId: string = '';
   @Param fallbackHostName: string = '';
+  @Param groupConnected: boolean = false;
+  @Param isRemoteGroup: boolean = false;
+  @Param botCount: number = 0;
   @Param fallbackBreakpoint: BreakpointType = 'sm';
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
@@ -150,22 +154,22 @@ struct BotGroupSectionHeader {
 
   @Computed
   get isConnected(): boolean {
+    if (this.isRemoteGroup) {
+      return this.groupConnected;
+    }
     return this.store.catalogStore.connectedIds.includes(this.hostId);
   }
 
   @Computed
   get resolvedHostName(): string {
+    if (this.isRemoteGroup) {
+      return this.fallbackHostName;
+    }
     const host = this.store.catalogStore.hosts.find((h: PairedHost) => h.id === this.hostId);
     if (host) {
       return this.store.displayHostName(host.id, host.name);
     }
     return this.store.displayHostName(this.hostId, this.fallbackHostName);
-  }
-
-  @Computed
-  get botCount(): number {
-    const rawBots = this.store.catalogStore.hostBotsByHost.get(this.hostId) ?? [];
-    return filterBotsForHost(rawBots, this.resolvedHostName, this.store).length;
   }
 
   build() {
@@ -193,11 +197,13 @@ struct BotHostCardList {
   @Param store: AppStore = new AppStore();
   @Param hostId: string = '';
   @Param fallbackHostName: string = '';
+  @Param groupConnected: boolean = false;
+  @Param isRemoteGroup: boolean = false;
+  @Param bots: HomeRow[] = [];
   @Param fallbackBreakpoint: BreakpointType = 'sm';
   @Param focusedIndex: number = -1;
   @Param flatBotRows: HomeRow[] = [];
   @Param duplicateBotTitleSet: Set<string> = new Set();
-  @Param manualOrderKeys: string[] = [];
   @Param orderRevision: number = 0;
   @Event onOpenBotRow: (row: HomeRow) => void = () => {};
   @Event onOpenBotDetail: (hostId: string, botId: string) => void = () => {};
@@ -210,23 +216,22 @@ struct BotHostCardList {
 
   @Computed
   get isConnected(): boolean {
+    if (this.isRemoteGroup) {
+      return this.groupConnected;
+    }
     return this.store.catalogStore.connectedIds.includes(this.hostId);
   }
 
   @Computed
   get resolvedHostName(): string {
+    if (this.isRemoteGroup) {
+      return this.fallbackHostName;
+    }
     const host = this.store.catalogStore.hosts.find((h: PairedHost) => h.id === this.hostId);
     if (host) {
       return this.store.displayHostName(host.id, host.name);
     }
     return this.store.displayHostName(this.hostId, this.fallbackHostName);
-  }
-
-  @Computed
-  get bots(): HomeRow[] {
-    const rawBots = this.store.catalogStore.hostBotsByHost.get(this.hostId) ?? [];
-    const filtered = filterBotsForHost(rawBots, this.resolvedHostName, this.store);
-    return sortBotsByOrder(filtered, this.manualOrderKeys);
   }
 
   private activeBotId(): string {
@@ -333,7 +338,7 @@ struct BotHostCardList {
             }
             .width('100%')
           },
-          (row: HomeRow, idx: number) => botRowRenderKey(this.hostId, this.isConnected, row, idx, this.orderRevision)
+          (row: HomeRow, idx: number) => botRowRenderKey(row.hostId || this.hostId, this.isConnected, row, idx, this.orderRevision)
         )
       }
       .width('100%')
@@ -358,7 +363,7 @@ export struct BotsTabView {
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
-  @Local private pullOffsetVp: number = 0;
+  private readonly pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
   @Local private chatGroups: BotGroupRecord[] = [];
@@ -472,7 +477,9 @@ export struct BotsTabView {
       if (!connectedIds.includes(host.id)) {
         continue;
       }
-      const bots = this.store.catalogStore.hostBotsByHost.get(host.id) ?? [];
+      const bots = (this.store.catalogStore.hostBotsByHost.get(host.id) ?? []).filter(
+        (r: HomeRow) => Boolean(r.botId) && !r.executionHostId
+      );
       const groups = this.chatGroups.filter((g: BotGroupRecord) => g.hostId === host.id);
       if (bots.length + groups.length >= 2) {
         out.push(host);
@@ -645,6 +652,7 @@ export struct BotsTabView {
     const hosts = this.store.catalogStore.hosts;
     const connectedIds = this.store.catalogStore.connectedIds;
     const collected: BotGroupRecord[] = [];
+    const seenGroupKeys = new Set<string>();
     for (let i = 0; i < hosts.length; i++) {
       const host = hosts[i];
       if (!connectedIds.includes(host.id)) {
@@ -657,9 +665,14 @@ export struct BotsTabView {
       try {
         const client = this.store.service.client(host.id);
         const hostName = this.store.displayHostName(host.id, host.name);
+        const installScope = this.store.catalogStore.directHostInstallationId(host.id) || host.id;
         const listed = await listBotGroupsOnHost(client, host.id, hostName);
         for (let j = 0; j < listed.length; j++) {
-          collected.push(listed[j]);
+          const dedupKey = `${installScope}:${listed[j].id}`;
+          if (!seenGroupKeys.has(dedupKey)) {
+            seenGroupKeys.add(dedupKey);
+            collected.push(listed[j]);
+          }
         }
       } catch {
         // Ignore transient host read errors so remaining hosts still render.
@@ -709,7 +722,7 @@ export struct BotsTabView {
     } finally {
       this.refreshInFlight = false;
       this.refreshing = false;
-      this.pullOffsetVp = 0;
+      this.pullState.reset();
     }
   }
 
@@ -720,27 +733,30 @@ export struct BotsTabView {
 
   @Computed
   get botGroups(): BotComputerGroup[] {
+    const _orderRev = this.orderRevision;
     const catalogHost = this.store.catalogStore.catalogHost;
-    const targetHosts = catalogHost
-      ? this.store.catalogStore.hosts.filter((h: PairedHost) => h.id === catalogHost)
-      : this.store.catalogStore.hosts;
+    const merged = this.store.catalogStore.mergedBotGroups(catalogHost);
     const groups: BotComputerGroup[] = [];
-    for (const host of targetHosts) {
-      const rawBots = this.store.catalogStore.hostBotsByHost.get(host.id) ?? [];
-      const displayHost = this.store.displayHostName(host.id, host.name);
-      const filtered = filterBotsForHost(rawBots, displayHost, this.store);
+    for (let i = 0; i < merged.length; i++) {
+      const g = merged[i];
+      const filtered = filterBotsForHost(g.bots, g.hostName, this.store);
       if (filtered.length > 0) {
-        const ordered = sortBotsByOrder(filtered, this.orderKeysForHost(host.id));
+        const ordered = sortBotsByOrder(
+          filtered,
+          g.isRemoteGroup ? [] : this.orderKeysForHost(g.hostId)
+        );
         groups.push({
-          hostId: host.id,
-          hostName: displayHost,
-          connected: this.store.catalogStore.connectedIds.includes(host.id),
-          offlineSince: this.store.catalogStore.hostOfflineSince.get(host.id) ?? 0,
+          groupKey: g.groupKey,
+          isRemoteGroup: g.isRemoteGroup,
+          hostId: g.hostId,
+          hostName: g.hostName,
+          connected: g.connected,
+          offlineSince: g.offlineSince,
           bots: ordered
         });
       }
     }
-    return groups;
+    return _orderRev >= 0 ? groups : groups;
   }
 
   @Computed
@@ -1084,11 +1100,14 @@ export struct BotsTabView {
   }
 
   @Builder
-  private botGroupHeader(hostId: string, hostName: string) {
+  private botGroupHeader(group: BotComputerGroup) {
     BotGroupSectionHeader({
       store: this.store,
-      hostId: hostId,
-      fallbackHostName: hostName,
+      hostId: group.hostId,
+      fallbackHostName: group.hostName,
+      groupConnected: group.connected,
+      isRemoteGroup: group.isRemoteGroup,
+      botCount: group.bots.length,
       fallbackBreakpoint: this.breakpoint
     })
   }
@@ -1298,18 +1317,20 @@ export struct BotsTabView {
                 this.botGroups,
                 (group: BotComputerGroup) => {
                   ListItemGroup({
-                    header: this.botGroupHeader(group.hostId, group.hostName)
+                    header: this.botGroupHeader(group)
                   }) {
                     ListItem() {
                       BotHostCardList({
                         store: this.store,
                         hostId: group.hostId,
                         fallbackHostName: group.hostName,
+                        groupConnected: group.connected,
+                        isRemoteGroup: group.isRemoteGroup,
+                        bots: group.bots,
                         fallbackBreakpoint: this.breakpoint,
                         focusedIndex: this.focusedIndex,
                         flatBotRows: this.flatBotRows,
                         duplicateBotTitleSet: this.duplicateBotTitleSet,
-                        manualOrderKeys: this.orderKeysForHost(group.hostId),
                         orderRevision: this.orderRevision,
                         onOpenBotRow: (row: HomeRow) => this.openBotRow(row),
                         onOpenBotDetail: (hostId: string, botId: string) => this.openBotDetail(hostId, botId)
@@ -1318,7 +1339,7 @@ export struct BotsTabView {
                     .width('100%')
                   }
                 },
-                (group: BotComputerGroup) => `bot-group:${group.hostId}:${group.connected ? 1 : 0}:${this.store.catalogStore.catalogHost === '' ? 1 : 0}`
+                (group: BotComputerGroup) => `bot-group:${group.groupKey}:${group.connected ? 1 : 0}:${group.bots.length}:${this.store.catalogStore.catalogHost === '' ? 1 : 0}:${this.orderRevision}`
               )
             }
           }
@@ -1336,7 +1357,7 @@ export struct BotsTabView {
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .fadingEdge(false)
-          .edgeEffect(EdgeEffect.Spring)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .focusable(true)
           .onKeyEvent((event: KeyEvent) => this.handleListKeyEvent(event))
@@ -1345,14 +1366,14 @@ export struct BotsTabView {
         .height('100%')
         .refreshOffset(64)
         .onOffsetChange((offset: number) => {
-          this.pullOffsetVp = offset;
+          this.pullState.update(offset, this.refreshing);
         })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .onRefreshing(() => void this.handleRefresh())
 
           OrcaPullRefreshIndicator({
             topInsetVp: this.topHeaderInsetVp,
-            pullOffsetVp: this.pullOffsetVp,
+            pullState: this.pullState,
             refreshing: this.refreshing
           })
         }

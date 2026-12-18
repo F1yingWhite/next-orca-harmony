@@ -17,7 +17,7 @@ import {
   orcaScrollBarWidth,
   responsiveSectionGap
 } from '../../ui/OrcaTheme';
-import { OrcaPullRefreshIndicator, orcaEmptyRefreshBuilder } from '../../ui/StatusViews';
+import { OrcaPullRefreshIndicator, OrcaPullRefreshState, orcaEmptyRefreshBuilder } from '../../ui/StatusViews';
 import { SettingsMenuSections } from '../settings/SettingsMenuSections';
 
 @ComponentV2
@@ -31,7 +31,7 @@ export struct MeTabView {
   @Event onOpenPairSheet: () => void = () => {};
 
   @Local private refreshing: boolean = false;
-  @Local private pullOffsetVp: number = 0;
+  private readonly pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   private refreshInFlight: boolean = false;
   @Local private overviewHovered: boolean = false;
   @Local private activeSettingsRoute: string = '';
@@ -76,7 +76,7 @@ export struct MeTabView {
     } finally {
       this.refreshInFlight = false;
       this.refreshing = false;
-      this.pullOffsetVp = 0;
+      this.pullState.reset();
     }
   }
 
@@ -194,21 +194,21 @@ export struct MeTabView {
         .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
         .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
         .fadingEdge(false)
-        .edgeEffect(EdgeEffect.Spring)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       }
       .width('100%')
       .height('100%')
       .refreshOffset(64)
       .onOffsetChange((offset: number) => {
-        this.pullOffsetVp = offset;
+        this.pullState.update(offset, this.refreshing);
       })
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .onRefreshing(() => void this.handleRefreshAll())
 
         OrcaPullRefreshIndicator({
           topInsetVp: this.topHeaderInsetVp,
-          pullOffsetVp: this.pullOffsetVp,
+          pullState: this.pullState,
           refreshing: this.refreshing
         })
       }

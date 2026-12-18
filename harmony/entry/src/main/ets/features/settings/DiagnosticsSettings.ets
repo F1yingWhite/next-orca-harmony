@@ -305,6 +305,7 @@ export struct DiagnosticsSettings {
       phase: 'running',
       startedAtMs: Date.now(),
       sound: false,
+      forceProbe: true,
       totalSessionCount: 3,
       sessions: [
         {

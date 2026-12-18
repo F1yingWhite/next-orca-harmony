@@ -35,6 +35,7 @@ import {
   BotAvatarView,
   EmptyStateView,
   OrcaPullRefreshIndicator,
+  OrcaPullRefreshState,
   SectionHeaderView,
   StatusDot,
   orcaEmptyRefreshBuilder
@@ -697,7 +698,7 @@ export struct AgentsTabView {
   @Event onOpenSession: () => void = () => {};
 
   @Local private refreshing: boolean = false;
-  @Local private pullOffsetVp: number = 0;
+  private readonly pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
   @Local private idleToggleHovered: boolean = false;
@@ -720,7 +721,7 @@ export struct AgentsTabView {
     } finally {
       this.refreshInFlight = false;
       this.refreshing = false;
-      this.pullOffsetVp = 0;
+      this.pullState.reset();
     }
   }
 
@@ -1073,7 +1074,7 @@ export struct AgentsTabView {
           .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
           .fadingEdge(false)
-          .edgeEffect(EdgeEffect.Spring)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .focusable(true)
           .onKeyEvent((event: KeyEvent) => this.handleListKeyEvent(event))
@@ -1082,14 +1083,14 @@ export struct AgentsTabView {
         .height('100%')
         .refreshOffset(64)
         .onOffsetChange((offset: number) => {
-          this.pullOffsetVp = offset;
+          this.pullState.update(offset, this.refreshing);
         })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .onRefreshing(() => void this.handleRefresh())
 
           OrcaPullRefreshIndicator({
             topInsetVp: this.topHeaderInsetVp,
-            pullOffsetVp: this.pullOffsetVp,
+            pullState: this.pullState,
             refreshing: this.refreshing
           })
         }

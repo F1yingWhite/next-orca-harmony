@@ -46,6 +46,7 @@ import {
 import {
   EmptyStateView,
   OrcaPullRefreshIndicator,
+  OrcaPullRefreshState,
   SectionHeaderView,
   StatusDot,
   orcaEmptyRefreshBuilder
@@ -671,7 +672,7 @@ export struct UsageTabView {
   @Event onOpenPairSheet: () => void = () => {};
 
   @Local private refreshing: boolean = false;
-  @Local private pullOffsetVp: number = 0;
+  private readonly pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   private refreshInFlight: boolean = false;
   @Local private nowMs: number = Date.now();
 
@@ -840,7 +841,7 @@ export struct UsageTabView {
     }
     if (!this.activeHostId || !this.isHostConnected(this.activeHostId)) {
       this.refreshing = false;
-      this.pullOffsetVp = 0;
+      this.pullState.reset();
       return;
     }
     this.refreshInFlight = true;
@@ -854,7 +855,7 @@ export struct UsageTabView {
     } finally {
       this.refreshInFlight = false;
       this.refreshing = false;
-      this.pullOffsetVp = 0;
+      this.pullState.reset();
     }
   }
 
@@ -1382,21 +1383,21 @@ export struct UsageTabView {
         .scrollBar(orcaScrollBarState(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
         .scrollBarWidth(orcaScrollBarWidth(this.effectiveBreakpoint(), this.windowMetrics.is2in1))
         .fadingEdge(false)
-        .edgeEffect(EdgeEffect.Spring)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       }
       .width('100%')
       .height('100%')
       .refreshOffset(64)
       .onOffsetChange((offset: number) => {
-        this.pullOffsetVp = offset;
+        this.pullState.update(offset, this.refreshing);
       })
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .onRefreshing(() => void this.handleRefresh())
 
         OrcaPullRefreshIndicator({
           topInsetVp: this.topHeaderInsetVp,
-          pullOffsetVp: this.pullOffsetVp,
+          pullState: this.pullState,
           refreshing: this.refreshing
         })
       }

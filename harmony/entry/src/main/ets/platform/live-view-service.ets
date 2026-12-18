@@ -38,6 +38,7 @@ const MAX_ICON_CACHE_ENTRIES = 16;
 const MAX_SEQUENCE = 2147483647;
 const INVALID_SYSTEM_SEQUENCE = 4294967295;
 const RATE_LIMIT_RETRY_DELAY_MS = 1100;
+const NO_ENTITLEMENT_COOLDOWN_MS = 60_000;
 
 const ERR_LIVE_VIEW_DISABLED = 1003500004;
 const ERR_LIVE_VIEW_NO_ENTITLEMENT = 1003500005;
@@ -61,6 +62,7 @@ export class HarmonyLiveViewService implements LiveViewService {
   private appContext: common.Context | null = null;
   private cachedBundleName: string = '';
   private supportIssue: LiveViewSupportIssue = 'none';
+  private lastNoEntitlementAtMs: number = 0;
   private customCardDisabled: boolean = false;
 
   setContext(context: common.Context): void {
@@ -92,6 +94,10 @@ export class HarmonyLiveViewService implements LiveViewService {
     if (this.supportIssue === 'no-entitlement') {
       return false;
     }
+    return await this.isSystemLiveViewEnabled();
+  }
+
+  private async isSystemLiveViewEnabled(): Promise<boolean> {
     try {
       const enabled = await liveViewManager.isLiveViewEnabled();
       if (enabled) {
@@ -118,14 +124,22 @@ export class HarmonyLiveViewService implements LiveViewService {
     const existing = this.sessions.get(id);
 
     try {
-      if (!await this.isSupported()) {
-        const isEntitlementIssue = this.supportIssue === 'no-entitlement';
+      if (
+        !payload.forceProbe &&
+        this.supportIssue === 'no-entitlement' &&
+        Date.now() - this.lastNoEntitlementAtMs < NO_ENTITLEMENT_COOLDOWN_MS
+      ) {
         return {
           ok: false,
-          message: isEntitlementIssue
-            ? t('platform.liveView.updateFailed')
-            : t('platform.liveView.systemDisabled'),
-          code: isEntitlementIssue ? ERR_LIVE_VIEW_NO_ENTITLEMENT : ERR_LIVE_VIEW_DISABLED
+          message: t('platform.liveView.updateFailed'),
+          code: ERR_LIVE_VIEW_NO_ENTITLEMENT
+        };
+      }
+      if (!await this.isSystemLiveViewEnabled()) {
+        return {
+          ok: false,
+          message: t('platform.liveView.systemDisabled'),
+          code: ERR_LIVE_VIEW_DISABLED
         };
       }
 
@@ -165,6 +179,7 @@ export class HarmonyLiveViewService implements LiveViewService {
         await this.stopWithRecovery(id, nextSequence, payload, clickAction, icon, !shouldAlert, liveView);
         this.sessions.delete(id);
         this.supportIssue = 'none';
+        this.lastNoEntitlementAtMs = 0;
         return { ok: true, message: this.phaseSuccessMessage(payload.phase) };
       }
 
@@ -197,6 +212,7 @@ export class HarmonyLiveViewService implements LiveViewService {
         lastAlertKey: shouldAlert ? alertKey : (existing?.lastAlertKey ?? '')
       });
       this.supportIssue = 'none';
+      this.lastNoEntitlementAtMs = 0;
       appLog.info(
         'OrcaLiveView',
         `upsert ok id=${id} phase=${payload.phase} seq=${finalSequence} hasActive=${String(hasActive)} customDisabled=${String(this.customCardDisabled)}`
@@ -850,6 +866,7 @@ export class HarmonyLiveViewService implements LiveViewService {
       this.supportIssue = 'system-disabled';
     } else if (code === ERR_LIVE_VIEW_NO_ENTITLEMENT) {
       this.supportIssue = 'no-entitlement';
+      this.lastNoEntitlementAtMs = Date.now();
     }
   }
 

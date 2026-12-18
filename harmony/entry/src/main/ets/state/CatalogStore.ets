@@ -16,8 +16,10 @@ import {
 import { RelayedServerInfo, RelayedServerTooLargeEntry } from '../application/host-relay-servers-service';
 import {
   buildDeduplicatedFeedCatalogs,
+  buildMergedBotGroups,
   buildMergedWorkspaceHostInputs,
-  HostDedupSource
+  HostDedupSource,
+  MergedBotGroup
 } from '../application/remote-host-dedup';
 import { pickWorkspaceExecutionHost } from '../application/relayed-route-extract';
 import { HostViewMetadata, loadHostViewMetadata, Workspace } from '../application/agent-catalog-service';
@@ -82,6 +84,8 @@ import { DemoShowcaseDataset } from './demo-showcase-data';
 import { buildI18nParams, SettingsState, StoreBridge } from './SettingsState';
 
 export interface BotComputerGroup {
+  groupKey: string;
+  isRemoteGroup: boolean;
   hostId: string;
   hostName: string;
   connected: boolean;
@@ -1159,26 +1163,81 @@ export class CatalogStore {
     return this.filterHomeRowsForDemo(scoped);
   }
 
-  botsGroupedByComputer(): BotComputerGroup[] {
-    const visible = this.activeTab === 1 ? this.visibleCatalog() : this.botsCatalog();
-    const groups: BotComputerGroup[] = [];
-    const targetHosts = this.catalogHost
-      ? this.hosts.filter((h: PairedHost) => h.id === this.catalogHost)
-      : this.hosts;
-    for (const host of targetHosts) {
-      const bots = visible.filter((row: HomeRow) => row.hostId === host.id);
+  private buildBotDedupSources(targetHosts: PairedHost[]): HostDedupSource[] {
+    const sources: HostDedupSource[] = [];
+    for (let i = 0; i < targetHosts.length; i++) {
+      const host = targetHosts[i];
+      const bots = this.filterHomeRowsForDemo(this.hostBotsByHost.get(host.id) ?? []);
+      const connected = this.connectedIds.includes(host.id);
       if (bots.length === 0) {
         continue;
       }
+      sources.push({
+        hostId: host.id,
+        hostName: this.displayHostName(host.id, host.name),
+        hostOrder: i,
+        connected: connected,
+        offlineSince: this.hostOfflineSince.get(host.id) ?? 0,
+        directInstallationId: this.directHostInstallationId(host.id),
+        localWorkspaces: [],
+        relayedWorkspaces: [],
+        relayedHosts: this.relayedHostsByHost.get(host.id) ?? [],
+        sshTargetLabels: this.hostSshTargetLabelsMap.get(host.id) ?? new Map<string, string>(),
+        bots: bots,
+        ui: this.hostUiMap.get(host.id) ?? {},
+        settings: this.hostSettingsMap.get(host.id) ?? {},
+        platform: this.hostPlatformMap.get(host.id) ?? {}
+      });
+    }
+    return sources;
+  }
+
+  mergedBotGroups(hostFilter?: string): BotComputerGroup[] {
+    const targetId = hostFilter !== undefined ? hostFilter : this.catalogHost;
+    if (!targetId) {
+      const merged: MergedBotGroup[] = buildMergedBotGroups(this.buildBotDedupSources(this.hosts));
+      return merged.map((g: MergedBotGroup): BotComputerGroup => ({
+        groupKey: g.groupKey,
+        isRemoteGroup: g.isRemoteGroup,
+        hostId: g.hostId,
+        hostName: g.hostName,
+        connected: g.connected,
+        offlineSince: g.offlineSince,
+        bots: g.bots
+      }));
+    }
+    const targetHosts = this.hosts.filter((h: PairedHost) => h.id === targetId);
+    const groups: BotComputerGroup[] = [];
+    for (const host of targetHosts) {
+      const rawBots = this.filterHomeRowsForDemo(this.hostBotsByHost.get(host.id) ?? []);
+      if (rawBots.length === 0) {
+        continue;
+      }
+      const seen = new Set<string>();
+      const deduped: HomeRow[] = [];
+      for (let i = 0; i < rawBots.length; i++) {
+        const row = rawBots[i];
+        const key = `${row.executionHostId ?? ''}|${row.botId || row.workspace || row.key}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          deduped.push(row);
+        }
+      }
       groups.push({
+        groupKey: `host:${host.id}`,
+        isRemoteGroup: false,
         hostId: host.id,
         hostName: this.displayHostName(host.id, host.name),
         connected: this.connectedIds.includes(host.id),
         offlineSince: this.hostOfflineSince.get(host.id) ?? 0,
-        bots: bots
+        bots: deduped
       });
     }
     return groups;
+  }
+
+  botsGroupedByComputer(): BotComputerGroup[] {
+    return this.mergedBotGroups(this.catalogHost);
   }
 
   private workspaceCount(hostId: string): number {

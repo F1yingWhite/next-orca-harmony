@@ -508,25 +508,53 @@ export function orcaEmptyRefreshBuilder() {
   Row().width(0).height(0)
 }
 
+@ObservedV2
+export class OrcaPullRefreshState {
+  @Trace offsetVp: number = 0;
+
+  update(rawOffset: number, refreshing: boolean = false): void {
+    if (refreshing) {
+      return;
+    }
+    const next = rawOffset <= 6 ? 0 : Math.min(88, Math.round(rawOffset / 2) * 2);
+    if (next !== this.offsetVp) {
+      this.offsetVp = next;
+    }
+  }
+
+  reset(): void {
+    if (this.offsetVp !== 0) {
+      this.offsetVp = 0;
+    }
+  }
+}
+
 /**
  * Floating pull-to-refresh indicator positioned cleanly BELOW the top blurred header bar
  * (never trapped inside the top backdrop-blur mask) while preserving full-bleed scrolling.
+ * Observes its own OrcaPullRefreshState so parent TabViews never re-render while dragging.
  */
 @ComponentV2
 export struct OrcaPullRefreshIndicator {
   @Param topInsetVp: number = 0;
-  @Param pullOffsetVp: number = 0;
+  @Param pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   @Param refreshing: boolean = false;
 
   private pullProgress(): number {
     if (this.refreshing) {
       return 1;
     }
-    return Math.max(0, Math.min(1, (this.pullOffsetVp - 6) / 52));
+    const offset = this.pullState.offsetVp;
+    return Math.max(0, Math.min(1, (offset - 6) / 52));
+  }
+
+  private pullTranslateY(): number {
+    const offset = this.refreshing ? 88 : this.pullState.offsetVp;
+    return Math.min(22, Math.max(0, (offset - 8) * 0.28));
   }
 
   build() {
-    if (this.refreshing || this.pullOffsetVp > 6) {
+    if (this.refreshing || this.pullState.offsetVp > 6) {
       Row() {
         Stack({ alignContent: Alignment.Center }) {
           if (this.refreshing) {
@@ -556,9 +584,8 @@ export struct OrcaPullRefreshIndicator {
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
-      .margin({
-        top: this.topInsetVp + 8 + Math.min(22, Math.max(0, (this.pullOffsetVp - 8) * 0.28))
-      })
+      .margin({ top: this.topInsetVp + 8 })
+      .translate({ y: this.pullTranslateY() })
       .hitTestBehavior(HitTestMode.None)
     }
   }
