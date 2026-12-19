@@ -1126,6 +1126,9 @@ export class FeedStore {
         if (item.actionStrip && item.actionStrip.promptText) {
           item.actionStrip.promptText = this.catalogStore.maskText(item.actionStrip.promptText);
         }
+        if (item.actionStrip && item.actionStrip.contextText) {
+          item.actionStrip.contextText = this.catalogStore.maskText(item.actionStrip.contextText);
+        }
       }
     }
     if (this.feedItems.length === 0 && filtered.length === 0) {

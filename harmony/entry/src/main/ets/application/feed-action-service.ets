@@ -28,6 +28,7 @@ import {
 import { t } from '../i18n/harmony-i18n';
 import { readResult, RpcRefusal } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
+import { resolveFeedStripContextText } from './feed-context-text';
 import {
   isNeedsYouActivityRow,
   isWorkingActivityRow
@@ -149,6 +150,7 @@ function createEmptyStrip(
     decisionIndex: 0,
     accessRequestId: '',
     promptText: '',
+    contextText: '',
     options: [],
     supportsOtherInput: false,
     supportsFeedback: false,
@@ -322,6 +324,7 @@ function cloneStripWithOptions(
     decisionIndex: strip.decisionIndex,
     accessRequestId: strip.accessRequestId,
     promptText: strip.promptText,
+    contextText: strip.contextText ?? '',
     options: options,
     supportsOtherInput: strip.supportsOtherInput,
     supportsFeedback: strip.supportsFeedback,
@@ -561,7 +564,8 @@ export function buildFeedItems(
     return item.title.toLowerCase().includes(words) ||
       item.subtitle.toLowerCase().includes(words) ||
       item.detail.toLowerCase().includes(words) ||
-      (item.actionStrip?.promptText ?? '').toLowerCase().includes(words);
+      (item.actionStrip?.promptText ?? '').toLowerCase().includes(words) ||
+      (item.actionStrip?.contextText ?? '').toLowerCase().includes(words);
   });
 
   filtered.sort((a: FeedItemModel, b: FeedItemModel) => {
@@ -763,6 +767,7 @@ function buildStripFromApproval(
   strip.itemId = approval.itemId;
   strip.revision = approval.revision;
   strip.promptText = approval.title || approval.detail;
+  strip.contextText = resolveFeedStripContextText(strip.promptText, [approval.detail]);
   strip.supportsFeedback = true;
   strip.supportsOpenChat = true;
   strip.options = approval.options.map((opt: ApprovalChoice): FeedQuickActionOption => {
@@ -958,6 +963,11 @@ function buildBotItemStrip(
   const decisions: BotItemDecision[] = openAsk?.decisions ?? botItem.question?.decisions ?? [];
   const firstDecision = decisions.length > 0 ? decisions[0] : undefined;
   strip.promptText = firstDecision?.question || openAsk?.body || botItem.question?.text || botItem.title;
+  strip.contextText = resolveFeedStripContextText(strip.promptText, [
+    openAsk?.body,
+    botItem.question?.text,
+    botItem.description
+  ]);
   const multiSelect = firstDecision?.multi === true;
 
   if (firstDecision && firstDecision.replies.length > 0) {

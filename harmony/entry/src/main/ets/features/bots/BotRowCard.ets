@@ -40,8 +40,12 @@ export struct BotRowCard {
   @Param hostOffline: boolean = false;
   @Param isSelected: boolean = false;
   @Param breakpoint: BreakpointType = 'sm';
+  @Param expandable: boolean = false;
+  @Param expanded: boolean = false;
+  @Param expandLoading: boolean = false;
   @Event onSelect: () => void = () => {};
   @Event onLongPress: () => void = () => {};
+  @Event onToggleExpand: () => void = () => {};
   @Local private hovered: boolean = false;
 
   private isRowOffline(): boolean {
@@ -314,6 +318,32 @@ export struct BotRowCard {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+
+      if (this.expandable) {
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.expandLoading) {
+            LoadingProgress()
+              .width(OrcaIconSize.SM)
+              .height(OrcaIconSize.SM)
+              .color($r('app.color.orca_muted'))
+          } else {
+            SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+              .fontSize(OrcaIconSize.SM)
+              .fontColor([$r('app.color.orca_muted')])
+          }
+        }
+        .width(28)
+        .height(28)
+        .borderRadius(OrcaRadius.PILL)
+        .backgroundColor(this.expanded ? $r('app.color.orca_accent') : Color.Transparent)
+        .margin({ top: OrcaSpacing.XXS })
+        .responseRegion({ x: -8, y: -8, width: 44, height: 44 })
+        .accessibilityText(this.expanded ? t('bots.harmony.row.collapseChats') : t('bots.harmony.row.expandChats'))
+        .onClick(() => {
+          systemKits.haptics.impact('selection');
+          this.onToggleExpand();
+        })
+      }
     }
     .width('100%')
     .constraintSize({ minHeight: this.breakpoint === 'sm' ? 56 : 62 })

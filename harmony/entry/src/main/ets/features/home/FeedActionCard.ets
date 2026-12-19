@@ -1,5 +1,6 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { sanitizeActivityDetail } from '../../application/activity-ranking';
+import { isFeedContextLong } from '../../application/feed-context-text';
 import {
   FeedItemModel,
   FEED_BOT_SNOOZE_OPTION_ID
@@ -118,6 +119,7 @@ export struct FeedActionCard {
   @Event onToggleOption: (optionId: string) => void = () => {};
   @Event onOpenCustomReply: (option: FeedQuickActionOption) => void = () => {};
   @Local private hovered: boolean = false;
+  @Local private contextExpanded: boolean = false;
 
   private strip(): FeedCardActionStrip | null {
     return this.item.actionStrip;
@@ -221,13 +223,22 @@ export struct FeedActionCard {
 
   private visibleDetailText(): string {
     const pillLabel = this.showStatusPill() ? this.statusPillLabel() : '';
-    return stripMarkdownPreview(
+    const detail = stripMarkdownPreview(
       sanitizeActivityDetail(
         this.item.detail,
         pillLabel,
         this.item.category === 'running'
       )
     );
+    const ctx = this.visibleContextText();
+    if (detail && ctx) {
+      const collapsedDetail = detail.replace(/\s+/g, ' ').trim();
+      const collapsedCtx = ctx.replace(/\s+/g, ' ').trim();
+      if (collapsedCtx === collapsedDetail || collapsedCtx.includes(collapsedDetail)) {
+        return '';
+      }
+    }
+    return detail;
   }
 
   private secondaryPromptText(): string {
@@ -250,6 +261,26 @@ export struct FeedActionCard {
       return p;
     }
     return '';
+  }
+
+  private visibleContextText(): string {
+    const raw = (this.strip()?.contextText ?? '').trim();
+    if (!raw) {
+      return '';
+    }
+    const prompt = (this.strip()?.promptText ?? '').trim();
+    if (prompt) {
+      const collapsedRaw = raw.replace(/\s+/g, ' ').trim();
+      const collapsedPrompt = prompt.replace(/\s+/g, ' ').trim();
+      if (collapsedRaw === collapsedPrompt || collapsedPrompt.includes(collapsedRaw)) {
+        return '';
+      }
+    }
+    return raw;
+  }
+
+  private isApprovalContext(): boolean {
+    return this.strip()?.kind === 'agent-approval';
   }
 
   private selectedOptionCount(): number {
@@ -469,9 +500,7 @@ export struct FeedActionCard {
         .fontColor(this.optionPillTextColor(opt))
         .flexShrink(1)
         .constraintSize({ minWidth: 0 })
-        .maxLines(2)
         .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (opt.recommended) {
         this.recommendedBadge(this.isPrimaryOption(opt))
       }
@@ -549,9 +578,7 @@ export struct FeedActionCard {
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.orca_button_secondary_fg'))
             .layoutWeight(1)
-            .maxLines(2)
             .maxFontScale(OrcaTypography.MAX_CHROME_SCALE)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
           if (opt.recommended) {
             this.recommendedBadge(false)
           }
@@ -564,8 +591,6 @@ export struct FeedActionCard {
             .fontSize($r('app.float.orca_meta_size'))
             .lineHeight($r('app.float.orca_meta_line'))
             .fontColor($r('app.color.orca_muted'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
         }
       }
@@ -844,7 +869,7 @@ export struct FeedActionCard {
         left: OrcaSpacing.LG,
         right: OrcaSpacing.LG,
         top: OrcaSpacing.MD,
-        bottom: this.hasQuickActions() ? OrcaSpacing.SM : OrcaSpacing.MD
+        bottom: (this.hasQuickActions() || this.visibleContextText().length > 0) ? OrcaSpacing.SM : OrcaSpacing.MD
       })
       .alignItems(HorizontalAlign.Start)
       .stateStyles({
@@ -866,6 +891,64 @@ export struct FeedActionCard {
         systemKits.haptics.impact('selection');
         this.onOpenBody();
       })
+
+      if (this.visibleContextText().length > 0) {
+        Column({ space: OrcaSpacing.XS }) {
+          if (this.isApprovalContext()) {
+            Text(this.visibleContextText())
+              .fontFamily(OrcaTypography.MONO_FAMILY)
+              .fontSize($r('app.float.orca_codedense_size'))
+              .lineHeight($r('app.float.orca_codedense_line'))
+              .fontColor($r('app.color.orca_answer_card_text_secondary'))
+              .maxLines(this.contextExpanded ? 200 : 4)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+              .width('100%')
+          } else {
+            Text(this.visibleContextText())
+              .fontSize($r('app.float.orca_footnote_size'))
+              .lineHeight($r('app.float.orca_footnote_line'))
+              .fontColor($r('app.color.orca_answer_card_text_secondary'))
+              .maxLines(this.contextExpanded ? 200 : 4)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+              .width('100%')
+          }
+
+          if (isFeedContextLong(this.visibleContextText())) {
+            Row({ space: OrcaSpacing.XXS }) {
+              Text(
+                this.contextExpanded
+                  ? t('home.feed.collapseContext')
+                  : t('home.feed.expandContext')
+              )
+                .fontSize($r('app.float.orca_meta_size'))
+                .lineHeight($r('app.float.orca_meta_line'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.orca_blue'))
+              SymbolGlyph(this.contextExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+                .fontSize(OrcaIconSize.XS)
+                .fontColor([$r('app.color.orca_blue')])
+            }
+            .padding({ top: OrcaSpacing.XXS, bottom: OrcaSpacing.XXS })
+            .responseRegion({ x: -8, y: -10, width: '120%', height: OrcaTouch.ICON_BUTTON })
+            .onClick(() => {
+              systemKits.haptics.impact('selection');
+              this.contextExpanded = !this.contextExpanded;
+            })
+          }
+        }
+        .width('100%')
+        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+        .margin({
+          left: OrcaSpacing.LG,
+          right: OrcaSpacing.LG,
+          bottom: this.hasQuickActions() ? OrcaSpacing.SM : OrcaSpacing.MD
+        })
+        .backgroundColor($r('app.color.orca_answer_card_inset'))
+        .borderRadius(OrcaRadius.CONTROL)
+        .alignItems(HorizontalAlign.Start)
+      }
 
       // Seamless quick-action pills inside the same continuous rounded card
       if (this.hasQuickActions() && this.item.actionStrip !== null) {

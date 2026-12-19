@@ -2701,6 +2701,30 @@ export class AppStore {
     return this.botDetailStore.activeBotChats();
   }
 
+  isBotChatsExpanded(hostId: string, botId: string): boolean {
+    return this.botDetailStore.isBotChatsExpanded(hostId, botId);
+  }
+
+  isBotChatsLoading(hostId: string, botId: string): boolean {
+    return this.botDetailStore.isBotChatsLoading(hostId, botId);
+  }
+
+  isBotChatsUnsupported(hostId: string, botId: string): boolean {
+    return this.botDetailStore.isBotChatsUnsupported(hostId, botId);
+  }
+
+  cachedBotChats(hostId: string, botId: string): BotChatEntry[] {
+    return this.botDetailStore.cachedBotChats(hostId, botId);
+  }
+
+  toggleBotChatsExpanded(hostId: string, botId: string): void {
+    this.botDetailStore.toggleBotChatsExpanded(hostId, botId);
+  }
+
+  async refreshExpandedBotChats(): Promise<void> {
+    await this.botDetailStore.refreshExpandedBotChats();
+  }
+
   activeBotTabCount(fallbackSessionId?: string): number {
     return this.sessionStore.activeBotTabCount(fallbackSessionId);
   }

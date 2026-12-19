@@ -800,10 +800,15 @@
         "title": "Reorder Bots"
       },
       "row": {
+        "collapseChats": "Collapse chats",
+        "expandChats": "Expand chats",
+        "loadingChats": "Loading chats…",
         "needsYouCount": "{{count}} need you",
+        "noChats": "No chats yet",
         "offline": "Offline",
         "paused": "Paused",
-        "unread": "Unread"
+        "unread": "Unread",
+        "viewAllChats": "View all {{count}} chats"
       },
       "status": {
         "canceled": "Canceled",
@@ -1310,9 +1315,11 @@
       "allCaughtUpTitle": "All caught up",
       "allDevicesOffline": "All devices offline; reconnecting…",
       "approval": "Approval",
+      "collapseContext": "Show less",
       "completedUnread": "Completed · Unread",
       "customReply": "Custom Reply",
       "customReplyPlaceholder": "Type your custom reply…",
+      "expandContext": "Show full background",
       "needsYou": "Needs you",
       "needsYourAction": "Needs Your Action",
       "needsYourActionDesc": "Only show approvals, questions, and access requests",
