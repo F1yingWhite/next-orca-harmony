@@ -300,11 +300,14 @@
     "groups": {
       "allBots": "Todos los bots",
       "composerPlaceholder": "Escribe al grupo; usa @ para mencionar a un bot",
+      "create": "Crear",
       "memberAgents_many": "{{count}} agentes",
       "memberAgents_one": "{{count}} agente",
       "memberAgents_other": "{{count}} agentes",
+      "newGroup": "Nuevo grupo",
       "newThread": "Nuevo hilo en {{name}}",
       "onlyWhenMentioned": "Solo cuando se les menciona",
+      "save": "Guardar",
       "you": "Tú"
     },
     "items": {

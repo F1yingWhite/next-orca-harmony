@@ -300,9 +300,12 @@
     "groups": {
       "allBots": "所有機器人",
       "composerPlaceholder": "傳訊息給群組，輸入 @ 可提及機器人",
+      "create": "建立",
       "memberAgents_other": "{{count}} 個代理程式",
+      "newGroup": "建立群組",
       "newThread": "在 {{name}} 中建立討論串",
       "onlyWhenMentioned": "僅在被提及時",
+      "save": "儲存",
       "you": "你"
     },
     "items": {

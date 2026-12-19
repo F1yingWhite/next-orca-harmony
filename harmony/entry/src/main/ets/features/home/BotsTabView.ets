@@ -19,6 +19,7 @@ import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsS
 import { OrcaIcons } from '../../ui/OrcaIcons';
 import { orcaContextMenuOptions } from '../../ui/OrcaMotion';
 import { OrcaSkeletonCard } from '../../ui/OrcaPrimitives';
+import { orcaSheetOptions } from '../../ui/OrcaSheet';
 import {
   OrcaIconSize,
   OrcaRadius,
@@ -31,6 +32,7 @@ import {
 } from '../../ui/OrcaTheme';
 import { EmptyStateView, SectionHeaderView } from '../../ui/StatusViews';
 import { BotRowCard } from '../bots/BotRowCard';
+import { BotGroupSettingsSheet } from '../bots/BotGroupSettingsSheet';
 import { HOME_TAB_BOTS } from './HomeTabConfig';
 import {
   HomeTabControlStrip,
@@ -89,6 +91,7 @@ struct BotGroupSectionHeader {
   @Param hostId: string = '';
   @Param fallbackHostName: string = '';
   @Param fallbackBreakpoint: BreakpointType = 'sm';
+  @Event onCreateGroup: (hostId: string) => void = () => {};
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
 
@@ -119,15 +122,30 @@ struct BotGroupSectionHeader {
     return botRowsCount + groupRowsCount;
   }
 
+  @Computed
+  get canCreateGroup(): boolean {
+    if (!this.isConnected || !this.store.botGroupStore.supportsGroups(this.hostId)) {
+      return false;
+    }
+    const rawBots = this.store.catalogStore.hostBotsByHost.get(this.hostId) ?? [];
+    return rawBots.some((r: HomeRow) => !!(r.botId ?? ''));
+  }
+
   build() {
-    if (this.store.catalogStore.catalogHost === '' || !this.isConnected) {
+    if (this.store.catalogStore.catalogHost === '' || !this.isConnected || this.canCreateGroup) {
       Column() {
         Column() {
           SectionHeaderView({
             title: this.isConnected
               ? this.resolvedHostName
               : `${this.resolvedHostName} · ${t('home.harmony.offline')}`,
-            countText: formatBotCountBadge(this.botCount)
+            countText: formatBotCountBadge(this.botCount),
+            actionLabel: this.canCreateGroup ? t('bots.groups.newGroup') : '',
+            onAction: () => {
+              if (this.canCreateGroup) {
+                this.onCreateGroup(this.hostId);
+              }
+            }
           })
         }
         .width('100%')
@@ -389,6 +407,8 @@ export struct BotsTabView {
   @Local private refreshing: boolean = false;
   private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
+  @Local private showCreateGroupSheet: boolean = false;
+  @Local private createGroupHostId: string = '';
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
   private readonly listScroller: Scroller = new Scroller();
@@ -550,7 +570,28 @@ export struct BotsTabView {
       store: this.store,
       hostId: hostId,
       fallbackHostName: hostName,
-      fallbackBreakpoint: this.breakpoint
+      fallbackBreakpoint: this.breakpoint,
+      onCreateGroup: (targetHostId: string) => {
+        this.createGroupHostId = targetHostId;
+        this.showCreateGroupSheet = true;
+      }
+    })
+  }
+
+  @Builder
+  private createGroupSheetBuilder() {
+    BotGroupSettingsSheet({
+      store: this.store,
+      mode: 'create',
+      hostId: this.createGroupHostId,
+      onClose: () => {
+        this.showCreateGroupSheet = false;
+      },
+      onSaved: (created: BotGroupRecord | null) => {
+        if (created) {
+          this.openBotGroup(created);
+        }
+      }
     })
   }
 
@@ -663,5 +704,10 @@ export struct BotsTabView {
     .width('100%')
     .height('100%')
     .alignItems(HorizontalAlign.Start)
+    .bindSheet(
+      this.showCreateGroupSheet!!,
+      this.createGroupSheetBuilder(),
+      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
+    )
   }
 }

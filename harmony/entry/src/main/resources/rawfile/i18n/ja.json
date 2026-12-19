@@ -307,8 +307,11 @@
     "groups": {
       "allBots": "すべてのボット",
       "composerPlaceholder": "グループにメッセージを送信、@ でボットをメンション",
+      "create": "作成",
+      "newGroup": "新規グループ",
       "newThread": "{{name}} の新規スレッド",
       "onlyWhenMentioned": "メンションされたときのみ",
+      "save": "保存",
       "you": "あなた"
     },
     "items": {

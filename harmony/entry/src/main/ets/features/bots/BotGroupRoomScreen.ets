@@ -1,5 +1,6 @@
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import {
+  BotGroupMessageImageRecord,
   BotGroupMessageRecord,
   BotGroupRecord,
   BotGroupRemoteAskRecord,
@@ -11,6 +12,7 @@ import {
   isTurnActive
 } from '../../application/bot-group-service';
 import { I18nParams, t } from '../../i18n/harmony-i18n';
+import { PickedAttachment } from '../../platform/contracts';
 import { systemKits } from '../../platform/system-kits-facade';
 import { AppStore } from '../../state/AppStore';
 import { getWindowMetrics, WindowMetricsState } from '../../state/WindowMetricsState';
@@ -18,10 +20,13 @@ import { OrcaIcons } from '../../ui/OrcaIcons';
 import { OrcaInlineBanner } from '../../ui/OrcaFormRows';
 import {
   OrcaIconButton,
+  OrcaPrimaryButton,
   OrcaSecondaryButton,
   OrcaSkeletonCard,
-  OrcaStatusPill
+  OrcaStatusPill,
+  OrcaTextField
 } from '../../ui/OrcaPrimitives';
+import { OrcaSheetHeader, orcaSheetOptions } from '../../ui/OrcaSheet';
 import {
   horizontalInset,
   OrcaIconSize,
@@ -34,6 +39,7 @@ import {
 } from '../../ui/OrcaTheme';
 import { BotAvatarView, EmptyStateView, PageHeaderBar } from '../../ui/StatusViews';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
+import { BotGroupSettingsSheet } from './BotGroupSettingsSheet';
 
 function trailingMentionQuery(draft: string): string {
   const match = /(?:^|\s)@([^\s@]*)$/.exec(draft);
@@ -57,6 +63,9 @@ export struct BotGroupRoomScreen {
   private readonly metrics: WindowMetricsState = getWindowMetrics();
   private readonly listScroller: Scroller = new Scroller();
   @Local private showAllMembersForMention: boolean = false;
+  @Local private showGroupSettingsSheet: boolean = false;
+  @Local private showRenameThreadSheet: boolean = false;
+  @Local private renameThreadDraft: string = '';
 
   aboutToAppear(): void {
     const targetHostId = this.hostId || this.store.botGroupStore.activeHostId;
@@ -133,7 +142,11 @@ export struct BotGroupRoomScreen {
       return extractGroupMentionCandidates(group, trailingMentionQuery(draft), names);
     }
     if (this.showAllMembersForMention) {
-      return collectGroupMemberNames(group, names);
+      const list = collectGroupMemberNames(group, names);
+      if (!list.includes('everyone')) {
+        list.push('everyone');
+      }
+      return list;
     }
     return [];
   }
@@ -147,11 +160,24 @@ export struct BotGroupRoomScreen {
     this.showAllMembersForMention = false;
   }
 
+  private canSend(): boolean {
+    if (this.store.botGroupStore.sending || this.store.botGroupStore.uploadingImages) {
+      return false;
+    }
+    return this.store.botGroupStore.composerDraft.trim().length > 0 ||
+      this.store.botGroupStore.pendingImages.length > 0;
+  }
+
+  private canAttachImages(): boolean {
+    return this.store.botGroupStore.supportsGroupAttachments(this.resolvedHostId()) &&
+      (this.resolvedGroup()?.members.length ?? 0) > 0;
+  }
+
   private triggerSend(): void {
-    const text = this.store.botGroupStore.composerDraft.trim();
-    if (!text || this.store.botGroupStore.sending) {
+    if (!this.canSend()) {
       return;
     }
+    const text = this.store.botGroupStore.composerDraft.trim();
     systemKits.haptics.impact('light');
     this.showAllMembersForMention = false;
     void this.store.botGroupStore.sendMessage(text).then((ok: boolean) => {
@@ -159,6 +185,39 @@ export struct BotGroupRoomScreen {
         this.listScroller.scrollToIndex(this.store.botGroupStore.messages.length - 1, true, ScrollAlign.END);
       }
     });
+  }
+
+  private openRenameThreadSheet(): void {
+    const activeId = this.store.botGroupStore.activeThreadId;
+    if (!activeId) {
+      return;
+    }
+    const found = (this.resolvedGroup()?.threads ?? []).find((th: BotGroupThreadRecord) => th.id === activeId);
+    this.renameThreadDraft = found?.title ?? '';
+    this.showRenameThreadSheet = true;
+  }
+
+  private imagesAttachedLabel(images: BotGroupMessageImageRecord[]): string {
+    const p: I18nParams = {};
+    p['count'] = images.length;
+    const prefix = t(
+      images.length === 1 ? 'bots.groups.imagesAttached_one' : 'bots.groups.imagesAttached_other',
+      p
+    );
+    const names = images.map((img: BotGroupMessageImageRecord) => img.name).join(', ');
+    return names ? `${prefix}: ${names}` : prefix;
+  }
+
+  private async submitRenameThread(): Promise<void> {
+    const activeId = this.store.botGroupStore.activeThreadId;
+    const title = this.renameThreadDraft.trim();
+    if (!activeId || !title) {
+      return;
+    }
+    const ok = await this.store.botGroupStore.renameThread(activeId, title);
+    if (ok) {
+      this.showRenameThreadSheet = false;
+    }
   }
 
   private turnDisplayName(turn: BotGroupTurnRecord): string {
@@ -191,14 +250,103 @@ export struct BotGroupRoomScreen {
 
   @Builder
   private headerTrailing() {
-    OrcaIconButton({
-      symbol: $r('sys.symbol.arrow_clockwise'),
-      iconSize: OrcaIconSize.LG,
-      a11yLabel: t('common.refresh'),
-      onTap: () => {
-        void this.store.botGroupStore.refreshActiveRoom(false);
+    Row({ space: OrcaSpacing.XS }) {
+      if (this.store.botGroupStore.activeThreadId.length > 0) {
+        OrcaIconButton({
+          symbol: $r('sys.symbol.square_and_pencil'),
+          iconSize: OrcaIconSize.LG,
+          a11yLabel: t('bots.groups.renameThread'),
+          onTap: () => {
+            this.openRenameThreadSheet();
+          }
+        })
+      }
+
+      OrcaIconButton({
+        symbol: $r('sys.symbol.arrow_clockwise'),
+        iconSize: OrcaIconSize.LG,
+        a11yLabel: t('common.refresh'),
+        onTap: () => {
+          void this.store.botGroupStore.refreshActiveRoom(false);
+        }
+      })
+
+      if (this.resolvedGroup() !== null) {
+        OrcaIconButton({
+          symbol: OrcaIcons.SETTINGS,
+          iconSize: OrcaIconSize.LG,
+          a11yLabel: t('bots.groups.editGroup'),
+          onTap: () => {
+            this.showGroupSettingsSheet = true;
+          }
+        })
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private groupSettingsSheetBuilder() {
+    BotGroupSettingsSheet({
+      store: this.store,
+      mode: 'edit',
+      hostId: this.resolvedHostId(),
+      executionHostId: this.executionHostId || this.store.botGroupStore.activeExecutionHostId,
+      group: this.resolvedGroup(),
+      onClose: () => {
+        this.showGroupSettingsSheet = false;
+      },
+      onDeleted: () => {
+        this.onBack();
       }
     })
+  }
+
+  @Builder
+  private renameThreadSheetBuilder() {
+    Column({ space: OrcaSpacing.MD }) {
+      OrcaSheetHeader({
+        title: t('bots.groups.renameThread'),
+        cancelLabel: t('common.cancel'),
+        actionLabel: t('bots.groups.save'),
+        actionEnabled: !this.store.botGroupStore.mutatingGroup && this.renameThreadDraft.trim().length > 0,
+        onCancel: () => {
+          this.showRenameThreadSheet = false;
+        },
+        onAction: () => {
+          void this.submitRenameThread();
+        }
+      })
+
+      Column({ space: OrcaSpacing.MD }) {
+        OrcaTextField({
+          value: this.renameThreadDraft,
+          placeholder: t('bots.groups.threadNamePlaceholder'),
+          onChange: (val: string) => {
+            this.renameThreadDraft = val;
+          },
+          onSubmit: () => {
+            void this.submitRenameThread();
+          }
+        })
+
+        OrcaPrimaryButton({
+          label: t('bots.groups.save'),
+          isEnabled: !this.store.botGroupStore.mutatingGroup && this.renameThreadDraft.trim().length > 0,
+          onTap: () => {
+            void this.submitRenameThread();
+          }
+        })
+      }
+      .width('100%')
+      .padding({
+        left: OrcaSpacing.LG,
+        right: OrcaSpacing.LG,
+        bottom: safeBottomInset(this.metrics.navIndicatorHeightVp, OrcaSpacing.LG)
+      })
+    }
+    .width('100%')
+    .backgroundColor($r('app.color.orca_sheet_surface'))
   }
 
   @Builder
@@ -286,11 +434,19 @@ export struct BotGroupRoomScreen {
     Row() {
       Blank()
       Column({ space: OrcaSpacing.XS }) {
-        Text(msg.text)
-          .fontSize($r('app.float.orca_chatbody_size'))
-          .lineHeight($r('app.float.orca_chatbody_line'))
-          .fontColor($r('app.color.orca_foreground'))
-          .copyOption(CopyOptions.LocalDevice)
+        if (msg.images.length > 0) {
+          Text(this.imagesAttachedLabel(msg.images))
+            .fontSize($r('app.float.orca_meta_size'))
+            .lineHeight($r('app.float.orca_meta_line'))
+            .fontColor($r('app.color.orca_muted'))
+        }
+        if (msg.text.trim().length > 0) {
+          Text(msg.text)
+            .fontSize($r('app.float.orca_chatbody_size'))
+            .lineHeight($r('app.float.orca_chatbody_line'))
+            .fontColor($r('app.color.orca_foreground'))
+            .copyOption(CopyOptions.LocalDevice)
+        }
       }
       .constraintSize({ maxWidth: '82%' })
       .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
@@ -399,7 +555,7 @@ export struct BotGroupRoomScreen {
   @Builder
   private messageBlock(msg: BotGroupMessageRecord) {
     Column({ space: OrcaSpacing.SM }) {
-      if (msg.text.trim().length > 0) {
+      if (msg.text.trim().length > 0 || msg.images.length > 0) {
         if (msg.authorKind === 'owner') {
           this.ownerMessageBubble(msg)
         } else {
@@ -582,6 +738,51 @@ export struct BotGroupRoomScreen {
           .width('100%')
         }
 
+        if (this.store.botGroupStore.pendingImages.length > 0) {
+          Scroll() {
+            Row({ space: OrcaSpacing.XS }) {
+              ForEach(
+                this.store.botGroupStore.pendingImages,
+                (img: PickedAttachment) => {
+                  Row({ space: OrcaSpacing.XS }) {
+                    SymbolGlyph($r('sys.symbol.picture'))
+                      .fontSize(OrcaIconSize.XS)
+                      .fontColor([$r('app.color.orca_blue')])
+                    Text(img.name)
+                      .fontSize($r('app.float.orca_buttoncompact_size'))
+                      .lineHeight($r('app.float.orca_buttoncompact_line'))
+                      .fontColor($r('app.color.orca_foreground'))
+                      .constraintSize({ maxWidth: 140 })
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    SymbolGlyph(OrcaIcons.CLOSE)
+                      .fontSize(OrcaIconSize.XS)
+                      .fontColor([$r('app.color.orca_muted')])
+                      .onClick(() => {
+                        this.store.botGroupStore.removePendingImage(img.uri);
+                      })
+                  }
+                  .height(28)
+                  .padding({ left: OrcaSpacing.SM, right: OrcaSpacing.SM })
+                  .backgroundColor($r('app.color.orca_card'))
+                  .borderRadius(OrcaRadius.PILL)
+                  .border({ width: 0.5, color: $r('app.color.orca_border') })
+                  .alignItems(VerticalAlign.Center)
+                },
+                (img: PickedAttachment) => `pending-group-img:${img.uri}`
+              )
+            }
+            .padding({
+              left: horizontalInset(this.metrics.windowBreakpoint),
+              right: horizontalInset(this.metrics.windowBreakpoint),
+              top: OrcaSpacing.XS
+            })
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .width('100%')
+        }
+
         Row({ space: OrcaSpacing.SM }) {
           Button({ type: ButtonType.Circle }) {
             Text('@')
@@ -596,6 +797,23 @@ export struct BotGroupRoomScreen {
             systemKits.haptics.impact('selection');
             this.showAllMembersForMention = !this.showAllMembersForMention;
           })
+
+          if (this.canAttachImages()) {
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.picture'))
+                .fontSize(OrcaIconSize.MD)
+                .fontColor([$r('app.color.orca_foreground')])
+            }
+            .width(36)
+            .height(36)
+            .enabled(!this.store.botGroupStore.sending && !this.store.botGroupStore.uploadingImages)
+            .backgroundColor($r('app.color.orca_composer_control'))
+            .accessibilityText(t('bots.groups.attachImage'))
+            .onClick(() => {
+              systemKits.haptics.impact('selection');
+              void this.store.botGroupStore.pickGroupImages();
+            })
+          }
 
           TextArea({
             placeholder: t('bots.groups.composerPlaceholder'),
@@ -639,15 +857,8 @@ export struct BotGroupRoomScreen {
           }
           .width(36)
           .height(36)
-          .enabled(
-            !this.store.botGroupStore.sending &&
-            this.store.botGroupStore.composerDraft.trim().length > 0
-          )
-          .opacity(
-            (!this.store.botGroupStore.sending && this.store.botGroupStore.composerDraft.trim().length > 0)
-              ? 1
-              : 0.45
-          )
+          .enabled(this.canSend())
+          .opacity(this.canSend() ? 1 : 0.45)
           .backgroundColor($r('app.color.orca_primary'))
           .accessibilityText(t('bots.groups.send'))
           .onClick(() => {
@@ -671,5 +882,15 @@ export struct BotGroupRoomScreen {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.orca_chat_canvas'))
+    .bindSheet(
+      this.showGroupSettingsSheet!!,
+      this.groupSettingsSheetBuilder(),
+      orcaSheetOptions(this.metrics.windowBreakpoint, SheetSize.LARGE)
+    )
+    .bindSheet(
+      this.showRenameThreadSheet!!,
+      this.renameThreadSheetBuilder(),
+      orcaSheetOptions(this.metrics.windowBreakpoint, SheetSize.FIT_CONTENT)
+    )
   }
 }

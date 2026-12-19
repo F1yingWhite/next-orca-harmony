@@ -1534,7 +1534,7 @@ export class AppStore {
     this.feedStore.attachRuntime(this.service, kits, new AppFeedHooks(this));
 
     this.botDetailStore.attachRuntime(this.service, kits);
-    this.botGroupStore.attachRuntime(this.service);
+    this.botGroupStore.attachRuntime(this.service, kits);
     this.tasksStore.attachRuntime(this.service, kits);
     this.usageStore.attachRuntime(this.service);
     this.sessionStore.attachRuntime(this.service, this.drafts, kits, (host: PairedHost) => this.openHost(host));

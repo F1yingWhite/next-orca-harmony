@@ -2,6 +2,20 @@ import { readResult } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 
 export const BOTS_GROUPS_CAPABILITY = 'bots.groups.v1';
+export const BOTS_GROUP_ATTACHMENTS_CAPABILITY = 'bots.group-attachments.v1';
+
+export interface BotGroupMessageImageRecord {
+  path: string;
+  name: string;
+  bytes: number;
+}
+
+export interface BotGroupUpdatePatch {
+  name?: string;
+  botIds?: string[];
+  replyModeKind?: 'all' | 'mentions' | 'bot';
+  replyModeBotId?: string;
+}
 
 export interface BotGroupMemberRecord {
   botId: string;
@@ -86,6 +100,7 @@ export interface BotGroupMessageRecord {
   authorId: string;
   authorName: string;
   text: string;
+  images: BotGroupMessageImageRecord[];
   createdAt: number;
   turns: BotGroupTurnRecord[];
   remoteAsks: BotGroupRemoteAskRecord[];
@@ -394,6 +409,26 @@ export function parseBotGroupMessageRecord(raw: Record<string, Object>): BotGrou
     }
   }
 
+  const images: BotGroupMessageImageRecord[] = [];
+  if (Array.isArray(raw['images'])) {
+    const imgList = raw['images'] as Object[];
+    for (let i = 0; i < imgList.length; i++) {
+      const imgRec = asRecord(imgList[i]);
+      if (!imgRec) {
+        continue;
+      }
+      const imgPath = readString(imgRec, 'path');
+      const imgName = readString(imgRec, 'name');
+      if (imgPath && imgName) {
+        images.push({
+          path: imgPath,
+          name: imgName,
+          bytes: readNumber(imgRec, 'bytes')
+        });
+      }
+    }
+  }
+
   return {
     id,
     groupId,
@@ -403,6 +438,7 @@ export function parseBotGroupMessageRecord(raw: Record<string, Object>): BotGrou
     authorId,
     authorName,
     text: readString(raw, 'text'),
+    images,
     createdAt: readNumber(raw, 'createdAt'),
     turns,
     remoteAsks
@@ -716,11 +752,31 @@ export function extractGroupMentionCandidates(
   botNamesById?: Map<string, string>
 ): string[] {
   const all = collectGroupMemberNames(group, botNamesById);
+  if (!all.includes('everyone')) {
+    all.push('everyone');
+  }
   const needle = query.trim().toLowerCase();
   if (!needle) {
     return all;
   }
   return all.filter((name: string) => name.toLowerCase().includes(needle));
+}
+
+export function validateBotGroupDraft(name: string, botIds: string[]): boolean {
+  return name.trim().length > 0 && botIds.length > 0;
+}
+
+export function buildReplyModePayload(
+  kind: 'all' | 'mentions' | 'bot',
+  botId: string = ''
+): Record<string, Object> {
+  if (kind === 'mentions') {
+    return { 'kind': 'mentions' };
+  }
+  if (kind === 'bot' && botId.trim().length > 0) {
+    return { 'kind': 'bot', 'botId': botId.trim() };
+  }
+  return { 'kind': 'all' };
 }
 
 export function insertGroupMention(draft: string, memberName: string): string {
@@ -902,7 +958,8 @@ export async function sendBotGroupMessage(
   revision: number,
   text: string,
   messageId: string,
-  threadId?: string
+  threadId?: string,
+  images?: string[]
 ): Promise<BotGroupMessageRecord | null> {
   const params: Record<string, Object> = {
     'groupId': groupId,
@@ -913,10 +970,86 @@ export async function sendBotGroupMessage(
   if (threadId) {
     params['threadId'] = threadId;
   }
+  if (images && images.length > 0) {
+    params['images'] = images;
+  }
   const raw = readResult(await client.request('bots.groups.send', params));
   const payload = unwrapPayload(raw);
   const msgRec = asRecord(payload['message']);
   return msgRec ? parseBotGroupMessageRecord(msgRec) : null;
+}
+
+export async function createBotGroup(
+  client: DirectTransport,
+  hostId: string,
+  executionHostId: string,
+  name: string,
+  botIds: string[]
+): Promise<BotGroupRecord | null> {
+  const params: Record<string, Object> = {
+    'name': name.trim(),
+    'botIds': botIds
+  };
+  const raw = readResult(await client.request('bots.groups.create', params));
+  const payload = unwrapPayload(raw);
+  const groupRec = asRecord(payload['group']);
+  return groupRec ? parseBotGroupRecord(groupRec, hostId, executionHostId) : null;
+}
+
+export async function updateBotGroup(
+  client: DirectTransport,
+  hostId: string,
+  executionHostId: string,
+  groupId: string,
+  revision: number,
+  patch: BotGroupUpdatePatch
+): Promise<BotGroupRecord | null> {
+  const params: Record<string, Object> = {
+    'groupId': groupId,
+    'revision': revision
+  };
+  if (patch.name !== undefined) {
+    params['name'] = patch.name.trim();
+  }
+  if (patch.botIds !== undefined) {
+    params['botIds'] = patch.botIds;
+  }
+  if (patch.replyModeKind !== undefined) {
+    params['replyMode'] = buildReplyModePayload(patch.replyModeKind, patch.replyModeBotId ?? '');
+  }
+  const raw = readResult(await client.request('bots.groups.update', params));
+  const payload = unwrapPayload(raw);
+  const groupRec = asRecord(payload['group']);
+  return groupRec ? parseBotGroupRecord(groupRec, hostId, executionHostId) : null;
+}
+
+export async function renameBotGroupThread(
+  client: DirectTransport,
+  hostId: string,
+  executionHostId: string,
+  groupId: string,
+  threadId: string,
+  title: string
+): Promise<BotGroupRecord | null> {
+  const params: Record<string, Object> = {
+    'groupId': groupId,
+    'threadId': threadId,
+    'title': title.trim()
+  };
+  const raw = readResult(await client.request('bots.groups.renameThread', params));
+  const payload = unwrapPayload(raw);
+  const groupRec = asRecord(payload['group']);
+  return groupRec ? parseBotGroupRecord(groupRec, hostId, executionHostId) : null;
+}
+
+export async function deleteBotGroup(
+  client: DirectTransport,
+  groupId: string
+): Promise<boolean> {
+  const params: Record<string, Object> = { 'groupId': groupId };
+  const raw = readResult(await client.request('bots.groups.delete', params));
+  const payload = unwrapPayload(raw);
+  return payload['deleted'] === undefined ? true : readBool(payload, 'deleted');
 }
 
 export async function stopBotGroupRoom(
