@@ -893,12 +893,23 @@ export struct BotItemDetailPane {
                             )
                             .borderRadius(OrcaRadius.PILL)
 
-                          Text(reply.label)
-                            .layoutWeight(1)
-                            .fontSize($r('app.float.orca_footnote_size'))
-                            .lineHeight($r('app.float.orca_footnote_line'))
-                            .fontWeight(reply.recommended ? FontWeight.Medium : FontWeight.Normal)
-                            .fontColor($r('app.color.orca_foreground'))
+                          Column({ space: OrcaSpacing.XXS }) {
+                            Text(reply.label)
+                              .width('100%')
+                              .fontSize($r('app.float.orca_footnote_size'))
+                              .lineHeight($r('app.float.orca_footnote_line'))
+                              .fontWeight(reply.recommended ? FontWeight.Medium : FontWeight.Normal)
+                              .fontColor($r('app.color.orca_foreground'))
+                            if (reply.detail && reply.detail.trim().length > 0) {
+                              Text(reply.detail)
+                                .width('100%')
+                                .fontSize($r('app.float.orca_meta_size'))
+                                .lineHeight($r('app.float.orca_meta_line'))
+                                .fontColor($r('app.color.orca_muted'))
+                            }
+                          }
+                          .layoutWeight(1)
+                          .alignItems(HorizontalAlign.Start)
 
                           if (reply.recommended) {
                             OrcaStatusPill({
@@ -1035,12 +1046,23 @@ export struct BotItemDetailPane {
                           )
                           .borderRadius(OrcaRadius.PILL)
 
-                        Text(reply.label)
-                          .layoutWeight(1)
-                          .fontSize($r('app.float.orca_footnote_size'))
-                          .lineHeight($r('app.float.orca_footnote_line'))
-                          .fontWeight(reply.recommended ? FontWeight.Medium : FontWeight.Normal)
-                          .fontColor($r('app.color.orca_foreground'))
+                        Column({ space: OrcaSpacing.XXS }) {
+                          Text(reply.label)
+                            .width('100%')
+                            .fontSize($r('app.float.orca_footnote_size'))
+                            .lineHeight($r('app.float.orca_footnote_line'))
+                            .fontWeight(reply.recommended ? FontWeight.Medium : FontWeight.Normal)
+                            .fontColor($r('app.color.orca_foreground'))
+                          if (reply.detail && reply.detail.trim().length > 0) {
+                            Text(reply.detail)
+                              .width('100%')
+                              .fontSize($r('app.float.orca_meta_size'))
+                              .lineHeight($r('app.float.orca_meta_line'))
+                              .fontColor($r('app.color.orca_muted'))
+                          }
+                        }
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
 
                         if (reply.recommended) {
                           OrcaStatusPill({

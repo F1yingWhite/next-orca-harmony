@@ -537,10 +537,15 @@ export type HarmonyI18nKey =
   | "bots.harmony.newSheet.purposePlaceholder"
   | "bots.harmony.newSheet.runsOn"
   | "bots.harmony.newSheet.title"
+  | "bots.harmony.row.collapseChats"
+  | "bots.harmony.row.expandChats"
+  | "bots.harmony.row.loadingChats"
   | "bots.harmony.row.needsYouCount"
+  | "bots.harmony.row.noChats"
   | "bots.harmony.row.offline"
   | "bots.harmony.row.paused"
   | "bots.harmony.row.unread"
+  | "bots.harmony.row.viewAllChats"
   | "bots.harmony.status.canceled"
   | "bots.harmony.status.done"
   | "bots.harmony.status.inProgress"
@@ -814,9 +819,11 @@ export type HarmonyI18nKey =
   | "home.feed.allCaughtUpTitle"
   | "home.feed.allDevicesOffline"
   | "home.feed.approval"
+  | "home.feed.collapseContext"
   | "home.feed.completedUnread"
   | "home.feed.customReply"
   | "home.feed.customReplyPlaceholder"
+  | "home.feed.expandContext"
   | "home.feed.needsYou"
   | "home.feed.needsYourAction"
   | "home.feed.needsYourActionDesc"
@@ -2921,10 +2928,15 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.harmony.newSheet.purposePlaceholder": "Describe what this bot owns, its habits, and how it should work…",
   "bots.harmony.newSheet.runsOn": "Runs on",
   "bots.harmony.newSheet.title": "New Bot",
+  "bots.harmony.row.collapseChats": "Collapse chats",
+  "bots.harmony.row.expandChats": "Expand chats",
+  "bots.harmony.row.loadingChats": "Loading chats…",
   "bots.harmony.row.needsYouCount": "{{count}} need you",
+  "bots.harmony.row.noChats": "No chats yet",
   "bots.harmony.row.offline": "Offline",
   "bots.harmony.row.paused": "Paused",
   "bots.harmony.row.unread": "Unread",
+  "bots.harmony.row.viewAllChats": "View all {{count}} chats",
   "bots.harmony.status.canceled": "Canceled",
   "bots.harmony.status.done": "Done",
   "bots.harmony.status.inProgress": "In progress",
@@ -3198,9 +3210,11 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "home.feed.allCaughtUpTitle": "All caught up",
   "home.feed.allDevicesOffline": "All devices offline; reconnecting…",
   "home.feed.approval": "Approval",
+  "home.feed.collapseContext": "Show less",
   "home.feed.completedUnread": "Completed · Unread",
   "home.feed.customReply": "Custom Reply",
   "home.feed.customReplyPlaceholder": "Type your custom reply…",
+  "home.feed.expandContext": "Show full background",
   "home.feed.needsYou": "Needs you",
   "home.feed.needsYourAction": "Needs Your Action",
   "home.feed.needsYourActionDesc": "Only show approvals, questions, and access requests",

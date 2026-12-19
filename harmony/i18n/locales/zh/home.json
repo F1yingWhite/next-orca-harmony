@@ -170,7 +170,9 @@
       "noMatchingSubtitle": "尝试调整筛选条件或清除搜索关键词",
       "resetFilters": "重置筛选",
       "allCaughtUpTitle": "暂无待处理动态",
-      "allCaughtUpSubtitle": "待你审批、回答或正在运行的 Agent 与 Bot 会显示在这里。"
+      "allCaughtUpSubtitle": "待你审批、回答或正在运行的 Agent 与 Bot 会显示在这里。",
+      "expandContext": "展开背景",
+      "collapseContext": "收起"
     },
     "workspaces": {
       "meEntrySubtitle": "浏览和管理所有设备上的工作区与文件夹",

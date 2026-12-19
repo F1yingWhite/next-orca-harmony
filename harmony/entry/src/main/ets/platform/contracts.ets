@@ -397,6 +397,7 @@ export interface FeedCardActionStrip {
   decisionIndex: number;
   accessRequestId: string;
   promptText: string;
+  contextText?: string;
   options: FeedQuickActionOption[];
   supportsOtherInput: boolean;
   supportsFeedback: boolean;

@@ -110,7 +110,12 @@
         "paused": "已暂停",
         "offline": "离线",
         "needsYouCount": "{{count}} 项待你处理",
-        "unread": "未读"
+        "unread": "未读",
+        "expandChats": "展开对话列表",
+        "collapseChats": "收起对话列表",
+        "loadingChats": "正在加载对话…",
+        "noChats": "暂无对话记录",
+        "viewAllChats": "查看全部 {{count}} 条对话"
       },
       "newSheet": {
         "title": "新建 Bot",

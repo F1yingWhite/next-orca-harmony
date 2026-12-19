@@ -70,7 +70,12 @@
         "paused": "Paused",
         "offline": "Offline",
         "needsYouCount": "{{count}} need you",
-        "unread": "Unread"
+        "unread": "Unread",
+        "expandChats": "Expand chats",
+        "collapseChats": "Collapse chats",
+        "loadingChats": "Loading chats…",
+        "noChats": "No chats yet",
+        "viewAllChats": "View all {{count}} chats"
       },
       "newSheet": {
         "title": "New Bot",

@@ -26,7 +26,10 @@ import { FeedActionCard, FEED_SUBMIT_MULTI_OPTION_ID, stripMarkdownPreview } fro
 function feedItemRenderKey(item: FeedItemModel, idx: number): string {
   const stripBusy = item.actionStrip?.busy ? 1 : 0;
   const stripOpts = item.actionStrip?.options.length ?? 0;
-  return `${item.id}:${idx}:${item.offline ? 1 : 0}:${item.paused ? 1 : 0}:${item.state}:${item.needsYou}:${item.unread ? 1 : 0}:${item.mascot}:${item.avatarUri ? 1 : 0}:${item.row.avatarVersion ?? ''}:${stripBusy}:${stripOpts}:${item.title}`;
+  const stripKind = item.actionStrip?.kind ?? '';
+  const promptLen = (item.actionStrip?.promptText ?? '').length;
+  const contextLen = (item.actionStrip?.contextText ?? '').length;
+  return `${item.id}:${idx}:${item.offline ? 1 : 0}:${item.paused ? 1 : 0}:${item.state}:${item.needsYou}:${item.unread ? 1 : 0}:${item.mascot}:${item.avatarUri ? 1 : 0}:${item.row.avatarVersion ?? ''}:${stripKind}:${stripBusy}:${stripOpts}:${promptLen}:${contextLen}:${item.title}`;
 }
 
 function feedSectionTitle(section: string): string {
@@ -144,7 +147,8 @@ export struct FeedTabView {
       return null;
     }
     const maskedPrompt = this.maskFeedTextField(strip.promptText, rawHostName, maskedHostName);
-    if (maskedPrompt === strip.promptText) {
+    const maskedContext = this.maskFeedTextField(strip.contextText ?? '', rawHostName, maskedHostName);
+    if (maskedPrompt === strip.promptText && maskedContext === (strip.contextText ?? '')) {
       return strip;
     }
     return {
@@ -162,6 +166,7 @@ export struct FeedTabView {
       decisionIndex: strip.decisionIndex,
       accessRequestId: strip.accessRequestId,
       promptText: maskedPrompt,
+      contextText: maskedContext,
       options: strip.options,
       supportsOtherInput: strip.supportsOtherInput,
       supportsFeedback: strip.supportsFeedback,
@@ -325,6 +330,16 @@ export struct FeedTabView {
                 .lineHeight($r('app.float.orca_meta_line'))
                 .fontColor($r('app.color.orca_muted'))
                 .maxLines(3)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+
+            if ((this.customReplyItem?.actionStrip?.contextText ?? '').trim().length > 0) {
+              Text(this.store.maskText((this.customReplyItem?.actionStrip?.contextText ?? '').trim()))
+                .fontSize($r('app.float.orca_meta_size'))
+                .lineHeight($r('app.float.orca_meta_line'))
+                .fontColor($r('app.color.orca_muted'))
+                .maxLines(8)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .width('100%')
             }

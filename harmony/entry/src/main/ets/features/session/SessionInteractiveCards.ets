@@ -440,6 +440,10 @@ export struct InlineQuestionCardsView {
     return card.questions.length > 0 && answeredCount > 0;
   }
 
+  private fieldHasDetailedOptions(field: QuestionField): boolean {
+    return field.options.some((opt: QuestionOption) => opt.description.trim().length > 0);
+  }
+
   private async submitQuestionCard(card: QuestionCard): Promise<void> {
     if (this.chatFence < 0) {
       return;
@@ -548,61 +552,139 @@ export struct InlineQuestionCardsView {
                     .width('100%')
                     .alignItems(VerticalAlign.Center)
                   }
-                  Flex({
-                    wrap: FlexWrap.Wrap,
-                    space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) }
-                  }) {
-                    ForEach(field.options, (option: QuestionOption) => {
-                      Button({ type: ButtonType.Capsule }) {
-                        Row({ space: 5 }) {
-                          if (this.isQuestionOptionSelected(card.itemId, field.id, option.id)) {
+                  if (this.fieldHasDetailedOptions(field)) {
+                    Column({ space: OrcaSpacing.SM }) {
+                      ForEach(field.options, (option: QuestionOption) => {
+                        Row({ space: OrcaSpacing.MD }) {
+                          if (field.multiSelect) {
+                            Stack({ alignContent: Alignment.Center }) {
+                              if (this.isQuestionOptionSelected(card.itemId, field.id, option.id)) {
+                                SymbolGlyph($r('sys.symbol.checkmark'))
+                                  .fontSize(OrcaIconSize.XS)
+                                  .fontColor([$r('app.color.orca_button_primary_fg')])
+                              }
+                            }
+                            .width(20)
+                            .height(20)
+                            .borderRadius(OrcaRadius.TILE)
+                            .backgroundColor(
+                              this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                                ? $r('app.color.orca_button_primary_bg')
+                                : $r('app.color.orca_card')
+                            )
+                            .border({
+                              width: this.isQuestionOptionSelected(card.itemId, field.id, option.id) ? 0 : 1,
+                              color: $r('app.color.orca_border')
+                            })
+                          }
+
+                          Column({ space: OrcaSpacing.XXS }) {
+                            Row({ space: OrcaSpacing.XSM }) {
+                              Text(option.label + (option.recommended ? t('session.screen.recommendedSuffix') : ''))
+                                .fontSize($r('app.float.orca_buttoncompact_size'))
+                                .lineHeight($r('app.float.orca_buttoncompact_line'))
+                                .fontWeight(
+                                  this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                                    ? FontWeight.Bold
+                                    : FontWeight.Medium
+                                )
+                                .fontColor($r('app.color.orca_foreground'))
+                                .layoutWeight(1)
+                            }
+                            .width('100%')
+
+                            if (option.description.trim().length > 0) {
+                              Text(option.description)
+                                .fontSize($r('app.float.orca_meta_size'))
+                                .lineHeight($r('app.float.orca_meta_line'))
+                                .fontColor($r('app.color.orca_muted'))
+                                .width('100%')
+                            }
+                          }
+                          .layoutWeight(1)
+                          .alignItems(HorizontalAlign.Start)
+
+                          if (!field.multiSelect && this.isQuestionOptionSelected(card.itemId, field.id, option.id)) {
                             SymbolGlyph($r('sys.symbol.checkmark'))
                               .fontSize(OrcaIconSize.SM)
-                              .fontColor([$r('app.color.orca_button_primary_fg')])
+                              .fontColor([$r('app.color.orca_blue')])
                           }
-                          Text(option.label + (option.recommended ? t('session.screen.recommendedSuffix') : ''))
-                            .fontSize($r('app.float.orca_buttoncompact_size'))
-                            .fontWeight(
-                              this.isQuestionOptionSelected(card.itemId, field.id, option.id)
-                                ? FontWeight.Bold
-                                : FontWeight.Medium
-                            )
-                            .fontColor(
-                              this.isQuestionOptionSelected(card.itemId, field.id, option.id)
-                                ? $r('app.color.orca_button_primary_fg')
-                                : $r('app.color.orca_foreground')
-                            )
-                            .flexShrink(1)
-                            .constraintSize({ minWidth: 0 })
-                            .maxLines(2)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
                         }
-                        .alignItems(VerticalAlign.Center)
-                      }
-                      .constraintSize({ minHeight: 38, maxWidth: '100%' })
-                      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-                      .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
-                      .backgroundColor(
-                        this.isQuestionOptionSelected(card.itemId, field.id, option.id)
-                          ? $r('app.color.orca_button_primary_bg')
-                          : $r('app.color.orca_composer_control')
-                      )
-                      .border({
-                        width: option.recommended && !this.isQuestionOptionSelected(card.itemId, field.id, option.id) ? 1 : 0.5,
-                        color: option.recommended || this.isQuestionOptionSelected(card.itemId, field.id, option.id)
-                          ? $r('app.color.orca_blue')
-                          : $r('app.color.orca_composer_border')
-                      })
-                      .stateEffect(false)
-                      .stateStyles({
-                        normal: { .opacity(1) },
-                        pressed: { .opacity(0.84) }
-                      })
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => this.toggleQuestionOption(card, field, option))
-                    }, (option: QuestionOption) => `${field.id}:${option.id}`)
+                        .width('100%')
+                        .constraintSize({ minHeight: OrcaTouch.ICON_BUTTON })
+                        .padding({ left: OrcaSpacing.MD, right: OrcaSpacing.MD, top: OrcaSpacing.SM, bottom: OrcaSpacing.SM })
+                        .borderRadius(OrcaRadius.CONTROL)
+                        .backgroundColor(
+                          this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                            ? $r('app.color.orca_selected')
+                            : $r('app.color.orca_composer_control')
+                        )
+                        .border({
+                          width: (option.recommended || this.isQuestionOptionSelected(card.itemId, field.id, option.id)) ? 1 : 0.5,
+                          color: (option.recommended || this.isQuestionOptionSelected(card.itemId, field.id, option.id))
+                            ? $r('app.color.orca_blue')
+                            : $r('app.color.orca_composer_border')
+                        })
+                        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                        .onClick(() => this.toggleQuestionOption(card, field, option))
+                      }, (option: QuestionOption) => `${field.id}:d:${option.id}`)
+                    }
+                    .width('100%')
+                  } else {
+                    Flex({
+                      wrap: FlexWrap.Wrap,
+                      space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) }
+                    }) {
+                      ForEach(field.options, (option: QuestionOption) => {
+                        Button({ type: ButtonType.Capsule }) {
+                          Row({ space: 5 }) {
+                            if (this.isQuestionOptionSelected(card.itemId, field.id, option.id)) {
+                              SymbolGlyph($r('sys.symbol.checkmark'))
+                                .fontSize(OrcaIconSize.SM)
+                                .fontColor([$r('app.color.orca_button_primary_fg')])
+                            }
+                            Text(option.label + (option.recommended ? t('session.screen.recommendedSuffix') : ''))
+                              .fontSize($r('app.float.orca_buttoncompact_size'))
+                              .fontWeight(
+                                this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                                  ? FontWeight.Bold
+                                  : FontWeight.Medium
+                              )
+                              .fontColor(
+                                this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                                  ? $r('app.color.orca_button_primary_fg')
+                                  : $r('app.color.orca_foreground')
+                              )
+                              .flexShrink(1)
+                              .constraintSize({ minWidth: 0 })
+                          }
+                          .alignItems(VerticalAlign.Center)
+                        }
+                        .constraintSize({ minHeight: 38, maxWidth: '100%' })
+                        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                        .responseRegion({ x: 0, y: -3, width: '100%', height: OrcaTouch.ICON_BUTTON })
+                        .backgroundColor(
+                          this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                            ? $r('app.color.orca_button_primary_bg')
+                            : $r('app.color.orca_composer_control')
+                        )
+                        .border({
+                          width: option.recommended && !this.isQuestionOptionSelected(card.itemId, field.id, option.id) ? 1 : 0.5,
+                          color: option.recommended || this.isQuestionOptionSelected(card.itemId, field.id, option.id)
+                            ? $r('app.color.orca_blue')
+                            : $r('app.color.orca_composer_border')
+                        })
+                        .stateEffect(false)
+                        .stateStyles({
+                          normal: { .opacity(1) },
+                          pressed: { .opacity(0.84) }
+                        })
+                        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                        .onClick(() => this.toggleQuestionOption(card, field, option))
+                      }, (option: QuestionOption) => `${field.id}:${option.id}`)
+                    }
+                    .width('100%')
                   }
-                  .width('100%')
 
                   if (field.freeTextSupported || field.options.length === 0) {
                     OrcaTextField({

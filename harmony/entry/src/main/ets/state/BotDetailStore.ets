@@ -9,6 +9,7 @@ import {
   filterOpenBotChats,
   filterOpenBotItems,
   loadBotAutomationsList,
+  loadBotChats,
   loadBotDetailSnapshot,
   loadBotWorkspaceTarget,
   respondToBotItem,
@@ -16,6 +17,7 @@ import {
   triggerBotAutomationNow,
   updateHostBot
 } from '../application/home-catalog';
+import { botChatsCacheKey } from '../application/bot-chat-tree';
 import { BotItemResolutionGuard } from '../application/bot-item-resolution-guard';
 import { HostConnectionService } from '../application/host-connection-service';
 import { t } from '../i18n/harmony-i18n';
@@ -47,11 +49,16 @@ export class BotDetailStore {
   @Trace botDetailChatsSupported: boolean = true;
   @Trace botActionBusy: boolean = false;
   @Trace itemsRefreshSeq: number = 0;
+  @Trace botChatsCacheRev: number = 0;
 
   onChatsLoaded: (hostId: string) => void = () => {};
 
   private botDetailRevision: number = 0;
   private botAutomationsRevision: number = 0;
+  private readonly botChatsByKey: Map<string, BotChatEntry[]> = new Map();
+  private readonly loadingBotChatsKeys: Set<string> = new Set();
+  private readonly expandedBotKeys: Set<string> = new Set();
+  private readonly botChatsUnsupportedKeys: Set<string> = new Set();
   readonly itemResolutionGuard: BotItemResolutionGuard = new BotItemResolutionGuard();
   private service: HostConnectionService | null = null;
   private kits: SystemKitsFacade | null = null;
@@ -127,6 +134,9 @@ export class BotDetailStore {
       this.activeBotId = botId;
       this.botDetailItems = bundle.items;
       this.botDetailChats = bundle.chats;
+      this.botChatsByKey.set(botChatsCacheKey(hostId, botId), bundle.chats);
+      this.botChatsUnsupportedKeys.delete(botChatsCacheKey(hostId, botId));
+      this.botChatsCacheRev++;
       this.botDetailAutomations = bundle.automations;
       this.botDetailSettings = bundle.settings;
       this.botDetailItemsSupported = true;
@@ -176,6 +186,14 @@ export class BotDetailStore {
       }
       this.botDetailItems = this.filterGuardedBotItems(hostId, botId, snapshot.items);
       this.botDetailChats = snapshot.chats;
+      const cacheKey = botChatsCacheKey(hostId, botId);
+      this.botChatsByKey.set(cacheKey, snapshot.chats);
+      if (snapshot.chatsSupported) {
+        this.botChatsUnsupportedKeys.delete(cacheKey);
+      } else {
+        this.botChatsUnsupportedKeys.add(cacheKey);
+      }
+      this.botChatsCacheRev++;
       this.botDetailSettings = snapshot.settings;
       this.onChatsLoaded(hostId);
       this.botDetailItemsSupported = snapshot.itemsSupported;
@@ -220,6 +238,117 @@ export class BotDetailStore {
     });
     if (changed) {
       this.botDetailChats = next;
+      if (this.activeBotId) {
+        this.botChatsByKey.set(botChatsCacheKey(hostId, this.activeBotId), next);
+        this.botChatsCacheRev++;
+      }
+    }
+  }
+
+  isBotChatsExpanded(hostId: string, botId: string): boolean {
+    if (!hostId || !botId) {
+      return false;
+    }
+    return this.expandedBotKeys.has(botChatsCacheKey(hostId, botId));
+  }
+
+  isBotChatsLoading(hostId: string, botId: string): boolean {
+    if (!hostId || !botId) {
+      return false;
+    }
+    return this.loadingBotChatsKeys.has(botChatsCacheKey(hostId, botId));
+  }
+
+  isBotChatsUnsupported(hostId: string, botId: string): boolean {
+    if (!hostId || !botId) {
+      return false;
+    }
+    return this.botChatsUnsupportedKeys.has(botChatsCacheKey(hostId, botId));
+  }
+
+  cachedBotChats(hostId: string, botId: string): BotChatEntry[] {
+    if (!hostId || !botId) {
+      return [];
+    }
+    return this.botChatsByKey.get(botChatsCacheKey(hostId, botId)) ?? [];
+  }
+
+  toggleBotChatsExpanded(hostId: string, botId: string): void {
+    if (!hostId || !botId) {
+      return;
+    }
+    const key = botChatsCacheKey(hostId, botId);
+    if (this.expandedBotKeys.has(key)) {
+      this.expandedBotKeys.delete(key);
+      this.botChatsCacheRev++;
+      this.bridge.notify();
+      return;
+    }
+    this.expandedBotKeys.add(key);
+    this.botChatsCacheRev++;
+    this.bridge.notify();
+    if (!this.botChatsByKey.has(key) && !this.loadingBotChatsKeys.has(key)) {
+      void this.loadInlineBotChats(hostId, botId, false);
+    }
+  }
+
+  async loadInlineBotChats(hostId: string, botId: string, force: boolean = false): Promise<void> {
+    if (!hostId || !botId) {
+      return;
+    }
+    const key = botChatsCacheKey(hostId, botId);
+    if (isDemoModeEffective(this.settingsState.demoModeEnabled) && isDemoShowcaseHostId(hostId)) {
+      const bundle = getDemoShowcaseBotDetail(hostId, botId, this.settingsState.language);
+      this.botChatsByKey.set(key, bundle.chats);
+      this.botChatsUnsupportedKeys.delete(key);
+      this.botChatsCacheRev++;
+      this.bridge.notify();
+      return;
+    }
+    if (!this.service || this.loadingBotChatsKeys.has(key)) {
+      return;
+    }
+    if (!force && this.botChatsByKey.has(key)) {
+      return;
+    }
+    if (!this.catalogStore.connectedIds.includes(hostId)) {
+      return;
+    }
+    this.loadingBotChatsKeys.add(key);
+    this.botChatsCacheRev++;
+    this.bridge.notify();
+    try {
+      const chats = await loadBotChats(this.botClient(hostId, botId), botId);
+      this.botChatsByKey.set(key, chats);
+      if (chats.length > 0) {
+        this.botChatsUnsupportedKeys.delete(key);
+      }
+      if (this.activeBotHostId === hostId && this.activeBotId === botId) {
+        this.botDetailChats = chats;
+      }
+    } finally {
+      this.loadingBotChatsKeys.delete(key);
+      this.botChatsCacheRev++;
+      this.bridge.notify();
+    }
+  }
+
+  async refreshExpandedBotChats(): Promise<void> {
+    if (this.expandedBotKeys.size === 0) {
+      return;
+    }
+    const tasks: Array<Promise<void>> = [];
+    this.expandedBotKeys.forEach((key: string) => {
+      const sep = key.indexOf(':');
+      if (sep <= 0 || sep >= key.length - 1) {
+        return;
+      }
+      const hostId = key.slice(0, sep);
+      const botId = key.slice(sep + 1);
+      tasks.push(this.loadInlineBotChats(hostId, botId, true));
+    });
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
     }
   }
 

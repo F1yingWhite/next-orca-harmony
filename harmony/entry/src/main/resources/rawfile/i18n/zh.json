@@ -651,10 +651,15 @@
         "title": "新建 Bot"
       },
       "row": {
+        "collapseChats": "收起对话列表",
+        "expandChats": "展开对话列表",
+        "loadingChats": "正在加载对话…",
         "needsYouCount": "{{count}} 项待你处理",
+        "noChats": "暂无对话记录",
         "offline": "离线",
         "paused": "已暂停",
-        "unread": "未读"
+        "unread": "未读",
+        "viewAllChats": "查看全部 {{count}} 条对话"
       },
       "status": {
         "canceled": "已取消",
@@ -1012,9 +1017,11 @@
       "allCaughtUpTitle": "暂无待处理动态",
       "allDevicesOffline": "当前所有设备均未连接，正在后台重连…",
       "approval": "审批",
+      "collapseContext": "收起",
       "completedUnread": "已完成 · 未读",
       "customReply": "自定义回复",
       "customReplyPlaceholder": "输入自定义回答或反馈…",
+      "expandContext": "展开背景",
       "needsYou": "待你处理",
       "needsYourAction": "待你处理",
       "needsYourActionDesc": "仅显示等待审批、提问或访问请求的项目",

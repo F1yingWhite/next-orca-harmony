@@ -153,6 +153,8 @@
       "actionFailed": "Action failed; please retry.",
       "allDevicesOffline": "All devices offline; reconnecting…",
       "noMatchingTitle": "No matching activity",
+      "expandContext": "Show full background",
+      "collapseContext": "Show less",
       "noMatchingSubtitle": "Try adjusting your filters or clearing search.",
       "resetFilters": "Reset filters",
       "allCaughtUpTitle": "All caught up",
