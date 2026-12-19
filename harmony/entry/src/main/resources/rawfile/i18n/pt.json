@@ -388,8 +388,10 @@
       "memberAgents_many": "{{count}} agentes",
       "memberAgents_one": "{{count}} agente",
       "memberAgents_other": "{{count}} agentes",
+      "newGroup": "Novo grupo",
       "newThread": "Nova thread em {{name}}",
       "onlyWhenMentioned": "Somente quando mencionado",
+      "save": "Salvar",
       "you": "Você"
     },
     "items": {

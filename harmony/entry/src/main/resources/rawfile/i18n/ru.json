@@ -389,8 +389,10 @@
       "memberAgents_many": "{{count}} агентов",
       "memberAgents_one": "{{count}} агент",
       "memberAgents_other": "{{count}} агента",
+      "newGroup": "Новая группа",
       "newThread": "Новая ветка в {{name}}",
       "onlyWhenMentioned": "Только при упоминании",
+      "save": "Сохранить",
       "you": "Вы"
     },
     "items": {

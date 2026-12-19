@@ -18,13 +18,16 @@ function loadEts(relativePath) {
 const {
   parseBotGroupsListReply,
   parseBotGroupReadReply,
+  parseBotGroupMessageRecord,
   applyGroupRepliesToMessages,
   extractTurnRepliesFromHistoryPage,
   mergeBotGroupEarlierMessages,
   hasRunningGroupTurn,
   extractGroupMentionCandidates,
   insertGroupMention,
-  formatGroupLatestPreview
+  formatGroupLatestPreview,
+  validateBotGroupDraft,
+  buildReplyModePayload
 } = loadEts('../entry/src/main/ets/application/bot-group-service.ets')
 
 // 1. parseBotGroupsListReply orders by sidebarOrder then latest timestamp and tags executionHostId
@@ -187,10 +190,34 @@ assert.deepEqual(
   ['m-1', 'm-2']
 )
 
-// 5. extractGroupMentionCandidates & insertGroupMention handle partial @tokens
+// 5. extractGroupMentionCandidates & insertGroupMention handle partial @tokens and @everyone
 const botNames = new Map([['bot-a', 'Alpha Bot']])
 assert.deepEqual(extractGroupMentionCandidates(groups[0], 'rem', botNames), ['Remote Reviewer'])
+assert.deepEqual(extractGroupMentionCandidates(groups[0], 'every', botNames), ['everyone'])
+assert.ok(extractGroupMentionCandidates(groups[0], '', botNames).includes('everyone'))
 assert.equal(insertGroupMention('Please check @al', 'Alpha Bot'), 'Please check @Alpha Bot ')
 assert.equal(insertGroupMention('Hi', 'Remote Reviewer'), 'Hi @Remote Reviewer ')
+
+// 6. parseBotGroupMessageRecord parses attached images & Phase 2 draft/replyMode helpers
+const imgMsg = parseBotGroupMessageRecord({
+  id: 'm-img',
+  groupId: 'g-first',
+  threadId: '',
+  sequence: 9,
+  author: { kind: 'owner' },
+  text: '',
+  images: [{ path: '/tmp/shot.png', name: 'shot.png', bytes: 2048 }],
+  createdAt: 9000,
+  turns: [],
+  remoteAsks: []
+})
+assert.equal(imgMsg.images.length, 1)
+assert.deepEqual(imgMsg.images[0], { path: '/tmp/shot.png', name: 'shot.png', bytes: 2048 })
+assert.equal(validateBotGroupDraft('My Group', ['bot-a']), true)
+assert.equal(validateBotGroupDraft('   ', ['bot-a']), false)
+assert.equal(validateBotGroupDraft('My Group', []), false)
+assert.deepEqual(buildReplyModePayload('all', ''), { kind: 'all' })
+assert.deepEqual(buildReplyModePayload('mentions', ''), { kind: 'mentions' })
+assert.deepEqual(buildReplyModePayload('bot', 'bot-a'), { kind: 'bot', botId: 'bot-a' })
 
 console.log('Bot group regressions passed')

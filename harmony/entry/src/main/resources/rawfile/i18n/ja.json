@@ -387,8 +387,10 @@
       "create": "作成",
       "memberAgents_one": "{{count}} 個の Agent",
       "memberAgents_other": "{{count}} 個の Agent",
+      "newGroup": "新規グループ",
       "newThread": "{{name}} の新規スレッド",
       "onlyWhenMentioned": "メンションされたときのみ",
+      "save": "保存",
       "you": "あなた"
     },
     "items": {

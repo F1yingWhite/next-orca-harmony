@@ -387,8 +387,10 @@
       "create": "建立",
       "memberAgents_one": "{{count}} 個代理程式",
       "memberAgents_other": "{{count}} 個代理程式",
+      "newGroup": "建立群組",
       "newThread": "在 {{name}} 中建立討論串",
       "onlyWhenMentioned": "僅在被提及時",
+      "save": "儲存",
       "you": "你"
     },
     "items": {

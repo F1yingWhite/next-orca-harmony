@@ -61,6 +61,7 @@ import {
 import { BotGroupRoomSheet } from '../bots/BotGroupRoomSheet';
 import { BotRowCard } from '../bots/BotRowCard';
 import { NewBotGroupSheet } from '../bots/NewBotGroupSheet';
+import { BotGroupSettingsSheet } from '../bots/BotGroupSettingsSheet';
 import { HOME_TAB_BOTS } from './HomeTabConfig';
 import {
   HomeTabControlStrip,
@@ -166,6 +167,7 @@ struct BotGroupSectionHeader {
   @Param isRemoteGroup: boolean = false;
   @Param botCount: number = 0;
   @Param fallbackBreakpoint: BreakpointType = 'sm';
+  @Event onCreateGroup: (hostId: string) => void = () => {};
 
   private readonly windowMetrics: WindowMetricsState = getWindowMetrics();
 
@@ -203,15 +205,30 @@ struct BotGroupSectionHeader {
     return this.botCount + groupRowsCount;
   }
 
+  @Computed
+  get canCreateGroup(): boolean {
+    if (!this.isConnected || !this.store.botGroupStore.supportsGroups(this.hostId)) {
+      return false;
+    }
+    const rawBots = this.store.catalogStore.hostBotsByHost.get(this.hostId) ?? [];
+    return rawBots.some((r: HomeRow) => !!(r.botId ?? ''));
+  }
+
   build() {
-    if (this.store.catalogStore.catalogHost === '' || !this.isConnected) {
+    if (this.store.catalogStore.catalogHost === '' || !this.isConnected || this.canCreateGroup) {
       Column() {
         Column() {
           SectionHeaderView({
             title: this.isConnected
               ? this.resolvedHostName
               : `${this.resolvedHostName} · ${t('home.harmony.offline')}`,
-            countText: formatBotCountBadge(this.totalCount)
+            countText: formatBotCountBadge(this.totalCount),
+            actionLabel: !this.isRemoteGroup && this.canCreateGroup ? t('bots.groups.newGroup') : '',
+            onAction: () => {
+              if (!this.isRemoteGroup && this.canCreateGroup) {
+                this.onCreateGroup(this.hostId);
+              }
+            }
           })
         }
         .width('100%')
@@ -424,35 +441,6 @@ struct BotHostCardList {
                 })
                 .onClick(() => this.onOpenBotGroup(group))
               }
-<<<<<<< HEAD
-              BotRowCard({
-                row: row,
-                showComputerSubtitle: !this.store.catalogStore.catalogHost && this.duplicateBotTitleSet.has(row.title.trim().normalize('NFC').toLowerCase()),
-                computerSubtitleOverride: this.resolvedHostName,
-                first: idx === 0,
-                last: idx === this.bots.length - 1,
-                embedded: true,
-                dimmed: !this.isConnected,
-                useHostOffline: true,
-                hostOffline: !this.isConnected,
-                isSelected: this.isBotRowSelected(row) || this.isBotRowFocused(row),
-                breakpoint: this.effectiveBreakpoint(),
-                onSelect: () => this.onOpenBotRow(row)
-              })
-                .bindContextMenu(this.botRowContextMenu(row), ResponseType.LongPress, orcaContextMenuOptions())
-            }
-            .width('100%')
-          },
-          (row: HomeRow, idx: number) => botRowRenderKey(row.hostId || this.hostId, this.isConnected, row, idx, this.orderRevision)
-        )
-      }
-      .width('100%')
-      .backgroundColor($r('app.color.orca_card'))
-      .borderRadius(OrcaRadius.CARD)
-      .border({ width: 0.5, color: $r('app.color.orca_border') })
-      .clip(true)
-      .attributeModifier(this.hasNeedsYouBot() ? orcaStatusGlow('needs_you') : orcaPointLight('card'))
-=======
               .width('100%')
             },
             (group: BotGroupRecord, idx: number) => `bot-group-row:${this.hostId}:${group.executionHostId}:${group.id}:${idx}:${group.latest?.at ?? 0}`
@@ -492,7 +480,7 @@ struct BotHostCardList {
               }
               .width('100%')
             },
-            (row: HomeRow, idx: number) => botRowRenderKey(this.hostId, this.isConnected, row, idx)
+            (row: HomeRow, idx: number) => botRowRenderKey(row.hostId || this.hostId, this.isConnected, row, idx, this.orderRevision)
           )
         }
         .width('100%')
@@ -500,8 +488,8 @@ struct BotHostCardList {
         .borderRadius(OrcaRadius.CARD)
         .border({ width: 0.5, color: $r('app.color.orca_border') })
         .clip(true)
+        .attributeModifier(this.hasNeedsYouBot() ? orcaStatusGlow('needs_you') : orcaPointLight('card'))
       }
->>>>>>> 4f4258018 (feat(harmony): support Bot Group Chat MVP (#25) (#30))
     }
     .width('100%')
     .constraintSize({ maxWidth: contentMaxWidth(this.effectiveBreakpoint()) })
@@ -525,6 +513,8 @@ export struct BotsTabView {
   @Local private showNewGroupSheet: boolean = false;
   @Local private activeRoomGroup: BotGroupRecord | null = null;
   @Local private showGroupRoomSheet: boolean = false;
+  @Local private showCreateGroupSheet: boolean = false;
+  @Local private createGroupHostId: string = '';
   @Local private showReorderSheet: boolean = false;
   @Local private reorderHostId: string = '';
   @Local private reorderEntries: BotReorderEntry[] = [];
@@ -1276,7 +1266,28 @@ export struct BotsTabView {
       groupConnected: group.connected,
       isRemoteGroup: group.isRemoteGroup,
       botCount: group.bots.length,
-      fallbackBreakpoint: this.breakpoint
+      fallbackBreakpoint: this.breakpoint,
+      onCreateGroup: (targetHostId: string) => {
+        this.createGroupHostId = targetHostId;
+        this.showCreateGroupSheet = true;
+      }
+    })
+  }
+
+  @Builder
+  private createGroupSheetBuilder() {
+    BotGroupSettingsSheet({
+      store: this.store,
+      mode: 'create',
+      hostId: this.createGroupHostId,
+      onClose: () => {
+        this.showCreateGroupSheet = false;
+      },
+      onSaved: (created: BotGroupRecord | null) => {
+        if (created) {
+          this.openBotGroup(created);
+        }
+      }
     })
   }
 
@@ -1573,5 +1584,10 @@ export struct BotsTabView {
     .width('100%')
     .height('100%')
     .alignItems(HorizontalAlign.Start)
+    .bindSheet(
+      this.showCreateGroupSheet!!,
+      this.createGroupSheetBuilder(),
+      orcaSheetOptions(this.effectiveBreakpoint(), SheetSize.LARGE)
+    )
   }
 }

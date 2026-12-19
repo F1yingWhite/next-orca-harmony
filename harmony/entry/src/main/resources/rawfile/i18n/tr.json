@@ -387,8 +387,10 @@
       "create": "Oluştur",
       "memberAgents_one": "{{count}} ajan",
       "memberAgents_other": "{{count}} ajan",
+      "newGroup": "Yeni grup",
       "newThread": "{{name}} içinde yeni ileti dizisi",
       "onlyWhenMentioned": "Yalnızca bahsedildiğinde",
+      "save": "Kaydet",
       "you": "Siz"
     },
     "items": {

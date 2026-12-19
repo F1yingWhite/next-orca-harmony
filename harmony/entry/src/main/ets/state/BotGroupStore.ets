@@ -1,20 +1,28 @@
 import { util } from '@kit.ArkTS';
 import {
   BOTS_GROUPS_CAPABILITY,
+  BOTS_GROUP_ATTACHMENTS_CAPABILITY,
   BotGroupMessageRecord,
   BotGroupRecord,
+  BotGroupUpdatePatch,
+  createBotGroup,
   createBotGroupThread,
+  deleteBotGroup,
   hasRunningGroupTurn,
   loadHostBotGroups,
   mergeBotGroupEarlierMessages,
   readBotGroupRoom,
+  renameBotGroupThread,
   sendBotGroupMessage,
-  stopBotGroupRoom
+  stopBotGroupRoom,
+  updateBotGroup
 } from '../application/bot-group-service';
+import { uploadSessionAttachment } from '../application/chat-transcript';
 import { HostConnectionService } from '../application/host-connection-service';
 import { RelayedServerInfo } from '../application/host-relay-servers-service';
 import { t } from '../i18n/harmony-i18n';
-import { HomeRow } from '../mobile/orca-mobile';
+import { AGENT_SESSION_ATTACHMENT_MAX_BYTES, HomeRow } from '../mobile/orca-mobile';
+import { PickedAttachment, SystemKitsFacade } from '../platform/contracts';
 import { RpcRefusal } from '../protocol/reply-readers';
 import { DirectTransport } from '../transport/direct-transport';
 import { CatalogStore } from './CatalogStore';
@@ -42,11 +50,15 @@ export class BotGroupStore {
   @Trace creatingThread: boolean = false;
   @Trace roomError: string = '';
   @Trace composerDraft: string = '';
+  @Trace pendingImages: PickedAttachment[] = [];
+  @Trace uploadingImages: boolean = false;
+  @Trace mutatingGroup: boolean = false;
 
   private readonly settingsState: SettingsState;
   private readonly catalogStore: CatalogStore;
   private readonly bridge: StoreBridge;
   private service: HostConnectionService | null = null;
+  private kits: SystemKitsFacade | null = null;
   private pollTimer: number = -1;
   private pollInFlight: boolean = false;
   private postSendPollUntil: number = 0;
@@ -57,8 +69,9 @@ export class BotGroupStore {
     this.bridge = bridge;
   }
 
-  attachRuntime(service: HostConnectionService): void {
+  attachRuntime(service: HostConnectionService, kits: SystemKitsFacade | null = null): void {
     this.service = service;
+    this.kits = kits;
   }
 
   supportsGroups(hostId: string): boolean {
@@ -67,6 +80,14 @@ export class BotGroupStore {
     }
     const caps = this.service.capabilities.get(hostId) ?? [];
     return caps.includes(BOTS_GROUPS_CAPABILITY);
+  }
+
+  supportsGroupAttachments(hostId: string): boolean {
+    if (!this.service || !hostId) {
+      return false;
+    }
+    const caps = this.service.capabilities.get(hostId) ?? [];
+    return caps.includes(BOTS_GROUP_ATTACHMENTS_CAPABILITY);
   }
 
   groupsForHost(hostId: string): BotGroupRecord[] {
@@ -195,6 +216,8 @@ export class BotGroupStore {
     this.hasEarlier = false;
     this.messages = [];
     this.composerDraft = '';
+    this.pendingImages = [];
+    this.uploadingImages = false;
 
     const cached = (this.groupsByHost.get(hostId) ?? []).find((g: BotGroupRecord) =>
       g.id === groupId && (g.executionHostId === resolvedExecHost || !executionHostId)
@@ -221,6 +244,9 @@ export class BotGroupStore {
     this.creatingThread = false;
     this.roomError = '';
     this.composerDraft = '';
+    this.pendingImages = [];
+    this.uploadingImages = false;
+    this.mutatingGroup = false;
   }
 
   async refreshActiveRoom(silent: boolean = false): Promise<void> {
@@ -322,9 +348,50 @@ export class BotGroupStore {
     }
   }
 
+  async pickGroupImages(): Promise<void> {
+    if (!this.kits?.photos || !this.activeHostId || !this.activeGroup) {
+      return;
+    }
+    if (!this.supportsGroupAttachments(this.activeHostId) || this.activeGroup.members.length === 0) {
+      return;
+    }
+    const remaining = Math.max(0, 20 - this.pendingImages.length);
+    if (remaining <= 0) {
+      return;
+    }
+    try {
+      const picked = await this.kits.photos.pickMedia({ maxSelectNumber: remaining, allowVideo: false });
+      if (picked.length === 0) {
+        return;
+      }
+      const next = this.pendingImages.slice();
+      for (let i = 0; i < picked.length; i++) {
+        const item = picked[i];
+        if (!item.uri || next.some((existing: PickedAttachment) => existing.uri === item.uri)) {
+          continue;
+        }
+        if (next.length >= 20) {
+          break;
+        }
+        next.push(item);
+      }
+      this.pendingImages = next;
+    } catch {
+      // Ignore cancelled picker.
+    } finally {
+      this.bridge.notify('home');
+    }
+  }
+
+  removePendingImage(uri: string): void {
+    this.pendingImages = this.pendingImages.filter((item: PickedAttachment) => item.uri !== uri);
+    this.bridge.notify('home');
+  }
+
   async sendMessage(rawText: string): Promise<boolean> {
     const text = rawText.trim();
-    if (!text || this.sending || !this.activeHostId || !this.activeGroupId) {
+    const imagesToSend = this.pendingImages.slice();
+    if ((!text && imagesToSend.length === 0) || this.sending || !this.activeHostId || !this.activeGroupId) {
       return false;
     }
     const client = this.roomClient(this.activeHostId, this.activeExecutionHostId);
@@ -337,15 +404,47 @@ export class BotGroupStore {
     const targetThreadId = this.activeThreadId;
     this.sending = true;
     try {
+      const uploadedPaths: string[] = [];
+      if (imagesToSend.length > 0) {
+        const uploadSessionId = this.activeGroup?.members[0]?.sessionId ?? '';
+        if (!uploadSessionId || !this.kits?.files) {
+          this.bridge.emitToast(t('bots.groups.requestFailed'));
+          return false;
+        }
+        this.uploadingImages = true;
+        try {
+          for (let i = 0; i < imagesToSend.length; i++) {
+            const picked = imagesToSend[i];
+            const base64 = await this.kits.files.readFileAsBase64(picked.uri, AGENT_SESSION_ATTACHMENT_MAX_BYTES);
+            if (!base64 || base64.length === 0) {
+              throw new Error(t('bots.groups.requestFailed'));
+            }
+            const uploaded = await uploadSessionAttachment(
+              client,
+              uploadSessionId,
+              picked.name,
+              base64,
+              picked.uri,
+              true
+            );
+            uploadedPaths.push(uploaded.path);
+          }
+        } finally {
+          this.uploadingImages = false;
+        }
+      }
+
       await sendBotGroupMessage(
         client,
         targetGroupId,
         revision,
         text,
         messageId,
-        targetThreadId || undefined
+        targetThreadId || undefined,
+        uploadedPaths.length > 0 ? uploadedPaths : undefined
       );
       this.composerDraft = '';
+      this.pendingImages = [];
       this.postSendPollUntil = Date.now() + POST_SEND_POLL_WINDOW_MS;
       await this.refreshActiveRoom(true);
       this.ensurePollTimer();
@@ -356,6 +455,7 @@ export class BotGroupStore {
       return false;
     } finally {
       this.sending = false;
+      this.uploadingImages = false;
       this.bridge.notify('home');
     }
   }
@@ -391,6 +491,7 @@ export class BotGroupStore {
     this.activeThreadId = threadId;
     this.messages = [];
     this.hasEarlier = false;
+    this.pendingImages = [];
     this.postSendPollUntil = 0;
     await this.refreshActiveRoom(false);
   }
@@ -416,6 +517,7 @@ export class BotGroupStore {
         this.activeThreadId = res.threadId;
         this.messages = [];
         this.hasEarlier = false;
+        this.pendingImages = [];
         this.postSendPollUntil = 0;
         await this.refreshActiveRoom(false);
       }
@@ -426,6 +528,139 @@ export class BotGroupStore {
       return false;
     } finally {
       this.creatingThread = false;
+      this.bridge.notify('home');
+    }
+  }
+
+  async createGroup(
+    hostId: string,
+    name: string,
+    botIds: string[],
+    executionHostId: string = ''
+  ): Promise<BotGroupRecord | null> {
+    if (this.mutatingGroup || !hostId) {
+      return null;
+    }
+    const resolvedExecHost = executionHostId || hostId;
+    const client = this.roomClient(hostId, resolvedExecHost);
+    if (!client) {
+      return null;
+    }
+    this.mutatingGroup = true;
+    try {
+      const created = await createBotGroup(client, hostId, resolvedExecHost, name, botIds);
+      if (created) {
+        this.upsertCachedGroup(hostId, created);
+      }
+      return created;
+    } catch (err) {
+      const msg = err instanceof RpcRefusal ? err.message : t('bots.groups.requestFailed');
+      this.bridge.emitToast(msg);
+      return null;
+    } finally {
+      this.mutatingGroup = false;
+      this.bridge.notify('home');
+    }
+  }
+
+  async updateActiveGroup(patch: BotGroupUpdatePatch): Promise<boolean> {
+    if (this.mutatingGroup || !this.activeHostId || !this.activeGroupId) {
+      return false;
+    }
+    const execHost = this.activeExecutionHostId || this.activeHostId;
+    const client = this.roomClient(this.activeHostId, execHost);
+    if (!client) {
+      return false;
+    }
+    this.mutatingGroup = true;
+    try {
+      const revision = this.activeGroup?.revision ?? 1;
+      const updated = await updateBotGroup(
+        client,
+        this.activeHostId,
+        execHost,
+        this.activeGroupId,
+        revision,
+        patch
+      );
+      if (updated) {
+        this.activeGroup = updated;
+        this.upsertCachedGroup(this.activeHostId, updated);
+      }
+      return updated !== null;
+    } catch (err) {
+      const msg = err instanceof RpcRefusal ? err.message : t('bots.groups.requestFailed');
+      this.bridge.emitToast(msg);
+      return false;
+    } finally {
+      this.mutatingGroup = false;
+      this.bridge.notify('home');
+    }
+  }
+
+  async renameThread(threadId: string, title: string): Promise<boolean> {
+    if (this.mutatingGroup || !this.activeHostId || !this.activeGroupId || !threadId) {
+      return false;
+    }
+    const execHost = this.activeExecutionHostId || this.activeHostId;
+    const client = this.roomClient(this.activeHostId, execHost);
+    if (!client) {
+      return false;
+    }
+    this.mutatingGroup = true;
+    try {
+      const updated = await renameBotGroupThread(
+        client,
+        this.activeHostId,
+        execHost,
+        this.activeGroupId,
+        threadId,
+        title
+      );
+      if (updated) {
+        this.activeGroup = updated;
+        this.upsertCachedGroup(this.activeHostId, updated);
+      }
+      return updated !== null;
+    } catch (err) {
+      const msg = err instanceof RpcRefusal ? err.message : t('bots.groups.requestFailed');
+      this.bridge.emitToast(msg);
+      return false;
+    } finally {
+      this.mutatingGroup = false;
+      this.bridge.notify('home');
+    }
+  }
+
+  async deleteActiveGroup(): Promise<boolean> {
+    if (this.mutatingGroup || !this.activeHostId || !this.activeGroupId) {
+      return false;
+    }
+    const hostId = this.activeHostId;
+    const groupId = this.activeGroupId;
+    const execHost = this.activeExecutionHostId || hostId;
+    const client = this.roomClient(hostId, execHost);
+    if (!client) {
+      return false;
+    }
+    this.mutatingGroup = true;
+    try {
+      const deleted = await deleteBotGroup(client, groupId);
+      if (!deleted) {
+        return false;
+      }
+      const next = (this.groupsByHost.get(hostId) ?? []).filter(
+        (g: BotGroupRecord) => !(g.id === groupId && g.executionHostId === execHost)
+      );
+      this.groupsByHost.set(hostId, next);
+      this.closeGroup();
+      return true;
+    } catch (err) {
+      const msg = err instanceof RpcRefusal ? err.message : t('bots.groups.requestFailed');
+      this.bridge.emitToast(msg);
+      return false;
+    } finally {
+      this.mutatingGroup = false;
       this.bridge.notify('home');
     }
   }

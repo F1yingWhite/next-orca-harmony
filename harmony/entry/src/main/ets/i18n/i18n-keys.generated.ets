@@ -423,25 +423,41 @@ export type HarmonyI18nKey =
   | "bots.failures.toolValueMissing"
   | "bots.failures.toolValuesUnmoved"
   | "bots.groups.allBots"
+  | "bots.groups.attachImage"
   | "bots.groups.composerPlaceholder"
   | "bots.groups.create"
+  | "bots.groups.deleteGroup"
+  | "bots.groups.deleteGroupConfirm"
+  | "bots.groups.editGroup"
   | "bots.groups.emptyRoom"
   | "bots.groups.failedToLoad"
+  | "bots.groups.groupName"
+  | "bots.groups.groupNamePlaceholder"
+  | "bots.groups.imagesAttached_one"
+  | "bots.groups.imagesAttached_other"
   | "bots.groups.loadEarlier"
   | "bots.groups.mainRoom"
   | "bots.groups.memberAgents_one"
   | "bots.groups.memberAgents_other"
+  | "bots.groups.members"
+  | "bots.groups.newGroup"
   | "bots.groups.newThread"
   | "bots.groups.onlyWhenMentioned"
   | "bots.groups.remoteAskFailed"
   | "bots.groups.remoteAskSending"
   | "bots.groups.remoteAskStopped"
+  | "bots.groups.renameThread"
+  | "bots.groups.replyMode"
+  | "bots.groups.replyModeSpecificBot"
   | "bots.groups.requestFailed"
   | "bots.groups.revoked"
   | "bots.groups.running"
+  | "bots.groups.save"
   | "bots.groups.sectionTitle"
+  | "bots.groups.selectAtLeastOneBot"
   | "bots.groups.send"
   | "bots.groups.stop"
+  | "bots.groups.threadNamePlaceholder"
   | "bots.groups.threadTitleFallback"
   | "bots.groups.you"
   | "bots.harmony.automationsSheet.countSubtitle"
@@ -3243,25 +3259,41 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.failures.toolValueMissing": "Enter a value for each row, or remove the row.",
   "bots.failures.toolValuesUnmoved": "A tool still holds its saved values. Reopen the bot’s tools to move them.",
   "bots.groups.allBots": "All bots",
+  "bots.groups.attachImage": "Attach image",
   "bots.groups.composerPlaceholder": "Message group (use @ to mention a bot)...",
   "bots.groups.create": "Create",
+  "bots.groups.deleteGroup": "Delete group",
+  "bots.groups.deleteGroupConfirm": "Delete this group chat and its threads? This cannot be undone.",
+  "bots.groups.editGroup": "Group settings",
   "bots.groups.emptyRoom": "No messages yet. Say hello or @mention a bot to start.",
   "bots.groups.failedToLoad": "Failed to load group chat.",
+  "bots.groups.groupName": "Group name",
+  "bots.groups.groupNamePlaceholder": "Enter group name",
+  "bots.groups.imagesAttached_one": "{{count}} image",
+  "bots.groups.imagesAttached_other": "{{count}} images",
   "bots.groups.loadEarlier": "Load earlier messages",
   "bots.groups.mainRoom": "Main room",
   "bots.groups.memberAgents_one": "{{count}} agent",
   "bots.groups.memberAgents_other": "{{count}} agents",
+  "bots.groups.members": "Members",
+  "bots.groups.newGroup": "New group",
   "bots.groups.newThread": "New thread",
   "bots.groups.onlyWhenMentioned": "Only when mentioned",
   "bots.groups.remoteAskFailed": "Remote ask failed",
   "bots.groups.remoteAskSending": "Sending to remote bot…",
   "bots.groups.remoteAskStopped": "Stopped",
+  "bots.groups.renameThread": "Rename thread",
+  "bots.groups.replyMode": "Who replies",
+  "bots.groups.replyModeSpecificBot": "Specific bot",
   "bots.groups.requestFailed": "Group request failed.",
   "bots.groups.revoked": "Revoked",
   "bots.groups.running": "Running",
+  "bots.groups.save": "Save",
   "bots.groups.sectionTitle": "Group Chats",
+  "bots.groups.selectAtLeastOneBot": "Select at least one bot",
   "bots.groups.send": "Send",
   "bots.groups.stop": "Stop",
+  "bots.groups.threadNamePlaceholder": "Enter thread name",
   "bots.groups.threadTitleFallback": "Thread",
   "bots.groups.you": "You",
   "bots.harmony.automationsSheet.countSubtitle": "{{count}} automations",

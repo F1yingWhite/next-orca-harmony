@@ -387,8 +387,10 @@
       "create": "Erstellen",
       "memberAgents_one": "{{count}} Agent",
       "memberAgents_other": "{{count}} Agenten",
+      "newGroup": "Neue Gruppe",
       "newThread": "Neuer Thread in {{name}}",
       "onlyWhenMentioned": "Nur bei Erwähnung",
+      "save": "Speichern",
       "you": "Du"
     },
     "items": {
