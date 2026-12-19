@@ -5,6 +5,20 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.30] - 2026-12-19
+
+### 中文更新说明
+
+- 新增“Bot”标签页二级聚合展示聊天 Session：点击 Bot 行右侧展开箭头可按需加载并折叠/展开该 Bot 下的历史与进行中对话（默认优先展示活跃对话），点击任意二级对话直达对应聊天（#33）。
+- 修复待我处理动态（Feed）无法查看背景信息的问题：保留审批命令细节与 Bot 提问背景正文，支持卡片内直接阅读、长按复制与“展开背景 / 收起”切换（#36）。
+- 修复选项标题及详细说明在手机端过长被截断的问题：取消动态卡片详细选项的两行硬截断，并在会话内提问卡与 Bot 事项详情页同步完整展示选项描述（#36）。
+
+### English Release Notes
+
+- Added expandable second-level chat sessions under each bot row on the Bots tab: expand a bot inline to browse active and recent threads without drilling into Bot Details, and tap any session to jump straight into that conversation (#33).
+- Fixed missing background context on pending Feed cards by preserving approval command details and Bot prompt bodies with an inline copyable background box and expand/collapse toggle (#36).
+- Fixed truncated option labels and descriptions on narrow screens by allowing full multi-line wrapping in Feed detailed options, in-session question cards, and Bot item detail options (#36).
+
 ## [0.1.29] - 2026-12-19
 
 ### 中文更新说明
