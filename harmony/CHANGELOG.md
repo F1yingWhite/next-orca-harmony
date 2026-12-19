@@ -5,6 +5,22 @@
 
 后续发布请复制[中英文更新说明模板](./RELEASE_NOTES_TEMPLATE.md)，将新版本放在最前面。
 
+## [0.1.29] - 2026-12-19
+
+### 中文更新说明
+
+- 完善 Bot 群组对话（Phase 2）：支持在移动端创建和编辑群组（配置名称、增删成员及删除确认）、重命名话题（Thread），并在群聊中发送图片附件、支持附件预览与多端能力降级提示（#25 / #34）。
+- 修复用户发送包含有序列表等块级 Markdown 内容时消息气泡横向溢出屏幕的问题（#32）。
+- 修复 Bot 待处理事项（Pending Items）快捷回复提交后，因延迟状态同步导致卡片偶发重新弹回待处理列表的问题（#31）。
+- 优化“智能体”标签页与会话退出后的状态同步，切到“智能体”页或退出会话时主动刷新已连接设备的 Agent 列表（#29）。
+
+### English Release Notes
+
+- Completed Bot Group Chat (Phase 2): added mobile group creation and editing (rename, member management, and delete confirmation), thread renaming, and image attachment sending with previews and capability-aware fallbacks (#25 / #34).
+- Fixed horizontal bubble overflow when user messages contain ordered lists or other block-level Markdown elements (#32).
+- Fixed pending Bot items rebounding back into the pending list after a quick reply when delayed polls or stale status snapshots arrive (#31).
+- Refreshed connected host agents when switching to the Agent tab or exiting a chat session so running statuses stay up to date (#29).
+
 ## [0.1.28] - 2026-12-18
 
 ### 中文更新说明
