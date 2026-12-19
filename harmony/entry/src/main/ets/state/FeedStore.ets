@@ -1,4 +1,5 @@
 import { AgentActivityBatch, AgentFeedSnapshot } from '../application/feed-activity';
+import { BotItemResolutionGuard } from '../application/bot-item-resolution-guard';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
 import { widgetPriority, compareActivityRows, isWorkingActivityRow, isNeedsYouActivityRow } from '../application/activity-ranking';
@@ -1054,11 +1055,17 @@ export class FeedStore {
     return `${hostId}:${worktreeId}:${paneKey}`;
   }
 
+  private readonly feedResolutionGuard: BotItemResolutionGuard = new BotItemResolutionGuard();
+
+  private feedItemGuardFingerprint(item: FeedItemModel): string {
+    return `${item.activityAt}|${item.needsYou}|${item.detail}`;
+  }
+
   rebuildFeedItems(): void {
     const demoEffective = isDemoModeEffective(this.settingsState.demoModeEnabled);
     const demoFilterOn = !this.catalogStore.isShowcaseFilterBypassed() &&
       isDemoFilterActive(this.settingsState.demoModeEnabled, this.settingsState.demoSessionFilter);
-    const items = buildFeedItems(
+    const rawItems = buildFeedItems(
       this.feedAgents,
       this.feedBots,
       (demoFilterOn || demoEffective) ? new Map() : this.accessRequestsByHost,
@@ -1067,6 +1074,9 @@ export class FeedStore {
       this.feedMultiSelectCache,
       this.feedFilterState,
       this.settingsState.language
+    );
+    const items = rawItems.filter((entry: FeedItemModel) =>
+      !this.feedResolutionGuard.isStalePending(entry.id, this.feedItemGuardFingerprint(entry))
     );
     let filtered = demoFilterOn
       ? items.filter((item: FeedItemModel) =>
@@ -1465,6 +1475,7 @@ export class FeedStore {
   }
 
   private optimisticallyResolveFeedItem(item: FeedItemModel): void {
+    this.feedResolutionGuard.recordResolved(item.id, this.feedItemGuardFingerprint(item));
     this.feedItems = this.feedItems.filter((entry: FeedItemModel) => entry.id !== item.id);
     if (item.sourceKind === 'bot' && item.botId && item.hostId) {
       const hostBots = this.catalogStore.hostBotsByHost.get(item.hostId);

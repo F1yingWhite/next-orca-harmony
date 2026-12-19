@@ -2709,6 +2709,16 @@ export class AppStore {
     return await this.botDetailStore.respondBotItem(hostId, botId, itemId, action, reply, extra);
   }
 
+  optimisticallyMarkItemAnswered(
+    hostId: string,
+    botId: string,
+    itemUid: string,
+    updatedAt: number,
+    othersLastEventId: string
+  ): void {
+    this.botDetailStore.optimisticallyMarkItemAnswered(hostId, botId, itemUid, updatedAt, othersLastEventId);
+  }
+
   async createBot(hostId: string, input: CreateBotInput): Promise<HomeRow | null> {
     return await this.botDetailStore.createBot(hostId, input);
   }
@@ -2939,7 +2949,11 @@ export class AppStore {
   }
 
   stopChat(): void {
+    const hadSession = this.sessionStore.currentSession !== null;
     this.sessionStore.stopChat();
+    if (hadSession) {
+      void this.catalogStore.refreshConnectedHostsForAgents(true);
+    }
   }
 
   async sendText(

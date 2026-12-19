@@ -5,6 +5,7 @@ import {
   computeListItemStartPadding,
   computeListOrderedMarkerWidth,
   computeTableLayoutMetrics,
+  markdownNeedsFullBubbleWidth,
   parseInlineMarkdown,
   parseMarkdownBlocks,
   splitTableRow
@@ -201,5 +202,13 @@ assert.ok(
 )
 assert.ok(rootEl.innerHTML.includes('style="text-align:center"'), 'HTML center alignment applied')
 assert.ok(rootEl.innerHTML.includes('style="text-align:right"'), 'HTML right alignment applied')
+
+// User-sent bubbles containing ordered/unordered lists, quotes, tables, or code must fill constrained width
+assert.equal(markdownNeedsFullBubbleWidth('1. First\n2. Second\n3. Third'), true)
+assert.equal(markdownNeedsFullBubbleWidth('- Item A\n- Item B'), true)
+assert.equal(markdownNeedsFullBubbleWidth('> Quoted text'), true)
+assert.equal(markdownNeedsFullBubbleWidth('```ts\nconst x = 1\n```'), true)
+assert.equal(markdownNeedsFullBubbleWidth('| A | B |\n| - | - |\n| 1 | 2 |'), true)
+assert.equal(markdownNeedsFullBubbleWidth('Just a short plain message'), false)
 
 console.log('Markdown parser, alignment, and <br> regression checks passed')

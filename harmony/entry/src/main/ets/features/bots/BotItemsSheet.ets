@@ -458,6 +458,14 @@ export struct BotItemsSheet {
         });
         this.clearPendingRequestId();
         this.replyDraft = '';
+        this.setHydratedAsk(item.uid, null);
+        this.store.optimisticallyMarkItemAnswered(
+          this.hostId,
+          this.botId,
+          item.uid,
+          item.updatedAt,
+          item.othersLastEventId
+        );
         systemKits.haptics.notify('success');
         this.store.feedStore.invalidateBotFeedStrips(this.hostId, this.botId ? [this.botId] : undefined);
         await this.store.loadBotDetail(this.hostId, this.botId, true);

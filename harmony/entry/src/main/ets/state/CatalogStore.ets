@@ -1214,6 +1214,7 @@ export class CatalogStore {
       this.catalog = this.agentCatalog(this.catalogHost);
       this.catalogLoading = false;
       this.bridge.notify();
+      void this.refreshConnectedHostsForAgents(false);
       return;
     }
     if (this.activeTab === 3 || this.activeTab === 4) {
@@ -1302,6 +1303,46 @@ export class CatalogStore {
       return rows;
     }
     return rows.filter((row: HomeRow) => this.matchesAgentsFilter(row));
+  }
+
+  private readonly lastAgentRefreshAtByHost: Map<string, number> = new Map();
+
+  async refreshConnectedHostsForAgents(force: boolean = false): Promise<void> {
+    if (!this.service || isDemoModeEffective(this.settingsState.demoModeEnabled)) {
+      return;
+    }
+    const targets = this.catalogHost
+      ? this.hosts.filter((h: PairedHost) => h.id === this.catalogHost)
+      : this.hosts;
+    const now = Date.now();
+    const toRefresh = targets.filter((host: PairedHost) => {
+      if (!this.connectedIds.includes(host.id)) {
+        return false;
+      }
+      if (force) {
+        return true;
+      }
+      const last = this.lastAgentRefreshAtByHost.get(host.id) ?? 0;
+      return now - last >= 3000;
+    });
+    if (toRefresh.length === 0) {
+      return;
+    }
+    await Promise.allSettled(
+      toRefresh.map(async (host: PairedHost): Promise<void> => {
+        if (!this.service) {
+          return;
+        }
+        this.lastAgentRefreshAtByHost.set(host.id, Date.now());
+        try {
+          await this.service.refresh(host.id);
+        } catch {
+          // Keep cached catalog on transient host refresh failure.
+        }
+      })
+    );
+    this.refreshAgentCatalog();
+    this.bridge.notify('home');
   }
 
   refreshAgentCatalog(): void {

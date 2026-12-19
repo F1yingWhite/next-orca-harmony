@@ -37,6 +37,7 @@ import { BotAvatarView } from '../../ui/StatusViews';
 import { ComposerQuote } from '../composer/quote-state';
 import { createQuoteEditMenuOptions } from '../composer/quote-reply';
 import { MarkdownMessageView } from '../markdown/MarkdownMessageView';
+import { markdownNeedsFullBubbleWidth } from '../markdown/markdown-parser';
 import {
   getExpandedToolItemKeys,
   isToolRunExpanded,
@@ -2570,7 +2571,11 @@ export struct ChatTimelineRowView {
             }
           }
           .opacity(this.row.pending ? 0.78 : 1)
-          .width(this.row.text.trimStart().startsWith('>') ? (this.compactWidth ? '94%' : '88%') : undefined)
+          .width(
+            markdownNeedsFullBubbleWidth(this.masked(this.row.text))
+              ? (this.compactWidth ? '94%' : '88%')
+              : undefined
+          )
           .constraintSize({ maxWidth: this.compactWidth ? '94%' : '88%' })
           .alignItems(HorizontalAlign.End)
         } else if (this.row.role === 'reasoning') {

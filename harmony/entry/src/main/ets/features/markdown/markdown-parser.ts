@@ -269,3 +269,20 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
   }
   return blocks
 }
+
+export function markdownNeedsFullBubbleWidth(raw: string): boolean {
+  const blocks = parseMarkdownBlocks(raw)
+  for (let i = 0; i < blocks.length; i++) {
+    const kind = blocks[i].kind
+    if (
+      kind === 'quote' ||
+      kind === 'list' ||
+      kind === 'table' ||
+      kind === 'code' ||
+      kind === 'hr'
+    ) {
+      return true
+    }
+  }
+  return false
+}

@@ -25,6 +25,7 @@ import {
   MdTableAlignment,
   MdTableData,
   MdTableMetrics,
+  markdownNeedsFullBubbleWidth,
   parseInlineMarkdown,
   parseMarkdownBlocks
 } from './markdown-parser';
@@ -301,17 +302,11 @@ export struct MarkdownMessageView {
     return { left: 0, right: 0, top: 0, bottom: 0 };
   }
 
-  private shouldFillBubbleWidth(blocks: MdBlock[]): boolean {
+  private shouldFillBubbleWidth(): boolean {
     if (this.role !== 'user') {
       return true;
     }
-    for (let i = 0; i < blocks.length; i++) {
-      const kind = blocks[i].kind;
-      if (kind === 'quote' || kind === 'list' || kind === 'table' || kind === 'code' || kind === 'hr') {
-        return true;
-      }
-    }
-    return false;
+    return markdownNeedsFullBubbleWidth(this.content);
   }
 
   private inlinePlainText(raw: string): string {
@@ -659,7 +654,7 @@ export struct MarkdownMessageView {
         }
       }, (block: MdBlock, idx: number) => `${idx}:${block.kind}:${block.signature}`)
     }
-    .width(this.shouldFillBubbleWidth(getCachedMarkdownBlocks(this.content)) ? '100%' : undefined)
+    .width(this.shouldFillBubbleWidth() ? '100%' : undefined)
     .constraintSize({ maxWidth: '100%' })
     .alignItems(HorizontalAlign.Start)
     .padding(this.bubblePadding())
