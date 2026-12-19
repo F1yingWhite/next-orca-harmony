@@ -16,6 +16,7 @@ import {
   triggerBotAutomationNow,
   updateHostBot
 } from '../application/home-catalog';
+import { BotItemResolutionGuard } from '../application/bot-item-resolution-guard';
 import { HostConnectionService } from '../application/host-connection-service';
 import { t } from '../i18n/harmony-i18n';
 import { BotChatEntry, BotItemEntry, HomeRow } from '../mobile/orca-mobile';
@@ -51,6 +52,7 @@ export class BotDetailStore {
 
   private botDetailRevision: number = 0;
   private botAutomationsRevision: number = 0;
+  readonly itemResolutionGuard: BotItemResolutionGuard = new BotItemResolutionGuard();
   private service: HostConnectionService | null = null;
   private kits: SystemKitsFacade | null = null;
   private readonly settingsState: SettingsState;
@@ -172,7 +174,7 @@ export class BotDetailStore {
       if (latestBotRow) {
         this.activeBotRow = latestBotRow;
       }
-      this.botDetailItems = snapshot.items;
+      this.botDetailItems = this.filterGuardedBotItems(hostId, botId, snapshot.items);
       this.botDetailChats = snapshot.chats;
       this.botDetailSettings = snapshot.settings;
       this.onChatsLoaded(hostId);
@@ -401,6 +403,80 @@ export class BotDetailStore {
     return true;
   }
 
+  private botItemGuardKey(hostId: string, botId: string, itemUid: string): string {
+    return `${hostId}:${botId}:${itemUid}`;
+  }
+
+  private botItemFingerprint(updatedAt: number, othersLastEventId: string): string {
+    return `${updatedAt}|${othersLastEventId}`;
+  }
+
+  private cloneResolvedBotItem(item: BotItemEntry): BotItemEntry {
+    return {
+      uid: item.uid,
+      number: item.number,
+      title: item.title,
+      description: item.description,
+      status: item.status === 'needs_you' ? 'in_progress' : item.status,
+      updatedAt: item.updatedAt,
+      createdAt: item.createdAt,
+      age: item.age,
+      needsYou: false,
+      chatId: item.chatId,
+      chatTitle: item.chatTitle,
+      chatKind: item.chatKind,
+      assigneeName: item.assigneeName,
+      othersLastEventId: item.othersLastEventId,
+      wait: item.wait,
+      snoozedUntil: item.snoozedUntil,
+      doneMeans: item.doneMeans,
+      closeNote: item.closeNote,
+      question: undefined
+    };
+  }
+
+  private filterGuardedBotItems(hostId: string, botId: string, items: BotItemEntry[]): BotItemEntry[] {
+    return items.map((entry: BotItemEntry): BotItemEntry => {
+      if (!entry.needsYou && entry.status !== 'needs_you') {
+        return entry;
+      }
+      const key = this.botItemGuardKey(hostId, botId, entry.uid);
+      const fp = this.botItemFingerprint(entry.updatedAt, entry.othersLastEventId);
+      if (!this.itemResolutionGuard.isStalePending(key, fp)) {
+        return entry;
+      }
+      return this.cloneResolvedBotItem(entry);
+    });
+  }
+
+  optimisticallyMarkItemAnswered(
+    hostId: string,
+    botId: string,
+    itemUid: string,
+    updatedAt: number,
+    othersLastEventId: string
+  ): void {
+    if (!hostId || !itemUid) {
+      return;
+    }
+    this.itemResolutionGuard.recordResolved(
+      this.botItemGuardKey(hostId, botId, itemUid),
+      this.botItemFingerprint(updatedAt, othersLastEventId)
+    );
+    let updated = false;
+    const next = this.botDetailItems.map((entry: BotItemEntry): BotItemEntry => {
+      if (entry.uid !== itemUid) {
+        return entry;
+      }
+      updated = true;
+      return this.cloneResolvedBotItem(entry);
+    });
+    if (updated) {
+      this.botDetailItems = next;
+      this.bridge.notify();
+    }
+  }
+
   async respondBotItem(
     hostId: string,
     botId: string,
@@ -415,7 +491,17 @@ export class BotDetailStore {
     this.botActionBusy = true;
     this.bridge.notify();
     try {
+      const targetItem = this.botDetailItems.find((entry: BotItemEntry) => entry.uid === itemId);
       await respondToBotItem(this.botClient(hostId, botId), itemId, action, reply, extra);
+      if (targetItem) {
+        this.optimisticallyMarkItemAnswered(
+          hostId,
+          botId,
+          itemId,
+          targetItem.updatedAt,
+          targetItem.othersLastEventId
+        );
+      }
       this.kits?.haptics.notify('success');
       this.feedStore.invalidateBotFeedStrips(hostId, botId ? [botId] : undefined);
       await this.loadBotDetail(hostId, botId, true);
