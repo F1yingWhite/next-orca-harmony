@@ -4,7 +4,7 @@ import { KeyCode } from '@kit.InputKit';
 import { compareActivityRows } from '../../application/activity-ranking';
 import {
   BOTS_GROUPS_RUNTIME_CAPABILITY,
-  BotGroupRecord,
+  BotGroupRecord as LegacyBotGroupRecord,
   listBotGroupsOnHost,
   reorderBotGroupOnHost,
   reorderBotOnHost
@@ -712,9 +712,9 @@ export struct BotsTabView {
   private readonly pullState: OrcaPullRefreshState = new OrcaPullRefreshState();
   private refreshInFlight: boolean = false;
   @Local private focusedIndex: number = -1;
-  @Local private chatGroups: BotGroupRecord[] = [];
+  @Local private chatGroups: LegacyBotGroupRecord[] = [];
   @Local private showNewGroupSheet: boolean = false;
-  @Local private activeRoomGroup: BotGroupRecord | null = null;
+  @Local private activeRoomGroup: LegacyBotGroupRecord | null = null;
   @Local private showGroupRoomSheet: boolean = false;
   @Local private showCreateGroupSheet: boolean = false;
   @Local private createGroupHostId: string = '';
@@ -801,7 +801,7 @@ export struct BotsTabView {
     return this.manualOrderByHost.get(hostId) ?? [];
   }
 
-  private resolveGroupMemberBots(group: BotGroupRecord): HomeRow[] {
+  private resolveGroupMemberBots(group: LegacyBotGroupRecord): HomeRow[] {
     const raw = this.store.catalogStore.hostBotsByHost.get(group.hostId) ?? [];
     const out: HomeRow[] = [];
     for (let i = 0; i < group.members.length; i++) {
@@ -828,7 +828,7 @@ export struct BotsTabView {
       const bots = (this.store.catalogStore.hostBotsByHost.get(host.id) ?? []).filter(
         (r: HomeRow) => Boolean(r.botId) && !r.executionHostId
       );
-      const groups = this.chatGroups.filter((g: BotGroupRecord) => g.hostId === host.id);
+      const groups = this.chatGroups.filter((g: LegacyBotGroupRecord) => g.hostId === host.id);
       if (bots.length + groups.length >= 2) {
         out.push(host);
       }
@@ -846,7 +846,7 @@ export struct BotsTabView {
     );
     const savedKeys = this.orderKeysForHost(hostId);
     const sortedBots = sortBotsByOrder(rawBots.slice(), savedKeys);
-    const hostGroups = this.chatGroups.filter((g: BotGroupRecord) => g.hostId === hostId);
+    const hostGroups = this.chatGroups.filter((g: LegacyBotGroupRecord) => g.hostId === hostId);
     const entries: BotReorderEntry[] = [];
     for (let i = 0; i < sortedBots.length; i++) {
       const bot = sortedBots[i];
@@ -953,7 +953,7 @@ export struct BotsTabView {
         }
       }
       if (groupRank.size > 0) {
-        this.chatGroups = this.chatGroups.slice().sort((a: BotGroupRecord, b: BotGroupRecord) => {
+        this.chatGroups = this.chatGroups.slice().sort((a: LegacyBotGroupRecord, b: LegacyBotGroupRecord) => {
           if (a.hostId === hostId && b.hostId === hostId) {
             const ra = groupRank.has(a.id) ? (groupRank.get(a.id) as number) : Number.MAX_SAFE_INTEGER;
             const rb = groupRank.has(b.id) ? (groupRank.get(b.id) as number) : Number.MAX_SAFE_INTEGER;
@@ -999,7 +999,7 @@ export struct BotsTabView {
     const seq = ++this.groupsLoadSeq;
     const hosts = this.store.catalogStore.hosts;
     const connectedIds = this.store.catalogStore.connectedIds;
-    const collected: BotGroupRecord[] = [];
+    const collected: LegacyBotGroupRecord[] = [];
     const seenGroupKeys = new Set<string>();
     for (let i = 0; i < hosts.length; i++) {
       const host = hosts[i];
@@ -1029,7 +1029,7 @@ export struct BotsTabView {
     if (seq !== this.groupsLoadSeq) {
       return;
     }
-    collected.sort((a: BotGroupRecord, b: BotGroupRecord) => {
+    collected.sort((a: LegacyBotGroupRecord, b: LegacyBotGroupRecord) => {
       const aAt = a.latest?.at ?? a.createdAt;
       const bAt = b.latest?.at ?? b.createdAt;
       return bAt - aAt;
@@ -1038,10 +1038,10 @@ export struct BotsTabView {
   }
 
   @Computed
-  get filteredChatGroups(): BotGroupRecord[] {
+  get filteredChatGroups(): LegacyBotGroupRecord[] {
     const catalogHost = this.store.catalogStore.catalogHost;
     const words = normalizeBotSearchQuery(this.store.catalogStore.botQuery);
-    return this.chatGroups.filter((g: BotGroupRecord) => {
+    return this.chatGroups.filter((g: LegacyBotGroupRecord) => {
       if (catalogHost && g.hostId !== catalogHost) {
         return false;
       }
@@ -1248,9 +1248,9 @@ export struct BotsTabView {
       onClose: () => {
         this.showNewGroupSheet = false;
       },
-      onCreated: (group: BotGroupRecord) => {
+      onCreated: (group: LegacyBotGroupRecord) => {
         this.showNewGroupSheet = false;
-        this.chatGroups = [group].concat(this.chatGroups.filter((g: BotGroupRecord) =>
+        this.chatGroups = [group].concat(this.chatGroups.filter((g: LegacyBotGroupRecord) =>
           !(g.hostId === group.hostId && g.id === group.id)
         ));
         this.activeRoomGroup = group;
@@ -1269,16 +1269,16 @@ export struct BotsTabView {
           this.showGroupRoomSheet = false;
           void this.loadBotGroups();
         },
-        onGroupUpdated: (updated: BotGroupRecord) => {
+        onGroupUpdated: (updated: LegacyBotGroupRecord) => {
           this.activeRoomGroup = updated;
-          this.chatGroups = this.chatGroups.map((g: BotGroupRecord) =>
+          this.chatGroups = this.chatGroups.map((g: LegacyBotGroupRecord) =>
             (g.hostId === updated.hostId && g.id === updated.id) ? updated : g
           );
         },
         onGroupDeleted: (hostId: string, groupId: string) => {
           this.showGroupRoomSheet = false;
           this.activeRoomGroup = null;
-          this.chatGroups = this.chatGroups.filter((g: BotGroupRecord) =>
+          this.chatGroups = this.chatGroups.filter((g: LegacyBotGroupRecord) =>
             !(g.hostId === hostId && g.id === groupId)
           );
         }
@@ -1287,7 +1287,7 @@ export struct BotsTabView {
   }
 
   @Builder
-  private groupAvatarStack(group: BotGroupRecord) {
+  private groupAvatarStack(group: LegacyBotGroupRecord) {
     if (this.resolveGroupMemberBots(group).length > 0) {
       Row() {
         ForEach(this.resolveGroupMemberBots(group).slice(0, 3), (bot: HomeRow, idx: number) => {
@@ -1617,7 +1617,7 @@ export struct BotsTabView {
                     Column() {
                       ForEach(
                         this.filteredChatGroups,
-                        (group: BotGroupRecord, idx: number) => {
+                        (group: LegacyBotGroupRecord, idx: number) => {
                           Column() {
                             if (idx > 0) {
                               Divider().color($r('app.color.orca_separator')).strokeWidth(0.5).margin({ left: 56 })
@@ -1676,7 +1676,7 @@ export struct BotsTabView {
                           }
                           .width('100%')
                         },
-                        (group: BotGroupRecord) => `group:${group.hostId}:${group.id}:${group.revision}:${group.latest?.at ?? 0}:${this.orderRevision}`
+                        (group: LegacyBotGroupRecord) => `group:${group.hostId}:${group.id}:${group.revision}:${group.latest?.at ?? 0}:${this.orderRevision}`
                       )
                     }
                     .width('100%')
