@@ -353,6 +353,16 @@
     }
   },
   "chat": {
+    "nativeChatVisual": {
+      "defaultTitle": "Визуализация",
+      "imageNotAnImage": "Это не файл изображения",
+      "imageNotFound": "Изображение не найдено",
+      "imageTooLarge": "Изображение слишком большое",
+      "imageUnavailable": "Изображение недоступно",
+      "openFullscreen": "Открыть «{{title}}» на весь экран",
+      "retryHint": "Повторяет попытку загрузки",
+      "unavailable": "Визуализация недоступна"
+    },
     "stopButton": {
       "stopAgent": "Остановить агента",
       "stoppingState": "Останавливается…"

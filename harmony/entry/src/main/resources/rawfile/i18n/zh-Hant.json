@@ -340,6 +340,16 @@
     }
   },
   "chat": {
+    "nativeChatVisual": {
+      "defaultTitle": "視覺化",
+      "imageNotAnImage": "不是圖片檔案",
+      "imageNotFound": "找不到圖片",
+      "imageTooLarge": "圖片太大",
+      "imageUnavailable": "圖片無法使用",
+      "openFullscreen": "以全螢幕開啟 {{title}}",
+      "retryHint": "嘗試重新載入",
+      "unavailable": "視覺化不可用"
+    },
     "stopButton": {
       "stopAgent": "停止代理程式",
       "stoppingState": "正在停止…"

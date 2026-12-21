@@ -16,9 +16,13 @@ import { resolveAgentIcon } from '../../mobile/agent-icons';
 import {
   ChatAgent,
   chatAgents,
+  HarmonyVisualReadResult,
+  HarmonyVisualReadyResult,
   HomeRow,
   NormalizedChatTask,
-  NormalizedChatTaskList
+  NormalizedChatTaskList,
+  stripPendingVisualDirectiveTail,
+  stripVisualDirectiveLines
 } from '../../mobile/orca-mobile';
 import { BreakpointType } from '../../navigation/Routes';
 import { systemKits } from '../../platform/system-kits-facade';
@@ -1115,6 +1119,9 @@ export struct ChatTimelineRowView {
   @Param isContinuation: boolean = false;
 
   @Param maskText: (text: string) => string = (text: string) => text;
+  @Param visualScopeKey: string = '';
+  @Param loadVisual: ((file: string, forceRefresh?: boolean) => Promise<HarmonyVisualReadResult>) | null = null;
+  @Param peekVisual: ((file: string) => HarmonyVisualReadyResult | null) | null = null;
   @Event onOpenLink: (url: string) => void = () => {};
   @Event onCopyText: (text: string, bannerMsg: string) => void = () => {};
   @Event onShareCode: (code: string, lang: string) => void = () => {};
@@ -1142,6 +1149,16 @@ export struct ChatTimelineRowView {
       this.expandedToolKeys = [];
       this.expandedSubagentKeys = [];
     }
+  }
+
+  private assistantMarkdownText(row: ChatRow): string {
+    const raw = this.masked(row.text);
+    return row.turnIsRunning === true ? stripPendingVisualDirectiveTail(raw) : raw;
+  }
+
+  private assistantPlainText(row: ChatRow): string {
+    const stripped = stripVisualDirectiveLines(row.text);
+    return stripped.length > 0 ? stripped : row.text;
   }
 
   private masked(text: string): string {
@@ -2172,13 +2189,17 @@ export struct ChatTimelineRowView {
 
       if (this.expandedEvent && row.text.trim().length > 0) {
         MarkdownMessageView({
-          content: this.masked(row.text),
+          content: this.assistantMarkdownText(row),
           isDark: this.isDark,
           fontSize: 14,
           role: 'assistant',
           showBubble: true,
           isBot: sender.isBot,
           quoteEnabled: true,
+          enableVisuals: this.loadVisual !== null,
+          visualScopeKey: this.visualScopeKey,
+          loadVisual: this.loadVisual,
+          peekVisual: this.peekVisual,
           onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
           onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
           onOpenLink: (url: string) => this.onOpenLink(url),
@@ -2418,13 +2439,17 @@ export struct ChatTimelineRowView {
           .alignItems(VerticalAlign.Center)
         } else if (row.text.trim().length > 0) {
           MarkdownMessageView({
-            content: this.masked(row.text),
+            content: this.assistantMarkdownText(row),
             isDark: this.isDark,
             fontSize: 15,
             role: row.role,
             showBubble: true,
             isBot: this.activeBot !== null,
             quoteEnabled: true,
+            enableVisuals: this.loadVisual !== null,
+            visualScopeKey: this.visualScopeKey,
+            loadVisual: this.loadVisual,
+            peekVisual: this.peekVisual,
             onCopyCode: (code: string) => this.onCopyText(code, t('session.screen.codeCopied')),
             onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
             onOpenLink: (url: string) => this.onOpenLink(url),
@@ -2456,7 +2481,7 @@ export struct ChatTimelineRowView {
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
               .onClick(() => {
                 systemKits.haptics.impact('selection');
-                this.onCopyText(row.text, t('session.screen.replyCopied'));
+                this.onCopyText(this.assistantPlainText(row), t('session.screen.replyCopied'));
               })
               Button({ type: ButtonType.Capsule }) {
                 Row({ space: OrcaSpacing.XS }) {
@@ -2481,7 +2506,7 @@ export struct ChatTimelineRowView {
               .onClick(() => {
                 systemKits.haptics.impact('selection');
                 this.onQuoteReply({
-                  text: row.text,
+                  text: this.assistantPlainText(row),
                   sourceLabel: this.quoteSourceLabel(row),
                   rowId: row.id
                 });

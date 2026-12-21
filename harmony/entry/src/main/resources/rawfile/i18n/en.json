@@ -719,6 +719,16 @@
     }
   },
   "chat": {
+    "nativeChatVisual": {
+      "defaultTitle": "Visualization",
+      "imageNotAnImage": "Not an image file",
+      "imageNotFound": "Image not found",
+      "imageTooLarge": "Image too large",
+      "imageUnavailable": "Image unavailable",
+      "openFullscreen": "Open {{title}} full screen",
+      "retryHint": "Tries to load it again",
+      "unavailable": "Visualization unavailable"
+    },
     "stopButton": {
       "stopAgent": "Stop the agent",
       "stoppingState": "Stopping…"

@@ -349,6 +349,16 @@
     }
   },
   "chat": {
+    "nativeChatVisual": {
+      "defaultTitle": "Görselleştirme",
+      "imageNotAnImage": "Görsel dosyası değil",
+      "imageNotFound": "Görsel bulunamadı",
+      "imageTooLarge": "Görsel çok büyük",
+      "imageUnavailable": "Görsel kullanılamıyor",
+      "openFullscreen": "{{title}} öğesini tam ekran aç",
+      "retryHint": "Yeniden yüklemeyi dener",
+      "unavailable": "Görselleştirme kullanılamıyor"
+    },
     "stopButton": {
       "stopAgent": "Ajanı durdur",
       "stoppingState": "Durduruluyor…"

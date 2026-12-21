@@ -3069,6 +3069,10 @@ export struct SessionScreen {
                           showSenderHeader: entry.showSenderHeader,
                           isContinuation: entry.isContinuation,
                           maskText: (text: string) => this.store.maskText(text),
+                          visualScopeKey: this.store.activeVisualScopeKey(),
+                          loadVisual: (file: string, forceRefresh?: boolean) =>
+                            this.store.readSessionVisual(file, forceRefresh === true),
+                          peekVisual: (file: string) => this.store.peekSessionVisual(file),
                           onOpenLink: (url: string) => this.handleChatOpenLink(url, false),
                           onCopyText: (text: string, bannerMsg: string) => {
                             void this.store.kits?.pasteboard.copyText(text);

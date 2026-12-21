@@ -12,13 +12,21 @@ import {
   MarkdownDocumentBridge,
   parseMarkdownBridgeEvent
 } from './markdown-bridge';
+import {
+  HarmonyVisualReadResult,
+  HarmonyVisualReadyResult,
+  stripVisualDirectiveLines
+} from '../../mobile/orca-mobile';
 import { createQuoteEditMenuOptions } from '../composer/quote-reply';
 import { CodeBlockCard } from './CodeBlockCard';
+import { InlineVisualCard } from './InlineVisualCard';
 import {
   computeListBulletMarkerWidth,
   computeListItemStartPadding,
   computeListOrderedMarkerWidth,
   computeTableLayoutMetrics,
+  hasMarkdownVisualDirective,
+  MarkdownVisualSegment,
   MdBlock,
   MdInlineSpan,
   MdListItem,
@@ -27,7 +35,8 @@ import {
   MdTableMetrics,
   markdownNeedsFullBubbleWidth,
   parseInlineMarkdown,
-  parseMarkdownBlocks
+  parseMarkdownBlocks,
+  splitMarkdownVisualSegments
 } from './markdown-parser';
 
 function stripCodeForMathCheck(text: string): string {
@@ -92,21 +101,22 @@ function getCachedInlineMarkdown(raw: string): CachedInlineMarkdown {
 const MARKDOWN_BLOCK_CACHE_LIMIT = 64;
 const markdownBlockCache: Map<string, MdBlock[]> = new Map<string, MdBlock[]>();
 
-function getCachedMarkdownBlocks(raw: string): MdBlock[] {
-  const cached = markdownBlockCache.get(raw);
+function getCachedMarkdownBlocks(raw: string, enableVisuals: boolean): MdBlock[] {
+  const key = `${enableVisuals ? '1' : '0'}:${raw}`;
+  const cached = markdownBlockCache.get(key);
   if (cached !== undefined) {
-    markdownBlockCache.delete(raw);
-    markdownBlockCache.set(raw, cached);
+    markdownBlockCache.delete(key);
+    markdownBlockCache.set(key, cached);
     return cached;
   }
-  const parsed = parseMarkdownBlocks(raw);
+  const parsed = parseMarkdownBlocks(raw, enableVisuals);
   if (markdownBlockCache.size >= MARKDOWN_BLOCK_CACHE_LIMIT) {
     for (const oldestKey of markdownBlockCache.keys()) {
       markdownBlockCache.delete(oldestKey);
       break;
     }
   }
-  markdownBlockCache.set(raw, parsed);
+  markdownBlockCache.set(key, parsed);
   return parsed;
 }
 
@@ -120,6 +130,10 @@ export struct MarkdownMessageView {
   @Param showBubble: boolean = true;
   @Param isBot: boolean = false;
   @Param quoteEnabled: boolean = false;
+  @Param enableVisuals: boolean = false;
+  @Param visualScopeKey: string = '';
+  @Param loadVisual: ((file: string, forceRefresh?: boolean) => Promise<HarmonyVisualReadResult>) | null = null;
+  @Param peekVisual: ((file: string) => HarmonyVisualReadyResult | null) | null = null;
 
   @Event onCopyCode: (code: string, language: string) => void = () => {};
   @Event onShareCode: (code: string, language: string) => void = () => {};
@@ -168,6 +182,18 @@ export struct MarkdownMessageView {
     }
   }
 
+  private visualsActive(): boolean {
+    return this.enableVisuals && this.role === 'assistant' && this.loadVisual !== null;
+  }
+
+  private hasActiveVisuals(): boolean {
+    return this.visualsActive() && hasMarkdownVisualDirective(this.content);
+  }
+
+  private plainContentForActions(): string {
+    return this.visualsActive() ? stripVisualDirectiveLines(this.content) : this.content;
+  }
+
   private shouldUseRichWeb(): boolean {
     if (this.useFallbackNative) {
       return false;
@@ -177,7 +203,7 @@ export struct MarkdownMessageView {
 
   @Monitor('content', 'isDark', 'fontSize')
   onRenderPropsChanged(): void {
-    if (!this.live || !this.webReady || !this.shouldUseRichWeb()) {
+    if (!this.live || !this.webReady || !this.shouldUseRichWeb() || this.hasActiveVisuals()) {
       return;
     }
     this.pushRenderPayload();
@@ -306,7 +332,7 @@ export struct MarkdownMessageView {
     if (this.role !== 'user') {
       return true;
     }
-    return markdownNeedsFullBubbleWidth(this.content);
+    return markdownNeedsFullBubbleWidth(this.content, this.visualsActive());
   }
 
   private inlinePlainText(raw: string): string {
@@ -540,14 +566,14 @@ export struct MarkdownMessageView {
   @Builder
   private messageContextMenu() {
     Menu() {
-      if (this.quoteEnabled && this.content.trim().length > 0) {
+      if (this.quoteEnabled && this.plainContentForActions().trim().length > 0) {
         MenuItem({
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrowshape_turn_up_left')),
           content: t('session.markdown.quoteReply')
         })
           .onClick(() => {
             systemKits.haptics.impact('selection');
-            this.onQuoteText(this.content.trim());
+            this.onQuoteText(this.plainContentForActions().trim());
           })
       }
       MenuItem({
@@ -556,13 +582,14 @@ export struct MarkdownMessageView {
       })
         .onClick(() => {
           systemKits.haptics.impact('selection');
+          const plain = this.plainContentForActions();
           pasteboard.getSystemPasteboard()
-            .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.content))
+            .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, plain))
             .then(() => {
-              this.onCopyCode(this.content, '');
+              this.onCopyCode(plain, '');
             })
             .catch(() => {
-              this.onCopyCode(this.content, '');
+              this.onCopyCode(plain, '');
             });
         })
       MenuItem({
@@ -571,7 +598,7 @@ export struct MarkdownMessageView {
       })
         .onClick(() => {
           systemKits.haptics.impact('selection');
-          this.onShareCode(this.content, '');
+          this.onShareCode(this.plainContentForActions(), '');
         })
     }
   }
@@ -579,8 +606,18 @@ export struct MarkdownMessageView {
   @Builder
   private nativeMarkdownBody() {
     Column({ space: OrcaSpacing.SM }) {
-      ForEach(getCachedMarkdownBlocks(this.content), (block: MdBlock, idx: number) => {
-        if (block.kind === 'code') {
+      ForEach(getCachedMarkdownBlocks(this.content, this.visualsActive()), (block: MdBlock, idx: number) => {
+        if (block.kind === 'visual' && block.visual && this.loadVisual !== null) {
+          InlineVisualCard({
+            file: block.visual.file,
+            title: block.visual.title,
+            scopeKey: this.visualScopeKey,
+            isDark: this.isDark,
+            loadVisual: this.loadVisual,
+            peekVisual: this.peekVisual ?? (() => null),
+            onOpenLink: (url: string) => this.onOpenLink(url)
+          })
+        } else if (block.kind === 'code') {
           CodeBlockCard({
             code: block.text,
             language: block.language,
@@ -681,9 +718,58 @@ export struct MarkdownMessageView {
     .bindContextMenu(this.messageContextMenu(), ResponseType.LongPress, orcaContextMenuOptions())
   }
 
+  @Builder
+  private mixedRichVisualBody() {
+    Column({ space: OrcaSpacing.SM }) {
+      ForEach(splitMarkdownVisualSegments(this.content), (seg: MarkdownVisualSegment) => {
+        if (seg.kind === 'visual' && seg.visual && this.loadVisual !== null) {
+          InlineVisualCard({
+            file: seg.visual.file,
+            title: seg.visual.title,
+            scopeKey: this.visualScopeKey,
+            isDark: this.isDark,
+            loadVisual: this.loadVisual,
+            peekVisual: this.peekVisual ?? (() => null),
+            onOpenLink: (url: string) => this.onOpenLink(url)
+          })
+        } else if (seg.kind === 'markdown' && seg.text.trim().length > 0) {
+          MarkdownMessageView({
+            content: seg.text,
+            isDark: this.isDark,
+            fontSize: this.fontSize,
+            role: this.role,
+            forceRich: this.forceRich,
+            showBubble: false,
+            isBot: this.isBot,
+            quoteEnabled: this.quoteEnabled,
+            enableVisuals: false,
+            onCopyCode: (code: string, lang: string) => this.onCopyCode(code, lang),
+            onShareCode: (code: string, lang: string) => this.onShareCode(code, lang),
+            onOpenLink: (url: string) => this.onOpenLink(url),
+            onQuoteText: (text: string) => this.onQuoteText(text)
+          })
+        }
+      }, (seg: MarkdownVisualSegment, idx: number) => `seg:${idx}:${seg.kind}:${seg.signature}`)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(this.bubblePadding())
+    .backgroundColor(this.bubbleBackground())
+    .borderRadius(this.isBubbleActive() ? OrcaRadius.CARD : 0)
+    .clip(this.isBubbleActive())
+    .border(
+      this.isBubbleActive()
+        ? { width: 0.5, color: this.bubbleBorderColor() }
+        : { width: 0 }
+    )
+    .bindContextMenu(this.messageContextMenu(), ResponseType.LongPress, orcaContextMenuOptions())
+  }
+
   build() {
     if (!this.shouldUseRichWeb()) {
       this.nativeMarkdownBody()
+    } else if (this.hasActiveVisuals()) {
+      this.mixedRichVisualBody()
     } else {
       Column() {
         Web({ src: $rawfile('markdown.html'), controller: this.ensureWebController() })

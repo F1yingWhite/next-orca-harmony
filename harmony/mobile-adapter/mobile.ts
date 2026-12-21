@@ -67,3 +67,5 @@ export { BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY } from '../../src/shared/b
 export * from './vpn-candidates-adapter'
 export * from './workspace-list-adapter'
 export * from './usage-adapter'
+export * from './visuals-theme'
+export * from './visuals-adapter'

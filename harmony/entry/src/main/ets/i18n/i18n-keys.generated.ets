@@ -575,6 +575,14 @@ export type HarmonyI18nKey =
   | "bots.usageLimit.continues"
   | "bots.usageLimit.continuesAt"
   | "bots.usageLimit.hitLimit"
+  | "chat.nativeChatVisual.defaultTitle"
+  | "chat.nativeChatVisual.imageNotAnImage"
+  | "chat.nativeChatVisual.imageNotFound"
+  | "chat.nativeChatVisual.imageTooLarge"
+  | "chat.nativeChatVisual.imageUnavailable"
+  | "chat.nativeChatVisual.openFullscreen"
+  | "chat.nativeChatVisual.retryHint"
+  | "chat.nativeChatVisual.unavailable"
   | "chat.stopButton.stopAgent"
   | "chat.stopButton.stoppingState"
   | "chat.streamFrame.streamEnded"
@@ -2966,6 +2974,14 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.usageLimit.continues": "Continues {{time}}",
   "bots.usageLimit.continuesAt": "Continues at {{time}}",
   "bots.usageLimit.hitLimit": "Hit limit · resets {{time}}",
+  "chat.nativeChatVisual.defaultTitle": "Visualization",
+  "chat.nativeChatVisual.imageNotAnImage": "Not an image file",
+  "chat.nativeChatVisual.imageNotFound": "Image not found",
+  "chat.nativeChatVisual.imageTooLarge": "Image too large",
+  "chat.nativeChatVisual.imageUnavailable": "Image unavailable",
+  "chat.nativeChatVisual.openFullscreen": "Open {{title}} full screen",
+  "chat.nativeChatVisual.retryHint": "Tries to load it again",
+  "chat.nativeChatVisual.unavailable": "Visualization unavailable",
   "chat.stopButton.stopAgent": "Stop the agent",
   "chat.stopButton.stoppingState": "Stopping…",
   "chat.streamFrame.streamEnded": "Transcript stream ended",

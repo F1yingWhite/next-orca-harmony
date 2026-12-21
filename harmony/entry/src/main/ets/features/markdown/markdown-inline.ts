@@ -28,8 +28,13 @@ export type MdListItem = {
   taskState: '' | 'todo' | 'done'
 }
 
+export type MdVisualData = {
+  file: string
+  title: string
+}
+
 export type MdBlock = {
-  kind: 'heading' | 'paragraph' | 'code' | 'quote' | 'list' | 'table' | 'hr'
+  kind: 'heading' | 'paragraph' | 'code' | 'quote' | 'list' | 'table' | 'hr' | 'visual'
   level: number
   text: string
   language: string
@@ -37,6 +42,7 @@ export type MdBlock = {
   items: string[]
   listItems: MdListItem[]
   table?: MdTableData
+  visual?: MdVisualData
   signature: string
 }
 

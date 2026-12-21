@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Orca Visual Host</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      #host {
+        width: 100%;
+        height: 100%;
+      }
+      #visual-frame {
+        display: block;
+        border: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="host"></div>
+    <script>
+      (function () {
+        'use strict';
+        var host = document.getElementById('host');
+        var frame = null;
+        var currentChannel = '';
+        var loadCount = 0;
+        var pendingTheme = null;
+
+        function post(payload) {
+          try {
+            if (window.OrcaVisualBridge && typeof window.OrcaVisualBridge.postMessage === 'function') {
+              window.OrcaVisualBridge.postMessage(JSON.stringify(payload));
+            }
+          } catch (_) {}
+        }
+
+        function sendThemeToFrame() {
+          if (!frame || !frame.contentWindow || !pendingTheme) {
+            return;
+          }
+          try {
+            frame.contentWindow.postMessage(pendingTheme, '*');
+          } catch (_) {}
+        }
+
+        window.addEventListener('message', function (event) {
+          if (!frame || event.source !== frame.contentWindow) {
+            return;
+          }
+          var data = event.data;
+          if (!data || typeof data !== 'object' || data.channel !== currentChannel) {
+            return;
+          }
+          if (data.type === 'orca-visual-size') {
+            var h = data.height;
+            if (typeof h === 'number' && isFinite(h) && h > 0) {
+              post({ type: 'size', height: h });
+            }
+            return;
+          }
+          if (data.type === 'orca-visual-open-link') {
+            if (typeof data.url === 'string' && data.url.length > 0 && data.url.length <= 2048) {
+              post({ type: 'open-link', url: data.url });
+            }
+            return;
+          }
+          if (data.type === 'orca-visual-pong') {
+            if (typeof data.id === 'number' && isFinite(data.id)) {
+              post({ type: 'pong', id: data.id });
+            }
+          }
+        });
+
+        window.__orcaVisualLoad = function (payload) {
+          try {
+            if (!payload || typeof payload !== 'object') {
+              return;
+            }
+            currentChannel = typeof payload.channel === 'string' ? payload.channel : '';
+            loadCount = 0;
+            pendingTheme = payload.themeMsg && typeof payload.themeMsg === 'object' ? payload.themeMsg : null;
+
+            while (host.firstChild) {
+              host.removeChild(host.firstChild);
+            }
+            var nextFrame = document.createElement('iframe');
+            nextFrame.id = 'visual-frame';
+            // Opaque sandboxed origin: never allow-same-origin so visual scripts cannot touch OrcaVisualBridge.
+            nextFrame.setAttribute('sandbox', 'allow-scripts');
+            nextFrame.setAttribute('referrerpolicy', 'no-referrer');
+            nextFrame.title = typeof payload.title === 'string' ? payload.title : 'Visualization';
+            nextFrame.onload = function () {
+              if (frame !== nextFrame) {
+                return;
+              }
+              loadCount += 1;
+              if (loadCount > 1) {
+                post({ type: 'unexpected-load', id: loadCount });
+                try {
+                  nextFrame.contentWindow.postMessage(
+                    { type: 'orca-visual-ping', channel: currentChannel, id: loadCount },
+                    '*'
+                  );
+                } catch (_) {}
+              }
+              sendThemeToFrame();
+            };
+            frame = nextFrame;
+            nextFrame.srcdoc = typeof payload.srcDoc === 'string' ? payload.srcDoc : '';
+            host.appendChild(nextFrame);
+          } catch (err) {
+            post({ type: 'error', message: String(err && err.message ? err.message : err) });
+          }
+        };
+
+        window.__orcaVisualTheme = function (themeMsg) {
+          if (!themeMsg || typeof themeMsg !== 'object') {
+            return;
+          }
+          pendingTheme = themeMsg;
+          if (loadCount > 0) {
+            sendThemeToFrame();
+          }
+        };
+
+        post({ type: 'ready' });
+      })();
+    </script>
+  </body>
+</html>

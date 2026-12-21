@@ -1,6 +1,10 @@
 import { finalizeListItem, parseListLineRaw } from './markdown-inline'
 import type { MdBlock, MdListItem } from './markdown-inline'
 import { hasUnescapedPipe, parseTableSeparatorRow, splitTableRow } from './markdown-table'
+import {
+  MARKDOWN_VISUAL_MAX_PER_MESSAGE,
+  parseMarkdownVisualDirectiveLine
+} from './markdown-visuals'
 
 export {
   computeListBulletMarkerWidth,
@@ -15,7 +19,8 @@ export type {
   MdListItem,
   MdTableAlignment,
   MdTableData,
-  MdTableMetrics
+  MdTableMetrics,
+  MdVisualData
 } from './markdown-inline'
 export {
   computeTableColumnWidths,
@@ -23,6 +28,13 @@ export {
   parseTableSeparatorRow,
   splitTableRow
 } from './markdown-table'
+export {
+  hasMarkdownVisualDirective,
+  MARKDOWN_VISUAL_MAX_PER_MESSAGE,
+  parseMarkdownVisualDirectiveLine,
+  splitMarkdownVisualSegments
+} from './markdown-visuals'
+export type { MarkdownVisualSegment } from './markdown-visuals'
 
 function hashSignature(input: string): string {
   let h = 0x811c9dc5
@@ -33,18 +45,45 @@ function hashSignature(input: string): string {
   return `${input.length}:${(h >>> 0).toString(36)}`
 }
 
+function makeMdBlock(kind: MdBlock['kind'], signature: string, extra?: Partial<MdBlock>): MdBlock {
+  return {
+    kind,
+    level: extra?.level ?? 0,
+    text: extra?.text ?? '',
+    language: extra?.language ?? '',
+    ordered: extra?.ordered ?? false,
+    items: extra?.items ?? [],
+    listItems: extra?.listItems ?? [],
+    table: extra?.table,
+    visual: extra?.visual,
+    signature
+  }
+}
+
 function isHorizontalRuleLine(line: string): boolean {
   return /^\s*(\*{3,}|-{3,}|_{3,})\s*$/.test(line) || /^\s*<hr\s*\/?>\s*$/i.test(line)
 }
 
-function isBlockStartLine(lines: string[], idx: number): boolean {
+function isBlockStartLine(
+  lines: string[],
+  idx: number,
+  enableVisuals: boolean,
+  visualCount: number
+): boolean {
   const line = lines[idx]
   if (
-    /^\s*(`{3,})/.test(line) ||
+    /^\s*(`{3,}|~{3,})/.test(line) ||
     /^(#{1,6})\s+/.test(line) ||
     /^>\s?/.test(line) ||
     isHorizontalRuleLine(line) ||
     parseListLineRaw(line) !== null
+  ) {
+    return true
+  }
+  if (
+    enableVisuals &&
+    visualCount < MARKDOWN_VISUAL_MAX_PER_MESSAGE &&
+    parseMarkdownVisualDirectiveLine(line) !== null
   ) {
     return true
   }
@@ -57,10 +96,11 @@ function isBlockStartLine(lines: string[], idx: number): boolean {
   return false
 }
 
-export function parseMarkdownBlocks(raw: string): MdBlock[] {
+export function parseMarkdownBlocks(raw: string, enableVisuals: boolean = false): MdBlock[] {
   const blocks: MdBlock[] = []
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
   let i = 0
+  let visualCount = 0
   while (i < lines.length) {
     const line = lines[i]
     if (/^\s*$/.test(line)) {
@@ -68,11 +108,12 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue
     }
 
-    const fenceMatch = line.match(/^([ \t]*)(`{3,})([A-Za-z0-9_+.-]*).*$/)
+    const fenceMatch = line.match(/^([ \t]*)(`{3,}|~{3,})([A-Za-z0-9_+.-]*).*$/)
     if (fenceMatch) {
-      const fenceTicks = fenceMatch[2]
+      const fenceToken = fenceMatch[2]
+      const fenceChar = fenceToken[0]
       const lang = fenceMatch[3] ?? ''
-      const closeFenceRegex = new RegExp(`^\\s*\`{${fenceTicks.length},}\\s*$`)
+      const closeFenceRegex = new RegExp(`^\\s*\\${fenceChar}{${fenceToken.length},}\\s*$`)
       const codeLines: string[] = []
       i++
       while (i < lines.length && !closeFenceRegex.test(lines[i])) {
@@ -83,48 +124,45 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
         i++
       }
       const codeText = codeLines.join('\n')
-      blocks.push({
-        kind: 'code',
-        level: 0,
-        text: codeText,
-        language: lang,
-        ordered: false,
-        items: [],
-        listItems: [],
-        signature: hashSignature(`${lang}\u0000${codeText}`)
-      })
+      blocks.push(
+        makeMdBlock('code', hashSignature(`${lang}\u0000${codeText}`), {
+          text: codeText,
+          language: lang
+        })
+      )
       continue
+    }
+
+    if (enableVisuals && visualCount < MARKDOWN_VISUAL_MAX_PER_MESSAGE) {
+      const visual = parseMarkdownVisualDirectiveLine(line)
+      if (visual !== null) {
+        visualCount++
+        blocks.push(
+          makeMdBlock('visual', hashSignature(`visual\u0000${visual.file}\u0000${visual.title}`), {
+            visual
+          })
+        )
+        i++
+        continue
+      }
     }
 
     const headingMatch = line.match(/^(#{1,6})\s+(.+)$/)
     if (headingMatch) {
       const level = headingMatch[1].length
       const headingText = headingMatch[2].trim()
-      blocks.push({
-        kind: 'heading',
-        level,
-        text: headingText,
-        language: '',
-        ordered: false,
-        items: [],
-        listItems: [],
-        signature: hashSignature(`${level}\u0000${headingText}`)
-      })
+      blocks.push(
+        makeMdBlock('heading', hashSignature(`${level}\u0000${headingText}`), {
+          level,
+          text: headingText
+        })
+      )
       i++
       continue
     }
 
     if (isHorizontalRuleLine(line)) {
-      blocks.push({
-        kind: 'hr',
-        level: 0,
-        text: '',
-        language: '',
-        ordered: false,
-        items: [],
-        listItems: [],
-        signature: 'hr'
-      })
+      blocks.push(makeMdBlock('hr', 'hr'))
       i++
       continue
     }
@@ -136,16 +174,7 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
         i++
       }
       const qText = qLines.join('\n')
-      blocks.push({
-        kind: 'quote',
-        level: 0,
-        text: qText,
-        language: '',
-        ordered: false,
-        items: qLines,
-        listItems: [],
-        signature: hashSignature(qText)
-      })
+      blocks.push(makeMdBlock('quote', hashSignature(qText), { text: qText, items: qLines }))
       continue
     }
 
@@ -163,17 +192,11 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
         for (let r = 0; r < rows.length; r++) {
           sigParts.push(rows[r].join('\u0001'))
         }
-        blocks.push({
-          kind: 'table',
-          level: 0,
-          text: '',
-          language: '',
-          ordered: false,
-          items: [],
-          listItems: [],
-          table: { headers, alignments, rows },
-          signature: hashSignature(sigParts.join('\u0002'))
-        })
+        blocks.push(
+          makeMdBlock('table', hashSignature(sigParts.join('\u0002')), {
+            table: { headers, alignments, rows }
+          })
+        )
         continue
       }
     }
@@ -198,7 +221,7 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
           if (
             look < lines.length &&
             /^(?: {2,}|\t)/.test(lines[look]) &&
-            !isBlockStartLine(lines, look)
+            !isBlockStartLine(lines, look, enableVisuals, visualCount)
           ) {
             const lastItemIdx = listItems.length - 1
             const prevItem = lastItemIdx >= 0 ? listItems[lastItemIdx] : undefined
@@ -219,7 +242,10 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
           i++
           continue
         }
-        if (/^(?: {2,}|\t)/.test(lines[i]) && !isBlockStartLine(lines, i)) {
+        if (
+          /^(?: {2,}|\t)/.test(lines[i]) &&
+          !isBlockStartLine(lines, i, enableVisuals, visualCount)
+        ) {
           const lastItemIdx = listItems.length - 1
           const prevItem = lastItemIdx >= 0 ? listItems[lastItemIdx] : undefined
           if (prevItem) {
@@ -236,42 +262,34 @@ export function parseMarkdownBlocks(raw: string): MdBlock[] {
         const entry = listItems[li]
         sigParts.push(`${entry.indent}:${entry.marker}:${entry.taskState}:${entry.text}`)
       }
-      blocks.push({
-        kind: 'list',
-        level: 0,
-        text: '',
-        language: '',
-        ordered: firstListItem.ordered,
-        items,
-        listItems,
-        signature: hashSignature(sigParts.join('\u0001'))
-      })
+      blocks.push(
+        makeMdBlock('list', hashSignature(sigParts.join('\u0001')), {
+          ordered: firstListItem.ordered,
+          items,
+          listItems
+        })
+      )
       continue
     }
 
     const pLines: string[] = [line]
     i++
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStartLine(lines, i)) {
+    while (
+      i < lines.length &&
+      !/^\s*$/.test(lines[i]) &&
+      !isBlockStartLine(lines, i, enableVisuals, visualCount)
+    ) {
       pLines.push(lines[i])
       i++
     }
     const pText = pLines.join('\n')
-    blocks.push({
-      kind: 'paragraph',
-      level: 0,
-      text: pText,
-      language: '',
-      ordered: false,
-      items: [],
-      listItems: [],
-      signature: hashSignature(pText)
-    })
+    blocks.push(makeMdBlock('paragraph', hashSignature(pText), { text: pText }))
   }
   return blocks
 }
 
-export function markdownNeedsFullBubbleWidth(raw: string): boolean {
-  const blocks = parseMarkdownBlocks(raw)
+export function markdownNeedsFullBubbleWidth(raw: string, enableVisuals: boolean = false): boolean {
+  const blocks = parseMarkdownBlocks(raw, enableVisuals)
   for (let i = 0; i < blocks.length; i++) {
     const kind = blocks[i].kind
     if (
@@ -279,7 +297,8 @@ export function markdownNeedsFullBubbleWidth(raw: string): boolean {
       kind === 'list' ||
       kind === 'table' ||
       kind === 'code' ||
-      kind === 'hr'
+      kind === 'hr' ||
+      kind === 'visual'
     ) {
       return true
     }
