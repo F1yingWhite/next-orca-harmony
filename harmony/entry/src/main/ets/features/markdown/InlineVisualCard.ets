@@ -24,7 +24,7 @@ import {
 } from '../../ui/OrcaTheme';
 
 const VISUAL_INITIAL_HEIGHT_VP: number = 220;
-const VISUAL_INLINE_MAX_HEIGHT_VP: number = 1600;
+const VISUAL_INLINE_MAX_HEIGHT_VP: number = 2400;
 const VISUAL_PONG_TIMEOUT_MS: number = 5000;
 const VISUAL_LINK_COOLDOWN_MS: number = 5000;
 const VISUAL_AUTO_RETRY_DELAYS_MS: number[] = [1500, 5000];
@@ -317,6 +317,11 @@ struct InlineVisualFrame {
       .overviewModeAccess(false)
       .blockNetwork(!this.allowExternalOrigins())
       .backgroundColor(Color.Transparent)
+      .nestedScroll(
+        this.fullscreenMode
+          ? { scrollForward: NestedScrollMode.SELF_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST }
+          : { scrollForward: NestedScrollMode.PARENT_FIRST, scrollBackward: NestedScrollMode.PARENT_FIRST }
+      )
       .javaScriptProxy({
         object: this.bridge,
         name: 'OrcaVisualBridge',
