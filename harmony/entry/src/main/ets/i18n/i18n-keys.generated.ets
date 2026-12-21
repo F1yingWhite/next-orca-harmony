@@ -706,6 +706,14 @@ export type HarmonyI18nKey =
   | "bots.usageLimit.hitLimit"
   | "chat.agentSession.launchFailed"
   | "chat.agentSession.launchUnconfirmed"
+  | "chat.nativeChatVisual.defaultTitle"
+  | "chat.nativeChatVisual.imageNotAnImage"
+  | "chat.nativeChatVisual.imageNotFound"
+  | "chat.nativeChatVisual.imageTooLarge"
+  | "chat.nativeChatVisual.imageUnavailable"
+  | "chat.nativeChatVisual.openFullscreen"
+  | "chat.nativeChatVisual.retryHint"
+  | "chat.nativeChatVisual.unavailable"
   | "chat.sessionOptionCopy.high"
   | "chat.sessionOptionCopy.low"
   | "chat.sessionOptionCopy.medium"
@@ -3549,6 +3557,14 @@ export const HARMONY_I18N_EN: Record<string, string> = {
   "bots.usageLimit.hitLimit": "Hit limit · resets {{time}}",
   "chat.agentSession.launchFailed": "Could not open {{agent}} chat.",
   "chat.agentSession.launchUnconfirmed": "The {{agent}} chat result could not be confirmed.",
+  "chat.nativeChatVisual.defaultTitle": "Visualization",
+  "chat.nativeChatVisual.imageNotAnImage": "Not an image file",
+  "chat.nativeChatVisual.imageNotFound": "Image not found",
+  "chat.nativeChatVisual.imageTooLarge": "Image too large",
+  "chat.nativeChatVisual.imageUnavailable": "Image unavailable",
+  "chat.nativeChatVisual.openFullscreen": "Open {{title}} full screen",
+  "chat.nativeChatVisual.retryHint": "Tries to load it again",
+  "chat.nativeChatVisual.unavailable": "Visualization unavailable",
   "chat.sessionOptionCopy.high": "High",
   "chat.sessionOptionCopy.low": "Low",
   "chat.sessionOptionCopy.medium": "Medium",

@@ -434,6 +434,16 @@
       "launchFailed": "無法開啟 {{agent}} 聊天。",
       "launchUnconfirmed": "無法確認 {{agent}} 聊天的開啟結果。"
     },
+    "nativeChatVisual": {
+      "defaultTitle": "視覺化",
+      "imageNotAnImage": "不是圖片檔案",
+      "imageNotFound": "找不到圖片",
+      "imageTooLarge": "圖片太大",
+      "imageUnavailable": "圖片無法使用",
+      "openFullscreen": "以全螢幕開啟 {{title}}",
+      "retryHint": "嘗試重新載入",
+      "unavailable": "視覺化不可用"
+    },
     "sessionOptionCopy": {
       "high": "高",
       "low": "低",

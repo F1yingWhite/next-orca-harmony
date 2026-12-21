@@ -866,6 +866,16 @@
       "launchFailed": "无法打开 {{agent}} 聊天。",
       "launchUnconfirmed": "无法确认 {{agent}} 聊天的打开结果。"
     },
+    "nativeChatVisual": {
+      "defaultTitle": "可视化",
+      "imageNotAnImage": "不是图片文件",
+      "imageNotFound": "找不到图片",
+      "imageTooLarge": "图片太大",
+      "imageUnavailable": "图片不可用",
+      "openFullscreen": "全屏打开 {{title}}",
+      "retryHint": "尝试重新加载",
+      "unavailable": "可视化不可用"
+    },
     "sessionOptionCopy": {
       "high": "High",
       "low": "Low",

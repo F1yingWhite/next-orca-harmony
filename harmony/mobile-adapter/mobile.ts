@@ -71,3 +71,5 @@ export {
 export * from './vpn-candidates-adapter'
 export * from './workspace-list-adapter'
 export * from './usage-adapter'
+export * from './visuals-theme'
+export * from './visuals-adapter'

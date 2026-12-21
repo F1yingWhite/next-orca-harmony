@@ -1,6 +1,19 @@
+import cryptoFramework from '@ohos.security.cryptoFramework'
 import systemDateTime from '@ohos.systemDateTime'
 import util from '@ohos.util'
 export { default as structuredClone } from 'lodash/cloneDeep'
+
+export const crypto = {
+  getRandomValues(target) {
+    if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+      return globalThis.crypto.getRandomValues(target)
+    }
+    const bytes = cryptoFramework.createRandom().generateRandomSync(target.byteLength).data
+    const view = new Uint8Array(target.buffer, target.byteOffset, target.byteLength)
+    view.set(bytes)
+    return target
+  }
+}
 
 export const navigator = { userAgent: 'HarmonyOS', platform: 'HarmonyOS' }
 export class TextEncoder {

@@ -434,6 +434,16 @@
       "launchFailed": "{{agent}} チャットを開けませんでした。",
       "launchUnconfirmed": "{{agent}} チャットの結果を確認できませんでした。"
     },
+    "nativeChatVisual": {
+      "defaultTitle": "ビジュアライゼーション",
+      "imageNotAnImage": "画像ファイルではありません",
+      "imageNotFound": "画像が見つかりません",
+      "imageTooLarge": "画像が大きすぎます",
+      "imageUnavailable": "画像を利用できません",
+      "openFullscreen": "「{{title}}」を全画面で開く",
+      "retryHint": "もう一度読み込みます。",
+      "unavailable": "ビジュアライゼーションを利用できません"
+    },
     "sessionOptionCopy": {
       "high": "高",
       "low": "低",

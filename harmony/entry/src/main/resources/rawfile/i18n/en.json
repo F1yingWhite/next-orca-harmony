@@ -866,6 +866,16 @@
       "launchFailed": "Could not open {{agent}} chat.",
       "launchUnconfirmed": "The {{agent}} chat result could not be confirmed."
     },
+    "nativeChatVisual": {
+      "defaultTitle": "Visualization",
+      "imageNotAnImage": "Not an image file",
+      "imageNotFound": "Image not found",
+      "imageTooLarge": "Image too large",
+      "imageUnavailable": "Image unavailable",
+      "openFullscreen": "Open {{title}} full screen",
+      "retryHint": "Tries to load it again",
+      "unavailable": "Visualization unavailable"
+    },
     "sessionOptionCopy": {
       "high": "High",
       "low": "Low",

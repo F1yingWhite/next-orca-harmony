@@ -50,6 +50,8 @@ const EXACT_IDEMPOTENT_METHODS: Set<string> = new Set([
   'agentSession.history',
   'agentSession.currentRequests',
   'agentSession.createSupport',
+  'agentSession.readVisual',
+  'agentSession.readVisualImage',
   'runtime.clientCapabilities.update',
   'bots.items.owner.show',
   'mobileRelay.hosts.list',

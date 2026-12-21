@@ -63,6 +63,13 @@ import {
   ApprovalCard,
   ApprovalChoice,
   approvalRequest,
+  HarmonyVisualImageLabels,
+  HarmonyVisualReadResult,
+  HarmonyVisualReadyResult,
+  HarmonyVisualRpcResponse,
+  HarmonyVisualRpcSource,
+  peekCachedVisual,
+  readHarmonyVisual,
   BotChatEntry,
   chatAgents,
   createChatParams,
@@ -3141,6 +3148,93 @@ export class SessionStore {
     } else {
       this.bridge.setBanner(t('platform.state.sendUnconfirmed'), true);
     }
+  }
+
+  private visualSourceKey(hostId: string, executionHost: string): string {
+    return `${hostId}::${executionHost}`;
+  }
+
+  private resolveVisualTarget(
+    sessionIdOverride?: string,
+    hostIdOverride?: string,
+    executionHostOverride?: string
+  ): [string, string, string] {
+    const hostId = hostIdOverride || this.catalogStore.currentHost?.id || '';
+    const sessionId = sessionIdOverride || this.currentSession?.providerId || this.currentSession?.id || '';
+    const executionHost =
+      executionHostOverride !== undefined
+        ? executionHostOverride
+        : this.catalogStore.effectiveExecutionHostForWorkspace(hostId, this.catalogStore.selectedWorkspace);
+    return [hostId, executionHost, sessionId];
+  }
+
+  activeVisualScopeKey(): string {
+    const target = this.resolveVisualTarget();
+    return `${target[0]}::${target[1]}::${target[2]}`;
+  }
+
+  peekSessionVisual(
+    file: string,
+    sessionIdOverride?: string,
+    hostIdOverride?: string,
+    executionHostOverride?: string
+  ): HarmonyVisualReadyResult | null {
+    const target = this.resolveVisualTarget(sessionIdOverride, hostIdOverride, executionHostOverride);
+    const hostId = target[0];
+    const executionHost = target[1];
+    const sessionId = target[2];
+    if (!hostId || !sessionId || !file) {
+      return null;
+    }
+    return peekCachedVisual(this.visualSourceKey(hostId, executionHost), sessionId, file);
+  }
+
+  async readSessionVisual(
+    file: string,
+    forceRefresh: boolean = false,
+    sessionIdOverride?: string,
+    hostIdOverride?: string,
+    executionHostOverride?: string
+  ): Promise<HarmonyVisualReadResult> {
+    const target = this.resolveVisualTarget(sessionIdOverride, hostIdOverride, executionHostOverride);
+    const hostId = target[0];
+    const executionHost = target[1];
+    const sessionId = target[2];
+    if (!hostId || !sessionId || !file || !this.service) {
+      return {
+        kind: 'unreachable',
+        html: '',
+        revision: '',
+        hasLocalImages: true,
+        hasRetryableImageFailure: false,
+        staticLinks: []
+      };
+    }
+    const client = this.sessionClient(hostId, executionHost);
+    const source: HarmonyVisualRpcSource = {
+      sourceKey: this.visualSourceKey(hostId, executionHost),
+      sessionId,
+      request: async (
+        method: string,
+        params: Record<string, object | string | number | boolean>,
+        timeoutMs: number
+      ): Promise<HarmonyVisualRpcResponse> => {
+        const res = await client.request(method, params as Object, undefined, timeoutMs);
+        return {
+          ok: res.ok,
+          result: res.result as object | undefined,
+          errorCode: res.error?.code,
+          errorMessage: res.error?.message
+        };
+      }
+    };
+    const labels: HarmonyVisualImageLabels = {
+      notFound: t('chat.nativeChatVisual.imageNotFound'),
+      notAnImage: t('chat.nativeChatVisual.imageNotAnImage'),
+      tooLarge: t('chat.nativeChatVisual.imageTooLarge'),
+      unavailable: t('chat.nativeChatVisual.imageUnavailable')
+    };
+    return await readHarmonyVisual(source, file, labels, forceRefresh);
   }
 
   dispose(): void {

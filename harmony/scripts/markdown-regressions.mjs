@@ -5,11 +5,16 @@ import {
   computeListItemStartPadding,
   computeListOrderedMarkerWidth,
   computeTableLayoutMetrics,
+  hasMarkdownVisualDirective,
+  MARKDOWN_VISUAL_MAX_PER_MESSAGE,
   markdownNeedsFullBubbleWidth,
   parseInlineMarkdown,
   parseMarkdownBlocks,
+  parseMarkdownVisualDirectiveLine,
+  splitMarkdownVisualSegments,
   splitTableRow
 } from '../entry/src/main/ets/features/markdown/markdown-parser.ts'
+import { isVisualCdnOriginAllowed } from '../mobile-adapter/visuals-theme.ts'
 
 // 1. Inline <br> handling: converts <br>, <br/>, <br /> to newlines while preserving inline code `<br>`
 const plainBr = parseInlineMarkdown('第一行<br>第二行 <br/> 第三行<BR />第四行')
@@ -211,4 +216,77 @@ assert.equal(markdownNeedsFullBubbleWidth('```ts\nconst x = 1\n```'), true)
 assert.equal(markdownNeedsFullBubbleWidth('| A | B |\n| - | - |\n| 1 | 2 |'), true)
 assert.equal(markdownNeedsFullBubbleWidth('Just a short plain message'), false)
 
-console.log('Markdown parser, alignment, and <br> regression checks passed')
+// 13. Inline ::orca-visual directives: valid parsing, security rejection, fence exclusion, and per-message cap
+assert.deepEqual(
+  parseMarkdownVisualDirectiveLine(
+    '  ::orca-visual{file="rsi-evolution-curves-20261221.html" title="EHRSQL 跨代 RSI 演化曲线（Gen-0 → Gen-1 → Gen-2）"}  '
+  ),
+  {
+    file: 'rsi-evolution-curves-20261221.html',
+    title: 'EHRSQL 跨代 RSI 演化曲线（Gen-0 → Gen-1 → Gen-2）'
+  }
+)
+assert.equal(parseMarkdownVisualDirectiveLine('::orca-visual{file="../secret.html"}'), null)
+assert.equal(parseMarkdownVisualDirectiveLine('::orca-visual{file="sub/chart.html"}'), null)
+assert.equal(parseMarkdownVisualDirectiveLine('::orca-visual{file="con.html"}'), null)
+assert.equal(parseMarkdownVisualDirectiveLine('::orca-visual{file="chart.svg"}'), null)
+assert.equal(parseMarkdownVisualDirectiveLine('    ::orca-visual{file="chart.html"}'), null)
+assert.equal(parseMarkdownVisualDirectiveLine('Use ::orca-visual{file="chart.html"} inline'), null)
+
+const visualDoc = [
+  'Intro text',
+  '::orca-visual{file="curves.html" title="Curves"}',
+  '```markdown',
+  '::orca-visual{file="inside-backtick.html"}',
+  '```',
+  '~~~markdown',
+  '::orca-visual{file="inside-tilde.html"}',
+  '~~~',
+  'Outro text'
+].join('\n')
+const visualDisabled = parseMarkdownBlocks(visualDoc, false)
+assert.equal(
+  visualDisabled.some((b) => b.kind === 'visual'),
+  false
+)
+
+const visualEnabled = parseMarkdownBlocks(visualDoc, true)
+assert.equal(
+  visualEnabled.filter((b) => b.kind === 'visual').length,
+  1,
+  'only top-level directive outside code fences should parse as visual'
+)
+assert.deepEqual(visualEnabled.find((b) => b.kind === 'visual')?.visual, {
+  file: 'curves.html',
+  title: 'Curves'
+})
+assert.equal(hasMarkdownVisualDirective(visualDoc), true)
+assert.equal(hasMarkdownVisualDirective('```\n::orca-visual{file="fenced-only.html"}\n```'), false)
+assert.equal(markdownNeedsFullBubbleWidth('::orca-visual{file="curves.html"}', true), true)
+
+const mixedSegments = splitMarkdownVisualSegments(
+  'Before $x^2$\n::orca-visual{file="a.html" title="A"}\nAfter $$y^2$$'
+)
+assert.equal(mixedSegments.length, 3)
+assert.equal(mixedSegments[0].kind, 'markdown')
+assert.equal(mixedSegments[1].kind, 'visual')
+assert.deepEqual(mixedSegments[1].visual, { file: 'a.html', title: 'A' })
+assert.equal(mixedSegments[2].kind, 'markdown')
+
+const cappedLines = Array.from(
+  { length: MARKDOWN_VISUAL_MAX_PER_MESSAGE + 3 },
+  (_, idx) => `::orca-visual{file="v${idx}.html"}`
+).join('\n')
+assert.equal(
+  parseMarkdownBlocks(cappedLines, true).filter((b) => b.kind === 'visual').length,
+  MARKDOWN_VISUAL_MAX_PER_MESSAGE
+)
+
+assert.equal(isVisualCdnOriginAllowed('https://cdn.jsdelivr.net/npm/chart.js'), true)
+assert.equal(isVisualCdnOriginAllowed('https://CDN.JSDELIVR.NET:443/npm/d3'), true)
+assert.equal(isVisualCdnOriginAllowed('http://cdn.jsdelivr.net/npm/chart.js'), false)
+assert.equal(isVisualCdnOriginAllowed('https://cdn.jsdelivr.net.evil.com/x.js'), false)
+assert.equal(isVisualCdnOriginAllowed('https://user@cdn.jsdelivr.net/x.js'), false)
+assert.equal(isVisualCdnOriginAllowed('https://example.com/track.png'), false)
+
+console.log('Markdown parser, alignment, <br>, and visual directive regression checks passed')

@@ -515,7 +515,36 @@ export struct BotGroupRoomScreen {
           fontSize: 15,
           role: 'assistant',
           isBot: true,
-          showBubble: false
+          showBubble: false,
+          enableVisuals: turn.sessionId.length > 0,
+          visualScopeKey: `${this.resolvedGroup()?.hostId || this.hostId}::${this.resolvedGroup()?.executionHostId ?? this.executionHostId}::${turn.sessionId}`,
+          loadVisual: turn.sessionId.length > 0
+            ? (file: string, forceRefresh?: boolean) => {
+                const group = this.resolvedGroup();
+                const targetHostId = group?.hostId || this.hostId || this.store.botGroupStore.activeHostId;
+                const targetExecHost = group?.executionHostId ?? this.executionHostId;
+                return this.store.readSessionVisual(
+                  file,
+                  forceRefresh === true,
+                  turn.sessionId,
+                  targetHostId,
+                  targetExecHost
+                );
+              }
+            : null,
+          peekVisual: turn.sessionId.length > 0
+            ? (file: string) => {
+                const group = this.resolvedGroup();
+                const targetHostId = group?.hostId || this.hostId || this.store.botGroupStore.activeHostId;
+                const targetExecHost = group?.executionHostId ?? this.executionHostId;
+                return this.store.peekSessionVisual(
+                  file,
+                  turn.sessionId,
+                  targetHostId,
+                  targetExecHost
+                );
+              }
+            : null
         })
       }
     }

@@ -30,6 +30,8 @@ import {
   ChatAgent,
   ComputerSection,
   FeedCatalog,
+  HarmonyVisualReadResult,
+  HarmonyVisualReadyResult,
   HomeRow,
   PendingAgentActivity,
   QuestionAnswer,
@@ -3192,6 +3194,40 @@ export class AppStore {
 
   async answerQuestionCard(card: QuestionCard, answers: QuestionAnswer[]): Promise<void> {
     await this.sessionStore.answerQuestionCard(card, answers);
+  }
+
+  activeVisualScopeKey(): string {
+    return this.sessionStore.activeVisualScopeKey();
+  }
+
+  peekSessionVisual(
+    file: string,
+    sessionIdOverride?: string,
+    hostIdOverride?: string,
+    executionHostOverride?: string
+  ): HarmonyVisualReadyResult | null {
+    return this.sessionStore.peekSessionVisual(
+      file,
+      sessionIdOverride,
+      hostIdOverride,
+      executionHostOverride
+    );
+  }
+
+  async readSessionVisual(
+    file: string,
+    forceRefresh: boolean = false,
+    sessionIdOverride?: string,
+    hostIdOverride?: string,
+    executionHostOverride?: string
+  ): Promise<HarmonyVisualReadResult> {
+    return await this.sessionStore.readSessionVisual(
+      file,
+      forceRefresh,
+      sessionIdOverride,
+      hostIdOverride,
+      executionHostOverride
+    );
   }
 
   // -------------------------------------------------------------------------

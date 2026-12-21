@@ -436,6 +436,16 @@
       "launchFailed": "Impossible d'ouvrir le chat {{agent}}.",
       "launchUnconfirmed": "Le résultat du chat {{agent}} n'a pas pu être confirmé."
     },
+    "nativeChatVisual": {
+      "defaultTitle": "Visualisation",
+      "imageNotAnImage": "Ce n’est pas un fichier image",
+      "imageNotFound": "Image introuvable",
+      "imageTooLarge": "Image trop volumineuse",
+      "imageUnavailable": "Image indisponible",
+      "openFullscreen": "Ouvrir {{title}} en plein écran",
+      "retryHint": "Tente à nouveau de la charger",
+      "unavailable": "Visualisation indisponible"
+    },
     "sessionOptionCopy": {
       "high": "Élevé",
       "low": "Faible",

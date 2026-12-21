@@ -434,6 +434,16 @@
       "launchFailed": "{{agent}}-Chat konnte nicht geöffnet werden.",
       "launchUnconfirmed": "Das Ergebnis des {{agent}}-Chats konnte nicht bestätigt werden."
     },
+    "nativeChatVisual": {
+      "defaultTitle": "Visualisierung",
+      "imageNotAnImage": "Keine Bilddatei",
+      "imageNotFound": "Bild nicht gefunden",
+      "imageTooLarge": "Bild zu groß",
+      "imageUnavailable": "Bild nicht verfügbar",
+      "openFullscreen": "{{title}} im Vollbild öffnen",
+      "retryHint": "Versucht, die Visualisierung erneut zu laden",
+      "unavailable": "Visualisierung nicht verfügbar"
+    },
     "sessionOptionCopy": {
       "high": "Hoch",
       "low": "Niedrig",
