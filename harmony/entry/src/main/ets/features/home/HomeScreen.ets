@@ -103,6 +103,7 @@ export struct HomeScreen {
   @Local private createTargetHostId: string = '';
   @Local private fabBounce: number = 0;
   @Local private searchTrigger: number = 0;
+  @Local private compactSearchExpandedTab: number = -1;
   @Local private leftHandHeld: boolean = false;
   @Local private localWidthVp: number = 0;
   @Local private tabsModifier: HomeTabsFloatingModifier = new HomeTabsFloatingModifier(336, 400, 440, 8, true);
@@ -314,7 +315,14 @@ export struct HomeScreen {
       searchTrigger: this.activeTab === tabIndex ? this.searchTrigger : 0,
       onOpenFilter: () => this.openFilterSheetForTab(tabIndex),
       onToggleSidebar: () => this.store.toggleDeviceSidebar(),
-      onOpenPairSheet: () => this.store.openPairingSheet()
+      onOpenPairSheet: () => this.store.openPairingSheet(),
+      onSearchExpandedChange: (expanded: boolean) => {
+        if (expanded) {
+          this.compactSearchExpandedTab = tabIndex;
+        } else if (this.compactSearchExpandedTab === tabIndex) {
+          this.compactSearchExpandedTab = -1;
+        }
+      }
     })
   }
 
@@ -458,8 +466,9 @@ export struct HomeScreen {
     })
   }
 
-  private floatingTopHeaderHeightVp(): number {
-    return this.metrics.statusBarHeightVp + 56;
+  private floatingTopHeaderHeightVp(tabIndex: number = -1): number {
+    const searchExtra = tabIndex >= 0 && this.compactSearchExpandedTab === tabIndex ? 46 : 0;
+    return this.metrics.statusBarHeightVp + 56 + searchExtra;
   }
 
   @Builder
@@ -468,8 +477,8 @@ export struct HomeScreen {
       OrcaEdgeFadeBackdrop({
         edge: 'top',
         tone: 'grouped',
-        heightVp: this.floatingTopHeaderHeightVp() + 24,
-        blurHeightVp: this.floatingTopHeaderHeightVp(),
+        heightVp: this.floatingTopHeaderHeightVp(tabIndex) + 24,
+        blurHeightVp: this.floatingTopHeaderHeightVp(tabIndex),
         blurEnabled: this.activeTab === tabIndex && this.navDepth === 0
       })
       this.tabPageHeader(tabIndex)
@@ -488,7 +497,7 @@ export struct HomeScreen {
                 rev: this.activeTab === HOME_TAB_FEED ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
-                topHeaderInsetVp: this.floatingTopHeaderHeightVp()
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(HOME_TAB_FEED)
               })
                 .width('100%')
                 .height('100%')
@@ -506,7 +515,7 @@ export struct HomeScreen {
                 rev: this.activeTab === HOME_TAB_BOTS ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
-                topHeaderInsetVp: this.floatingTopHeaderHeightVp(),
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(HOME_TAB_BOTS),
                 onOpenSession: () => this.onOpenSession()
               })
                 .width('100%')
@@ -525,7 +534,7 @@ export struct HomeScreen {
                 rev: this.activeTab === HOME_TAB_AGENTS ? this.rev : 0,
                 breakpoint: this.metrics.windowBreakpoint,
                 inSplitPane: this.isInSplitPane(),
-                topHeaderInsetVp: this.floatingTopHeaderHeightVp(),
+                topHeaderInsetVp: this.floatingTopHeaderHeightVp(HOME_TAB_AGENTS),
                 onOpenSession: () => this.onOpenSession()
               })
                 .width('100%')

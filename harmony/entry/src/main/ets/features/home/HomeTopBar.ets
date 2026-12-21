@@ -28,6 +28,7 @@ export struct HomeTopBar {
   @Event onOpenFilter: () => void = () => {};
   @Event onToggleSidebar: () => void = () => {};
   @Event onOpenPairSheet: () => void = () => {};
+  @Event onSearchExpandedChange: (expanded: boolean) => void = () => {};
 
   private readonly metrics: WindowMetricsState = getWindowMetrics();
   @Local private resetTrigger: number = 0;
@@ -103,6 +104,7 @@ export struct HomeTopBar {
       onSearchChange: (q: string) => {
         this.store.setSearchQueryForTab(this.activeTab, q);
       },
+      onSearchExpandedChange: (expanded: boolean) => this.onSearchExpandedChange(expanded),
       onOpenFilter: () => this.onOpenFilter(),
       onToggleSidebar: () => this.onToggleSidebar()
     })

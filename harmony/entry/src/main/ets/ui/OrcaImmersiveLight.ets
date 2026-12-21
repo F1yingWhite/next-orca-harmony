@@ -64,29 +64,42 @@ class OrcaImmersiveSurfaceModifier implements AttributeModifier<CommonAttribute>
     }
 
     if (this.tier === 'control' || this.tier === 'pill') {
-      instance.backgroundColor($r('app.color.orca_glass_surface'));
-      instance.backgroundBlurStyle(BlurStyle.COMPONENT_THICK);
+      instance.backgroundColor($r('app.color.orca_composer_surface'));
       instance.border({
-        width: 0.75,
-        color: glowBorder !== null ? glowBorder : $r('app.color.orca_luminous_border')
+        width: 0.5,
+        color: glowBorder !== null ? glowBorder : $r('app.color.orca_border')
       });
-      if (this.tier === 'pill' || this.tier === 'control') {
-        instance.shadow(OrcaShadow.RAISED);
-      }
+      instance.shadow({
+        radius: 8,
+        color: '#14000000',
+        offsetX: 0,
+        offsetY: 2
+      });
       return;
     }
 
     // 'bar' | 'composer' | 'banner'
-    instance.backgroundColor($r('app.color.orca_glass_surface'));
-    instance.backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK);
+    instance.backgroundColor(
+      this.tier === 'composer' ? $r('app.color.orca_composer_surface') : $r('app.color.orca_card')
+    );
     instance.border({
-      width: 0.75,
-      color: glowBorder !== null && this.tier === 'banner' ? glowBorder : $r('app.color.orca_luminous_border')
+      width: 0.5,
+      color: glowBorder !== null && this.tier === 'banner' ? glowBorder : $r('app.color.orca_border')
     });
     if (this.tier === 'composer') {
-      instance.shadow(OrcaShadow.FLOATING);
+      instance.shadow({
+        radius: 14,
+        color: '#1A000000',
+        offsetX: 0,
+        offsetY: 4
+      });
     } else if (this.tier === 'banner') {
-      instance.shadow(OrcaShadow.RAISED);
+      instance.shadow({
+        radius: 8,
+        color: '#14000000',
+        offsetX: 0,
+        offsetY: 2
+      });
     }
   }
 }
